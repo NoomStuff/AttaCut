@@ -174,6 +174,7 @@ test("scrub audio finishes while waveform extraction is suspended", async ({ lau
 });
 
 test("a settled region streams before the full scan and does not corrupt its persistent cache", async ({ launchApp, profile }) => {
+   await preferences(profile, { waveform: false });
    const app = await launchApp(profile, resolve("work/fixture.mp4"));
    const page = await app.firstWindow();
    await waitForVideo(page);
