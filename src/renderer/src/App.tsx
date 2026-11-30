@@ -338,7 +338,7 @@ export default function App() {
                      onLocate={session.locateSource}
                      onReload={() => void session.reloadSource()}
                      jobs={notifications}
-                     onClear={() => setNotifications([])}
+                     onClear={() => setNotifications((current) => current.filter((item) => item.running))}
                      currentJob={job}
                      onDismiss={(id) => setNotifications((current) => current.filter((item) => item.id !== id))}
                      onError={showError}

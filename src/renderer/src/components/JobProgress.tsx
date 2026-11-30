@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUpFromBracket, faCircleExclamation, faCheck, faXmark, faFolderOpen, faPlay } from "@fortawesome/free-solid-svg-icons";
-import type { ExportJob, JobItem } from "../../../shared/types";
+import { faArrowUpFromBracket, faBan, faCircleExclamation, faCheck, faXmark, faFolderOpen, faPlay } from "@fortawesome/free-solid-svg-icons";
+import type { ExportJob, ExportStage, JobItem } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
-import { Button, IconButton } from "./Controls";
+import { Button } from "./Controls";
 import { errorText } from "../lib/errors";
 import { explainExportError } from "../lib/exportErrors";
 
+const stageLabels: Partial<Record<ExportStage, string>> = { checking: "Checking", saving: "Saving", encoding: "Encoding", copying: "Copying" };
+
 export function JobProgress({
    job,
-   closing,
    onDismiss,
    onError,
    onRetry,
@@ -18,7 +19,6 @@ export function JobProgress({
    onReload,
 }: {
    job: ExportJob;
-   closing: boolean;
    onDismiss: () => void;
    onError: (value: string) => void;
    onRetry: (value: ExportJob) => void;
@@ -67,55 +67,44 @@ export function JobProgress({
       const item = completed[0]!;
       void window.desktop[action](item.outputPath).catch((value: unknown) => onError(errorText(value)));
    };
+   const failed = failures.some((item) => item.status === "failed");
+   const single = failures.length === 1 ? failures[0] : undefined;
+   const canRetry = retryAvailable && failures.some((item) => item.failure?.retryable !== false);
+   const canLocate = onLocate && failures.some((item) => item.failure?.code === "source-moved");
+   const canReload = onReload && failures.some((item) => item.failure?.code === "source-changed");
+   const position = Math.max(
+      0,
+      job.items.findIndex((item) => item.status === "running")
+   );
+   const stage = showStage && active?.stage ? stageLabels[active.stage] : undefined;
+   const names = completed.map((item) => item.name).join(", ");
    return (
       <div className="job-cards" aria-live="polite">
          {job.running && (
-            <aside className={`job-progress${closing ? " closing" : ""}`}>
+            <aside className="job-progress running">
                <div className="job-summary">
-                  <span className="job-summary-icon">
-                     <FontAwesomeIcon icon={faArrowUpFromBracket} />
-                  </span>
-                  <div>
-                     <strong>
-                        {job.items.length === 1
-                           ? "Exporting video"
-                           : `Exporting ${
-                                Math.max(
-                                   0,
-                                   job.items.findIndex((item) => item.status === "running")
-                                ) + 1
-                             } of ${job.items.length}`}
-                     </strong>
-                     <small>
-                        {showStage && active?.stage === "checking"
-                           ? `Checking ${active.name}`
-                           : showStage && active?.stage === "saving"
-                             ? `Saving ${active.name}`
-                             : showStage && active?.stage === "encoding"
-                               ? `Encoding ${active.name}`
-                               : showStage && active?.stage === "copying"
-                                 ? `Copying ${active.name}`
-                                 : active?.name}
-                     </small>
+                  <FontAwesomeIcon className="job-summary-icon" icon={faArrowUpFromBracket} />
+                  <div className="job-summary-text">
+                     <strong>{job.items.length === 1 ? "Exporting video" : `Exporting ${position + 1} of ${job.items.length}`}</strong>
+                     <small title={active?.name}>{stage ? `${stage} ${active!.name}` : active?.name}</small>
                   </div>
-               </div>
-               <progress max={1} value={progress} />
-               <div className="job-actions">
+                  <span className="job-percent" aria-hidden="true">
+                     {Math.floor(progress * 100)}%
+                  </span>
                   <Button onClick={() => void window.desktop.cancelExport()}>Cancel</Button>
                </div>
+               <progress aria-label="Export progress" max={1} value={progress} />
             </aside>
          )}
          {!job.running && completed.length > 0 && !hideSuccess && (
-            <aside className={`job-progress done success${closing ? " closing" : ""}`}>
+            <aside className="job-progress success">
                <div className="job-summary">
-                  <span className="job-summary-icon done">
-                     <FontAwesomeIcon icon={faCheck} />
-                  </span>
-                  <div>
+                  <FontAwesomeIcon className="job-summary-icon" icon={faCheck} />
+                  <div className="job-summary-text">
                      <strong>{completed.length === 1 ? "Clip exported" : `${completed.length} clips exported`}</strong>
-                     <small title={completed.map((item) => item.name).join(", ")}>{completed.map((item) => item.name).join(", ")}</small>
+                     <small title={names}>{names}</small>
                   </div>
-                  <IconButton icon={faXmark} label="Dismiss export status" onClick={dismissSuccess} />
+                  <Dismiss label="Dismiss export status" onClick={dismissSuccess} />
                </div>
                <div className="job-actions">
                   {completed.length === 1 && (
@@ -130,52 +119,41 @@ export function JobProgress({
             </aside>
          )}
          {!job.running && failures.length > 0 && !hideFailures && (
-            <aside className={`job-progress failure${closing ? " closing" : ""}`} role="alert">
+            <aside className={`job-progress ${failed ? "failure" : "cancelled"}`} role="alert">
                <div className="job-summary">
-                  <span className="job-summary-icon">
-                     <FontAwesomeIcon icon={faCircleExclamation} />
-                  </span>
-                  <div>
-                     <strong>{failures.some((item) => item.status === "failed") ? "Export failed" : "Export cancelled"}</strong>
-                     <small>
-                        {job.items.length === 1
-                           ? "The video was not exported"
-                           : failures.length === 1
-                             ? "The file was not exported"
-                             : `${failures.length} files were not exported`}
-                     </small>
+                  <FontAwesomeIcon className="job-summary-icon" icon={failed ? faCircleExclamation : faBan} />
+                  <div className="job-summary-text">
+                     <strong>{failed ? "Export failed" : "Export cancelled"}</strong>
+                     <small title={single?.name}>{single ? single.name : `${failures.length} files were not exported`}</small>
                   </div>
-                  <IconButton icon={faXmark} label="Dismiss export errors" onClick={dismissFailures} />
+                  <Dismiss label="Dismiss export errors" onClick={dismissFailures} />
                </div>
-               <div className="job-failures">
-                  {failures.map((item) => (
-                     <Failure key={item.id} item={item} />
-                  ))}
-               </div>
-               <div className="job-actions">
-                  {onLocate && failures.some((item) => item.failure?.code === "source-moved") && <Button onClick={() => void locate()}>Locate video</Button>}
-                  {onReload && failures.some((item) => item.failure?.code === "source-changed") && <Button onClick={onReload}>Reload video</Button>}
-                  <Button
-                     disabled={!retryAvailable || !failures.some((item) => item.failure?.retryable !== false)}
-                     title={
-                        !retryAvailable
-                           ? "Open Export to export these clips again"
-                           : failures.every((item) => item.failure?.retryable === false)
-                             ? "Change the cuts or options before exporting again"
-                             : undefined
-                     }
-                     onClick={retry}
-                  >
-                     {job.items.length === 1 ? "Retry video" : "Retry files"}
-                  </Button>
-               </div>
+               {failed && (
+                  <div className="job-failures">
+                     {failures.map((item) => (
+                        <Failure key={item.id} item={item} named={!single} />
+                     ))}
+                  </div>
+               )}
+               {(canLocate || canReload || canRetry) && (
+                  <div className="job-actions">
+                     {canLocate && <Button onClick={() => void locate()}>Locate video</Button>}
+                     {canReload && <Button onClick={onReload}>Reload video</Button>}
+                     {canRetry && <Button onClick={retry}>Retry</Button>}
+                  </div>
+               )}
             </aside>
          )}
       </div>
    );
 }
 
-function Failure({ item }: { item: JobItem }) {
+// A native title, because the tray's scroll area would clip the app's own tooltip.
+function Dismiss({ label, onClick }: { label: string; onClick: () => void }) {
+   return <Button className="icon-button" icon={faXmark} aria-label={label} title={label} onClick={onClick} />;
+}
+
+function Failure({ item, named }: { item: JobItem; named: boolean }) {
    const explanation =
       item.status === "cancelled"
          ? "Stopped before this file finished."
@@ -184,7 +162,7 @@ function Failure({ item }: { item: JobItem }) {
            : explainExportError(item.error);
    return (
       <div className="job-failure-item">
-         <b>{item.name}</b>
+         {named && <b>{item.name}</b>}
          {item.start !== undefined && item.end !== undefined && (
             <small>
                Source {formatTime(item.start)} to {formatTime(item.end)}

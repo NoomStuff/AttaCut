@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useId, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faChevronUp } from "@fortawesome/free-solid-svg-icons";
 import type { ExportJob } from "../../../shared/types";
 import { JobProgress } from "./JobProgress";
 
@@ -14,6 +15,7 @@ export function JobNotifications({
    onLocate,
    onReload,
 }: {
+   /** Newest first. */
    jobs: ExportJob[];
    currentJob: ExportJob | null;
    onDismiss: (id: string) => void;
@@ -25,134 +27,52 @@ export function JobNotifications({
    onLocate: () => Promise<boolean>;
    onReload: () => void;
 }) {
-   const root = useRef<HTMLElement>(null);
-   const scroll = useRef<HTMLDivElement>(null);
-   const [hovered, setHovered] = useState(false);
-   const [focused, setFocused] = useState(false);
-   const [collapsed, setCollapsed] = useState(false);
-   const [edges, setEdges] = useState({ top: false, bottom: false });
-   const updateEdges = () => {
-      const list = scroll.current;
-      if (!list) return;
-      const top = list.scrollTop > 1;
-      const bottom = list.scrollHeight - list.clientHeight - list.scrollTop > 1;
-      setEdges((current) => (current.top === top && current.bottom === bottom ? current : { top, bottom }));
-   };
-   const [heights, setHeights] = useState<Record<string, number>>({});
-   const signature = jobs.map((job) => job.id).join(",");
-   useLayoutEffect(() => {
-      const entries = root.current?.querySelectorAll<HTMLElement>(".notification-entry");
-      if (!entries?.length) return;
-      const measure = () => {
-         const next = Object.fromEntries([...entries].map((entry) => [entry.dataset["jobId"]!, entry.offsetHeight]));
-         setHeights((current) =>
-            Object.keys(next).length === Object.keys(current).length && Object.entries(next).every(([id, height]) => current[id] === height) ? current : next
-         );
-      };
-      measure();
-      const observer = new ResizeObserver(measure);
-      entries.forEach((entry) => observer.observe(entry));
-      return () => observer.disconnect();
-   }, [signature]);
-   const expanded = jobs.length > 1 && !collapsed && (hovered || focused);
-   const heightFor = (job: ExportJob) => heights[job.id] ?? 150;
-   const totalHeight = expanded
-      ? jobs.reduce((sum, job) => sum + heightFor(job) + 10, -10)
-      : jobs[0]
-        ? heightFor(jobs[0]) + Math.min(jobs.length - 1, 2) * 14
-        : 0;
-   useLayoutEffect(() => {
-      // Keep the newest card at the bottom in view throughout the expansion.
-      const list = scroll.current;
-      if (!list) return;
-      const until = performance.now() + 250;
-      let frame = 0;
-      const keepLatestVisible = () => {
-         list.scrollTop = list.scrollHeight;
-         updateEdges();
-         if (performance.now() < until) frame = requestAnimationFrame(keepLatestVisible);
-      };
-      keepLatestVisible();
-      return () => cancelAnimationFrame(frame);
-   }, [expanded, signature, totalHeight]);
-   useLayoutEffect(() => {
-      const list = scroll.current;
-      if (!list) return;
-      const observer = new ResizeObserver(updateEdges);
-      observer.observe(list);
-      return () => observer.disconnect();
-   }, [signature]);
+   const listId = useId();
+   const [expanded, setExpanded] = useState(false);
+   if (expanded && jobs.length < 2) setExpanded(false);
    if (!jobs.length) return null;
-   let offset = 0;
+   const earlier = jobs.slice(1);
+   const failed = earlier.filter((job) => job.items.some((item) => item.status === "failed")).length;
    return (
       <section
          className="job-notifications"
-         ref={root}
          aria-label="Exports"
-         data-expanded={expanded}
          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-               setCollapsed(true);
-               setHovered(false);
-               if (event.target instanceof HTMLElement) event.target.blur();
-               event.stopPropagation();
-            }
+            if (event.key !== "Escape" || !expanded) return;
+            setExpanded(false);
+            event.stopPropagation();
          }}
       >
-         {jobs.length > 1 && (
-            <button className="notification-clear" data-press-ignore aria-label={`Clear ${jobs.length} export notifications`} onClick={onClear}>
-               Clear {jobs.length}
-            </button>
-         )}
-         <div
-            className="notification-scroll"
-            ref={scroll}
-            data-fade-top={expanded && edges.top}
-            data-fade-bottom={expanded && edges.bottom}
-            onScroll={updateEdges}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => {
-               setHovered(false);
-               setCollapsed(false);
-            }}
-            onFocusCapture={() => setFocused(true)}
-            onBlurCapture={(event) => {
-               if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-            }}
-         >
-            <div className="notification-list" style={{ height: totalHeight }}>
-               {jobs.map((job, index) => {
-                  const bottom = expanded ? offset : Math.min(index, 2) * 14;
-                  offset += heightFor(job) + 10;
-                  return (
-                     <div
-                        key={job.id}
-                        className="notification-entry"
-                        data-job-id={job.id}
-                        data-back={!expanded && index > 0}
-                        inert={!expanded && index > 0}
-                        style={
-                           {
-                              bottom,
-                              zIndex: jobs.length - index,
-                              "--stack-scale": expanded ? 1 : 1 - Math.min(index, 2) * 0.025,
-                              "--stack-opacity": expanded || index < 3 ? 1 : 0,
-                           } as CSSProperties
-                        }
-                     >
-                        <JobProgress
-                           job={job}
-                           closing={false}
-                           onDismiss={() => onDismiss(job.id)}
-                           onError={onError}
-                           onRetry={onRetry}
-                           {...(job.sourceId === sourceId ? { onLocate, onReload } : {})}
-                           retryAvailable={currentJob?.id === job.id && !currentJob.running}
-                        />
-                     </div>
-                  );
-               })}
+         {earlier.length > 0 && (
+            <div className="notification-header">
+               <button className="notification-toggle" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(!expanded)}>
+                  <FontAwesomeIcon icon={faChevronUp} />
+                  <span>
+                     {earlier.length} earlier {earlier.length === 1 ? "export" : "exports"}
+                  </span>
+                  {failed > 0 && <span className="notification-failed">{failed} failed</span>}
+               </button>
+               <button className="notification-clear" onClick={onClear}>
+                  Clear all
+               </button>
             </div>
+         )}
+         <div className="notification-list" id={listId}>
+            {jobs.map((job, index) => {
+               const hidden = index > 0 && !expanded;
+               return (
+                  <div key={job.id} className="notification-entry" data-job-id={job.id} data-hidden={hidden} inert={hidden}>
+                     <JobProgress
+                        job={job}
+                        onDismiss={() => onDismiss(job.id)}
+                        onError={onError}
+                        onRetry={onRetry}
+                        {...(job.sourceId === sourceId ? { onLocate, onReload } : {})}
+                        retryAvailable={currentJob?.id === job.id && !currentJob.running}
+                     />
+                  </div>
+               );
+            })}
          </div>
       </section>
    );

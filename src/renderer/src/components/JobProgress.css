@@ -1,183 +1,167 @@
+/* One tray for every export. The newest is always visible and earlier ones fold above it. */
 .job-notifications {
+   --tray-ease: 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
    position: absolute;
    bottom: 12px;
    right: 12px;
    z-index: 50;
    display: flex;
    flex-direction: column;
-   width: min(355px, calc(100% - 24px));
+   width: min(350px, calc(100% - 24px));
    max-height: calc(100% - 24px);
-}
-.notification-clear {
-   position: relative;
-   z-index: 1;
-   align-self: flex-end;
-   padding: 5px 9px;
-   margin-bottom: 4px;
-   font-size: 11px;
+   overflow: hidden;
    background: var(--surface-raised);
    border: 1px solid var(--line);
-   border-radius: 5px;
+   border-radius: var(--radius-card);
+   box-shadow: var(--shadow-pop);
+   animation: tray-in var(--tray-ease);
+}
+@keyframes tray-in {
+   from {
+      opacity: 0;
+      transform: translateY(10px);
+   }
+}
+.notification-header {
+   display: flex;
    flex-shrink: 0;
-}
-.notification-scroll {
-   isolation: isolate;
-   --fade-top: 0px;
-   --fade-bottom: 0px;
-   scrollbar-width: none;
-   overflow-anchor: none;
-   min-height: 0;
-   overflow-y: auto;
-   overflow-x: hidden;
-   /* Leave room for the shadow to fade before the scroll boundary clips it. */
-   padding: 16px 32px;
-   margin: 0 -32px -16px;
-   scroll-padding: 16px;
-}
-.notification-scroll::-webkit-scrollbar {
-   display: none;
-}
-.notification-scroll[data-fade-top="true"] {
-   --fade-top: 20px;
-   mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent);
-}
-.notification-scroll[data-fade-bottom="true"] {
-   --fade-bottom: 20px;
-   mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent);
-}
-.notification-clear:hover {
-   background: var(--surface-hover);
-}
-/* The soft shadow of the front card tints the peeking strips and the preview
-   behind the stack, which reads as a dirty halo. Keep the stacked state flat. */
-.job-notifications[data-expanded="false"] .job-progress {
-   box-shadow: none;
-}
-.notification-entry[data-back="true"] .job-progress {
-   box-shadow: none;
+   padding: 4px;
    background: color-mix(in srgb, var(--background) 45%, var(--surface-raised));
 }
-.notification-list {
-   position: relative;
-   transition: height 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-.notification-entry {
-   position: absolute;
-   left: 0;
-   right: 0;
-   transform: scale(var(--stack-scale));
-   transform-origin: center bottom;
-   opacity: var(--stack-opacity);
+.notification-header > button {
+   min-height: 28px;
+   padding: 0 9px;
+   border-radius: var(--radius-control);
+   font-size: 12px;
+   color: var(--muted);
    transition:
-      bottom 200ms cubic-bezier(0.2, 0.9, 0.3, 1),
-      transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1),
-      opacity 150ms ease-out;
+      background-color 150ms ease-out,
+      color 150ms ease-out;
 }
-.notification-entry[data-back="true"] {
-   pointer-events: none;
+.notification-header > button:hover {
+   background: var(--surface-hover);
+   color: var(--text);
 }
-.job-cards {
+.notification-toggle {
    display: flex;
-   flex-direction: column;
-   gap: 10px;
+   flex: 1;
+   align-items: center;
+   min-width: 0;
+   white-space: nowrap;
 }
-.job-progress {
-   width: 100%;
-   border: 1px solid var(--line);
-   padding: 17px;
-   background: var(--surface-raised);
-   box-shadow: var(--shadow-pop);
-   border-radius: 10px;
-   animation: job-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
-   transition:
-      box-shadow 200ms cubic-bezier(0.2, 0.9, 0.3, 1),
-      background-color 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+.notification-toggle svg {
+   width: 16px;
+   margin-right: 12px;
+   font-size: 10px;
+   transition: transform var(--tray-ease);
 }
-.job-progress.closing {
-   animation: job-out 150ms ease-in both;
-   pointer-events: none;
+.notification-toggle:hover svg {
+   transform: translateY(-2px);
 }
-@keyframes job-in {
-   from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.98);
-   }
-   to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-   }
+.notification-toggle[aria-expanded="true"] svg {
+   transform: rotate(180deg);
 }
-@keyframes job-out {
-   from {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-   }
-   to {
-      opacity: 0;
-      transform: translateY(8px) scale(0.98);
-   }
+.notification-toggle[aria-expanded="true"]:hover svg {
+   transform: translateY(2px) rotate(180deg);
 }
-.job-progress progress {
-   margin-top: 17px;
-}
-.job-progress.failure {
-   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
-}
-.job-progress.failure .job-summary-icon,
-.job-progress.failure .job-summary strong {
+.notification-failed {
+   margin-left: 10px;
    color: var(--danger);
 }
-.job-failures {
-   max-height: 190px;
-   overflow-y: auto;
-   margin-top: 12px;
-   user-select: text;
+.notification-clear {
+   flex-shrink: 0;
 }
-.job-failure-item + .job-failure-item {
+/* Reversed so the newest entry stays in view at the bottom while the list grows. */
+.notification-list {
+   display: flex;
+   flex-direction: column-reverse;
+   min-height: 0;
+   margin-top: -1px;
+   overflow: hidden auto;
+   scrollbar-width: thin;
+}
+.notification-header + .notification-list {
+   margin-top: 0;
+}
+.notification-entry {
+   display: grid;
+   flex-shrink: 0;
+   grid-template: 1fr / minmax(0, 1fr);
+   transition:
+      grid-template-rows var(--tray-ease),
+      opacity 150ms ease-out;
+   animation: entry-in var(--tray-ease);
+}
+.notification-entry[data-hidden="true"] {
+   grid-template-rows: 0fr;
+   opacity: 0;
+}
+@keyframes entry-in {
+   from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+   }
+}
+.job-cards {
+   min-height: 0;
+   overflow: hidden;
+}
+.job-progress {
+   position: relative;
+   padding: 10px 8px 10px 13px;
    border-top: 1px solid var(--line);
-   margin-top: 10px;
-   padding-top: 10px;
 }
-.job-failure-item b {
-   display: block;
-   font-size: 11px;
-   overflow-wrap: anywhere;
+.job-progress .button {
+   min-height: 28px;
+   padding: 0 9px;
+   gap: 7px;
+   font-size: 12px;
 }
-.job-failure-item small {
-   display: block;
-   margin-top: 2px;
-   color: var(--muted);
+.job-progress .button svg {
    font-size: 11px;
 }
-.job-failure-item p {
-   margin: 5px 0 0;
-   color: var(--text);
-   font-size: 11px;
-   line-height: 1.45;
+.job-progress .icon-button {
+   width: 28px;
+   height: 28px;
+   padding: 0;
 }
-.job-failure-item details {
-   margin-top: 7px;
-   color: var(--muted);
-   font-size: 11px;
+.job-progress .icon-button svg {
+   font-size: 13px;
 }
-.job-failure-item pre {
-   white-space: pre-wrap;
-   overflow-wrap: anywhere;
-   font: inherit;
-   line-height: 1.4;
+.job-progress.running {
+   padding-bottom: 13px;
+}
+.job-progress progress {
+   position: absolute;
+   left: 0;
+   bottom: 0;
+   height: 3px;
+   border-radius: 0;
+}
+.job-progress progress::-webkit-progress-bar,
+.job-progress progress::-webkit-progress-value {
+   border-radius: 0;
 }
 .job-summary {
    display: flex;
-   gap: 13px;
+   gap: 12px;
    align-items: center;
 }
 .job-summary-icon {
-   display: inline-grid;
-   place-items: center;
+   width: 16px;
+   flex-shrink: 0;
+   color: var(--muted);
+}
+.running .job-summary-icon {
    color: var(--accent);
 }
-.job-summary-icon.done {
+.success .job-summary-icon {
+   color: var(--success);
    animation: job-pop 420ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.failure .job-summary-icon,
+.failure .job-summary strong {
+   color: var(--danger);
 }
 @keyframes job-pop {
    0% {
@@ -186,27 +170,8 @@
    60% {
       transform: scale(1.28);
    }
-   100% {
-      transform: scale(1);
-   }
 }
-.job-progress.done {
-   animation: job-done-glow 700ms ease-out;
-}
-@keyframes job-done-glow {
-   from {
-      box-shadow:
-         var(--shadow-pop),
-         0 0 0 1px color-mix(in srgb, var(--success) 40%, transparent);
-   }
-   to {
-      box-shadow: var(--shadow-pop);
-   }
-}
-.job-summary > svg {
-   color: var(--accent);
-}
-.job-summary > div {
+.job-summary-text {
    flex: 1;
    min-width: 0;
 }
@@ -214,19 +179,66 @@
    display: block;
    font-size: 13px;
    font-weight: 600;
+   line-height: 18px;
 }
 .job-summary small {
    display: block;
-   font-size: 11px;
+   font-size: 12px;
+   line-height: 17px;
    color: var(--muted);
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
-   margin-top: 4px;
+}
+.job-percent {
+   font-size: 12px;
+   font-variant-numeric: tabular-nums;
+   color: var(--muted);
+   margin-right: -6px;
+}
+/* Details and actions line up with the text, past the icon. */
+.job-failures {
+   max-height: 170px;
+   overflow-y: auto;
+   scrollbar-width: thin;
+   margin: 6px 0 0 28px;
+   padding-right: 8px;
+   font-size: 12px;
+   line-height: 1.45;
+   user-select: text;
+}
+.job-failure-item + .job-failure-item {
+   margin-top: 10px;
+}
+.job-failure-item b {
+   display: block;
+   font-weight: 600;
+   overflow-wrap: anywhere;
+}
+.job-failure-item small {
+   display: block;
+   color: var(--muted);
+   font-size: inherit;
+}
+.job-failure-item p {
+   margin: 0;
+   color: var(--text);
+}
+.job-failure-item details {
+   margin-top: 5px;
+   color: var(--muted);
+}
+.job-failure-item summary:hover {
+   color: var(--text);
+}
+.job-failure-item pre {
+   margin: 5px 0 0;
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   font: inherit;
 }
 .job-actions {
    display: flex;
-   justify-content: flex-end;
-   gap: 6px;
-   margin-top: 10px;
+   gap: 4px;
+   margin: 5px 0 0 19px;
 }
