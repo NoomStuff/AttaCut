@@ -14,10 +14,11 @@ test("export workflow", async ({ launchApp, profile }) => {
    const scrub = await page.evaluate(async () => {
       const sourceId = decodeURIComponent(new globalThis.URL(document.querySelector("video").currentSrc).pathname.replace(/^\//, ""));
       const data = await globalThis.desktop.scrubAudio(sourceId, [1]);
-      return { sampleRate: data?.sampleRate, bytes: data?.pcm?.byteLength ?? 0 };
+      return { sampleRate: data?.sampleRate, channels: data?.channels, bytes: data?.pcm?.byteLength ?? 0 };
    });
-   expect(scrub.sampleRate).toBe(22050);
-   expect(scrub.bytes).toBeGreaterThan(22050 * 2);
+   expect(scrub.sampleRate).toBe(48000);
+   expect(scrub.channels).toBe(2);
+   expect(scrub.bytes).toBeGreaterThan(48000 * 2 * 2);
    const bar = await page.locator(".timeline-viewport").boundingBox();
    await page.mouse.move(bar.x + bar.width * 0.1, bar.y + 36);
    await page.mouse.down();

@@ -167,15 +167,15 @@ for (const tracks of [[3], [1, 3]]) {
    assert.ok(pcm);
    const view = new Int16Array(pcm.pcm);
    assert.ok(
-      view.subarray(0, 22050 * 0.9).every((value) => value === 0),
+      view.subarray(0, pcm.sampleRate * pcm.channels * 0.9).every((value) => value === 0),
       "Scrub audio preserves delayed input silence"
    );
    assert.ok(
-      view.subarray(22050 * 1.4, 22050 * 1.6).some((value) => Math.abs(value) > 100),
+      view.subarray(pcm.sampleRate * pcm.channels * 1.4, pcm.sampleRate * pcm.channels * 1.6).some((value) => Math.abs(value) > 100),
       "Scrubbing retains delayed audio at its source time"
    );
    const sought = await extractScrubPcm(source, tracks, undefined, 2);
-   assert.ok(sought && sought.pcm.byteLength === 22050 * 2 * 3);
+   assert.ok(sought && sought.pcm.byteLength === sought.sampleRate * sought.channels * 2 * 3);
    assert.ok(
       new Int16Array(sought.pcm).subarray(100, 1000).some((value) => Math.abs(value) > 100),
       "A cold chunk starts at the requested source time"
@@ -219,7 +219,7 @@ for (const codec of ["aac", "libopus"]) {
       assert.ok(pcm);
       const firstSample = new Int16Array(pcm.pcm).findIndex((value) => Math.abs(value) > 1000);
       assert.ok(firstSample >= 0);
-      const scrubOnset = pcm.start + firstSample / pcm.sampleRate;
+      const scrubOnset = pcm.start + Math.floor(firstSample / pcm.channels) / pcm.sampleRate;
       const firstBucket = Array.from({ length: 1000 }, (_, i) => full[(start * 1000 + i) * 3 + 2]!).findIndex((value) => value > 40);
       assert.ok(firstBucket >= 0);
       const waveformOnset = start + firstBucket / 1000;
