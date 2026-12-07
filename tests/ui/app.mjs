@@ -42,7 +42,10 @@ export async function waitForVideo(page) {
    try {
       // Cold CI runners may need to initialize software decoding and prepare audio.
       // Keep ordinary interaction timeouts short; only media startup gets this budget.
-      await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2, undefined, { timeout: process.env.CI ? 60000 : 30000 });
+      // The previous video stays mounted under the loading overlay, so ready means both.
+      await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2 && !document.querySelector(".loading-overlay"), undefined, {
+         timeout: process.env.CI ? 60000 : 30000,
+      });
    } catch (error) {
       const state = await page
          .evaluate(() => {
