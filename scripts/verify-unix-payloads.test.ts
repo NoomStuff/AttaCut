@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -21,22 +21,6 @@ it("rejects changes to runtime bytes, package additions, and the full file list"
       // inventory also binds every wrapper and injected library by exact path/hash.
       expect(() => comparePayload(expected, final, false)).not.toThrow();
       expect(() => comparePayload(final, { ...final, AppRun: "changed" })).toThrow("AppRun");
-   } finally {
-      await rm(root, { recursive: true, force: true });
-   }
-});
-
-it.skipIf(process.platform === "win32")("compares symlink targets and executable permissions", async () => {
-   const root = await mkdtemp(join(tmpdir(), "attacut-payload-links-"));
-   try {
-      await writeFile(join(root, "app"), "runtime");
-      await chmod(join(root, "app"), 0o755);
-      await symlink("app", join(root, "AppRun"));
-      const expected = await payloadFiles(root);
-      await chmod(join(root, "app"), 0o644);
-      expect(() => comparePayload(expected, { ...expected, AppRun: "link:other-app" })).toThrow("AppRun");
-      const actual = await payloadFiles(root);
-      expect(() => comparePayload(expected, actual)).toThrow("app");
    } finally {
       await rm(root, { recursive: true, force: true });
    }

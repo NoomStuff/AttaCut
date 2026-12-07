@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { link, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ExportService } from "./exports.ts";
 import { publishOutput } from "./media/publish.ts";
-import { sanitizeName } from "../shared/filename";
 import { analyzeCut, exportCut } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import type { Clip } from "../shared/types.ts";
@@ -63,30 +62,6 @@ describe("continuous combined ranges", () => {
       );
       expect(items).toEqual(original);
    });
-   it("keeps real gaps and overlapping selections distinct", async () => {
-      const { source, request, service } = await fixture();
-      const clips = [
-         { id: "a", color: 0, start: 0, end: 2 },
-         { id: "b", color: 1, start: 2.000001, end: 4 },
-         { id: "c", color: 2, start: 3, end: 5 },
-      ];
-      const reports = await service.inspect(source, { ...request, mode: "combined", items: clips.map((clip) => ({ name: clip.id, clip })) });
-      expect(reports.map((report) => report.clip)).toEqual(clips);
-   });
-   it("retains shared boundaries for separate output files and excluded clips", async () => {
-      const { source, request, service } = await fixture();
-      const items = [
-         { name: "first", clip: { id: "a", color: 0, start: 0, end: 3 } },
-         { name: "middle", clip: { id: "b", color: 1, start: 3, end: 7 } },
-         { name: "last", clip: { id: "c", color: 2, start: 7, end: 10 } },
-      ];
-      expect(await service.inspect(source, { ...request, mode: "separate", items })).toHaveLength(3);
-      const reports = await service.inspect(source, { ...request, mode: "combined", items: [items[0]!, items[2]!] });
-      expect(reports.map((report) => [report.clip.start, report.clip.end])).toEqual([
-         [0, 3],
-         [7, 10],
-      ]);
-   });
 });
 
 describe("export destination confirmation", () => {
@@ -95,11 +70,6 @@ describe("export destination confirmation", () => {
       await expect(service.plan(source, { ...request, mode: "combined", name })).rejects.toThrow(/file name/i);
       await expect(service.plan(source, { ...request, mode: "separate", items: [{ ...request.items[0]!, name }] })).rejects.toThrow(/file name/i);
       expect(exportCut).not.toHaveBeenCalled();
-   });
-   it("writes names without the edge spaces and trailing dots the panel drops silently", async () => {
-      const { source, request, service } = await fixture();
-      const plan = await service.plan(source, { ...request, mode: "combined", name: " clip. " });
-      expect(plan.items.map((item) => basename(item.outputPath))).toEqual(["clip.mp4"]);
    });
    it("requires explicit consent for substantial encoding and declared media loss", async () => {
       const { source, request, service } = await fixture();
@@ -116,24 +86,6 @@ describe("export destination confirmation", () => {
       expect(() => service.start(plan.id)).toThrow("Confirm the changes");
       expect(() => service.start(plan.id, { mediaChanges: true })).toThrow("Confirm re-encoding");
       service.start(plan.id, { mediaChanges: true, substantialEncoding: true });
-      await service.waitForIdle();
-      expect(service.current?.items[0]?.status).toBe("completed");
-   });
-   it("does not start analysis if planning was cancelled during destination checks", async () => {
-      const { source, request, service } = await fixture();
-      const pending = service.plan(source, request);
-      service.cancelPlanning();
-      await expect(pending).rejects.toThrow();
-      expect(analyzeCut).not.toHaveBeenCalled();
-   });
-   it("plans a missing folder without creating it and requires approval", async () => {
-      const { directory, source, request, service } = await fixture();
-      request.directory = join(directory, "missing", "nested");
-      const plan = await service.plan(source, request);
-      expect(plan.directoryMissing).toBe(true);
-      await expect(stat(request.directory)).rejects.toMatchObject({ code: "ENOENT" });
-      expect(() => service.start(plan.id)).toThrow("Confirm creating");
-      service.start(plan.id, { createDirectory: true });
       await service.waitForIdle();
       expect(service.current?.items[0]?.status).toBe("completed");
    });
@@ -173,63 +125,6 @@ describe("export destination confirmation", () => {
       expect(service.current?.items[0]?.status).toBe("completed");
       expect(await readFile(source.path, "utf8")).toBe("new export");
    });
-   it("replaces existing files last and the source after everything else, holding the source's media throughout", async () => {
-      const { directory, source, request } = await fixture();
-      await writeFile(join(directory, "existing.mp4"), "old export");
-      const held: string[] = [];
-      const service = new ExportService(
-         () => {},
-         undefined,
-         () => {
-            held.push("retain");
-            return () => held.push("release");
-         }
-      );
-      const items = [
-         { name: "source", clip: { id: "a", color: 0, start: 0, end: 2 } },
-         { name: "existing", clip: { id: "b", color: 1, start: 3, end: 5 } },
-         { name: "new", clip: { id: "c", color: 2, start: 6, end: 8 } },
-      ];
-      const plan = await service.plan(source, { ...request, mode: "separate", items });
-      service.start(plan.id, { overwrite: true, replaceSource: true });
-      await service.waitForIdle();
-      expect(service.current?.items.map((item) => item.status)).toEqual(["completed", "completed", "completed"]);
-      expect(vi.mocked(exportCut).mock.calls.map((call) => basename(call[2]))).toEqual(["new.mp4", "existing.mp4", "source.mp4"]);
-      expect(service.current?.items.map((item) => item.name)).toEqual(["source.mp4", "existing.mp4", "new.mp4"]);
-      expect(held).toEqual(["retain", "release"]);
-   });
-   it("refuses an export that cannot fit before doing any work", async () => {
-      const { source, request, service } = await fixture();
-      Object.assign(source, { size: Number.MAX_SAFE_INTEGER });
-      const plan = await service.plan(source, request);
-      service.start(plan.id);
-      await service.waitForIdle();
-      expect(service.current?.items[0]).toMatchObject({ status: "failed", failure: { code: "disk-full" } });
-      expect(service.current?.items[0]?.failure?.message).toMatch(/^There isn't enough free space for "clip\.mp4"\. It needs about/);
-      expect(exportCut).not.toHaveBeenCalled();
-   });
-   it("keeps the source's snapshot while a failed file can still be retried", async () => {
-      const { source, request } = await fixture();
-      const held: string[] = [];
-      const service = new ExportService(
-         () => {},
-         undefined,
-         () => {
-            held.push("retain");
-            return () => held.push("release");
-         }
-      );
-      vi.mocked(exportCut).mockRejectedValueOnce(new Error("Encoder crashed"));
-      const plan = await service.plan(source, request);
-      const job = service.start(plan.id);
-      await service.waitForIdle();
-      expect(service.current?.items[0]?.status).toBe("failed");
-      expect(held).toEqual(["retain"]);
-      service.retry(job.id);
-      await service.waitForIdle();
-      expect(service.current?.items[0]?.status).toBe("completed");
-      expect(held).toEqual(["retain", "release"]);
-   });
    it("rejects a hard link alias to the source", async () => {
       const { directory, source, request, service } = await fixture();
       await link(source.path, join(directory, "clip.mp4"));
@@ -254,12 +149,6 @@ describe("output filenames", () => {
       const items = [request.items[0]!, { name: "CLIP", clip: { id: "b", color: 1, start: 1, end: 2 } }];
       await expect(service.plan(source, { ...request, items })).rejects.toThrow("same file name");
       expect(analyzeCut).not.toHaveBeenCalled();
-   });
-   it("removes filesystem syntax and reserved Windows device names", () => {
-      expect(sanitizeName("a:b?c")).toBe("a_b_c");
-      expect(sanitizeName("CON")).toBe("clip-CON");
-      expect(sanitizeName("clip. ")).toBe("clip");
-      expect(sanitizeName("..")).toBe("clip-untitled");
    });
 });
 

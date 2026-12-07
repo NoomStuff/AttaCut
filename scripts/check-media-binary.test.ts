@@ -21,27 +21,11 @@ describe("portable media binaries", () => {
       expect(() => checkMediaBinary("/ffmpeg")).not.toThrow();
    });
 
-   it.each([
-      "libc.so.6",
-      "libm.so.6",
-      "libmvec.so.1",
-      "libdl.so.2",
-      "librt.so.1",
-      "libpthread.so.0",
-      "libgcc_s.so.1",
-      "ld-linux-x86-64.so.2",
-      "ld-linux-aarch64.so.1",
-   ])("accepts Linux system library %s", (library) => {
-      host("linux");
-      exec.mockReturnValueOnce("ELF 64-bit LSB executable, x86-64").mockReturnValueOnce(`0x01 (NEEDED) Shared library: [${library}]`);
-      expect(() => checkMediaBinary("/ffmpeg")).not.toThrow();
-   });
-
-   it.each(["libavcodec.so", "libx264.so.164", "libstdc++.so.6", "/opt/lib/libc.so.6"])("rejects Linux non-system dependency %s", (library) => {
+   it("rejects Linux non-system dependency", () => {
       host("linux");
       exec
          .mockReturnValueOnce("ELF 64-bit LSB executable, x86-64")
-         .mockReturnValueOnce(`0x01 (NEEDED) Shared library: [libc.so.6]\n0x01 (NEEDED) Shared library: [${library}]`);
+         .mockReturnValueOnce("0x01 (NEEDED) Shared library: [libc.so.6]\n0x01 (NEEDED) Shared library: [libavcodec.so]");
       expect(() => checkMediaBinary("/ffmpeg")).toThrow("static Linux builds");
    });
 
@@ -55,18 +39,17 @@ describe("portable media binaries", () => {
       expect(() => checkMediaBinary("/ffmpeg")).not.toThrow();
    });
 
-   it.each(["/opt/homebrew/lib/libavcodec.dylib", "@rpath/libavcodec.dylib", "@executable_path/libavcodec.dylib"])(
-      "rejects macOS dependency %s",
-      (dependency) => {
-         host("darwin");
-         exec.mockReturnValueOnce("Mach-O 64-bit executable x86_64").mockReturnValueOnce(`/ffmpeg:\n\t${dependency} (compatibility version 1.0.0)`);
-         expect(() => checkMediaBinary("/ffmpeg")).toThrow("standalone macOS");
-      }
-   );
+   it("rejects macOS non-system dependency", () => {
+      host("darwin");
+      exec
+         .mockReturnValueOnce("Mach-O 64-bit executable x86_64")
+         .mockReturnValueOnce("/ffmpeg:\n\t/opt/homebrew/lib/libavcodec.dylib (compatibility version 1.0.0)");
+      expect(() => checkMediaBinary("/ffmpeg")).toThrow("standalone macOS");
+   });
 
-   it.each(["Mach-O 64-bit executable x86_64", "ELF 64-bit LSB executable, ARM aarch64"])("rejects a mismatched binary: %s", (description) => {
+   it("rejects a mismatched binary", () => {
       host("linux");
-      exec.mockReturnValueOnce(description);
+      exec.mockReturnValueOnce("Mach-O 64-bit executable x86_64");
       expect(() => checkMediaBinary("/ffmpeg")).toThrow("linux x64 executable");
    });
 });

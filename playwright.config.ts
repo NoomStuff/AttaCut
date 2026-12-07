@@ -15,8 +15,8 @@ export default defineConfig({
    reporter: "list",
    use: { trace: "retain-on-failure" },
    projects: [
-      { name: "ui", testIgnore: ["**/format-playback.spec.mjs", "**/native-focus.spec.mjs", "**/fullscreen-native.spec.mjs"] },
-      { name: "native", testMatch: ["**/native-focus.spec.mjs", "**/fullscreen-native.spec.mjs"] },
+      { name: "ui", testIgnore: ["**/format-playback.spec.mjs", "**/loading-performance.spec.mjs"] },
       { name: "playback", testMatch: "**/format-playback.spec.mjs" },
+      { name: "performance", testMatch: "**/loading-performance.spec.mjs" },
    ],
 });

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { hasDisposableDesktop } from "./test-isolation";
 import { prepareLoadingBaseline } from "./loading-baseline";
 
-const suites = ["ui", "playback", "native", "all", "package", "release", "performance"] as const;
+const suites = ["ui", "playback", "all", "package", "release", "performance"] as const;
 type Suite = (typeof suites)[number];
 function isSuite(value: string): value is Suite {
    return suites.some((suite) => suite === value);
@@ -21,7 +21,6 @@ export async function runDesktopTests(suite: Suite): Promise<void> {
          command(["run", "package"]);
          return command(["scripts/verify-package.ts"]);
       }
-      if (suite === "native") return command(["scripts/native-smoke.ts"]);
       if (suite === "all") command(["run", "test"]);
       if (suite === "playback" || suite === "all") command(["run", "test:media"]);
       else command(["tests/create-fixtures.ts"]);
@@ -29,7 +28,7 @@ export async function runDesktopTests(suite: Suite): Promise<void> {
       if (suite === "performance") {
          const baseline = process.env["ATTACUT_BASELINE_REVISION"];
          const entry = baseline ? prepareLoadingBaseline(baseline) : undefined;
-         return command(["x", "--no-install", "playwright", "test", "--project=ui", "loading-performance.spec.mjs"], {
+         return command(["x", "--no-install", "playwright", "test", "--project=performance"], {
             ...process.env,
             ...(entry ? { ATTACUT_BASELINE_ENTRY: entry } : {}),
          });

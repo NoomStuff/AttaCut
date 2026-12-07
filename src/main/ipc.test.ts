@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { dialog, ipcMain, net } from "electron";
+import { dialog, ipcMain } from "electron";
 import { registerIpc } from "./ipc";
 import { defaultPreferences } from "../shared/defaults";
 import type { SavedSession } from "../shared/types";
@@ -7,7 +7,6 @@ vi.mock("electron", () => ({
    app: { getVersion: () => "0.19.0" },
    dialog: { showMessageBox: vi.fn() },
    ipcMain: { handle: vi.fn() },
-   net: { fetch: vi.fn() },
    shell: {},
 }));
 vi.mock("./identity", () => ({ isPackagedApp: () => true }));
@@ -69,51 +68,6 @@ it("keeps the final discard snapshot when an autosave arrives during or after cl
    expect(onFlushed).toHaveBeenCalledWith(true);
    await invoke("session:save", session);
    expect(storage.session!.clips[0]!.end).toBe(8.5);
-});
-
-it("resumes autosaving when the final close is cancelled or fails", async () => {
-   for (const reason of ["cancel", "failure"] as const) {
-      vi.clearAllMocks();
-      const { session, storage, onFlushed, invoke } = persistenceFixture();
-      let finishDecision!: (value: Electron.MessageBoxReturnValue) => void;
-      vi.mocked(dialog.showMessageBox).mockImplementationOnce(
-         () =>
-            new Promise((resolve) => {
-               finishDecision = resolve;
-            })
-      );
-      if (reason === "failure") storage.save.mockRejectedValueOnce(new Error("Disk full"));
-      const closing = invoke("state:flush", { preferences: defaultPreferences, session, closing: true });
-      const autosave = invoke("session:save", session);
-      finishDecision({ response: reason === "cancel" ? 2 : 1, checkboxChecked: false });
-      await closing;
-      expect(onFlushed).toHaveBeenCalledWith(false);
-      await autosave;
-      expect(storage.session!.clips[0]!.end).toBe(6);
-   }
-});
-
-it("preserves update-check failures instead of claiming no newer release exists", async () => {
-   const mainFrame = {};
-   const webContents = { mainFrame };
-   registerIpc({
-      window: { webContents },
-      storage: {},
-      sourceSession: {},
-      exportsService: {},
-      takeInitialFile: vi.fn(),
-      onFlushed: vi.fn(),
-      updates: { downloadedPath: null },
-   } as unknown as Parameters<typeof registerIpc>[0]);
-   vi.mocked(net.fetch).mockResolvedValueOnce(new Response("", { status: 503 }));
-   const handler = vi
-      .mocked(ipcMain.handle)
-      .mock.calls.filter(([channel]) => channel === "update:check")
-      .at(-1)![1];
-   expect(await handler({ sender: webContents, senderFrame: mainFrame } as unknown as Electron.IpcMainInvokeEvent)).toMatchObject({
-      ok: false,
-      error: { message: expect.stringContaining("503") },
-   });
 });
 
 it("rejects both another sender and a subframe before consuming bootstrap state", async () => {

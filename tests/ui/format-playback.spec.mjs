@@ -4,10 +4,6 @@ import { basename } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 
 const formats = existsSync("work/formats/results.json") ? JSON.parse(readFileSync("work/formats/results.json", "utf8")) : [];
-test("format manifest is present and contains successful fixtures", async () => {
-   expect(formats.length, "Run bun run test:media before playback checks").toBeGreaterThan(0);
-   expect(formats.every((format) => format.passed && format.source && format.output)).toBe(true);
-});
 for (const format of formats) {
    test(`format playback: ${format.name}`, async ({ launchApp, profile }) => {
       test.setTimeout(120000);

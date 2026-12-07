@@ -33,7 +33,6 @@
       "dist:linux": "bun scripts/package-app.ts dist linux",
       "test": "vitest run",
       "test:media": "bun tests/media/run.ts",
-      "test:native": "bun scripts/native-smoke.ts",
       "test:ui": "bun scripts/desktop-tests.ts ui",
       "test:playback": "bun scripts/desktop-tests.ts playback",
       "test:all": "bun scripts/desktop-tests.ts all",

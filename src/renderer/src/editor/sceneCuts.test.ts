@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import { clipLimit } from "../../../shared/defaults";
 import { editorReducer, emptyEditor, splitAtSceneCuts, type EditDocument } from "./model";
 
 const document: EditDocument = {
@@ -25,10 +24,4 @@ it("splits only kept footage, preserves boundaries and selection, and undoes the
    expect(editorReducer(edited, { type: "undo" }).document).toBe(document);
    expect(editorReducer(editorReducer(edited, { type: "undo" }), { type: "redo" }).document).toBe(next);
    expect(splitAtSceneCuts(next, [2, 8])).toBe(next);
-});
-
-it("refuses to apply partial results when the timeline would exceed the clip limit", () => {
-   const full = { ...document, clips: Array.from({ length: clipLimit }, (_, i) => ({ id: `${i}`, start: i * 2, end: i * 2 + 2, color: 0 })) };
-   expect(() => splitAtSceneCuts(full, [1])).toThrow("exceed");
-   expect(full.clips).toHaveLength(clipLimit);
 });

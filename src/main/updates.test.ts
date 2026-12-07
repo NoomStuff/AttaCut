@@ -29,4 +29,15 @@ describe("update checker", () => {
       );
       expect(update).toEqual({ version: "0.8.0", name: "Quicker cuts", url: "https://github.com/NoomStuff/AttaCut/releases/tag/v0.8.0", mode: "releases" });
    });
+
+   it("rejects release links outside this project's releases", async () => {
+      for (const html_url of [
+         "https://example.com/releases/v99.0.0",
+         "http://github.com/NoomStuff/AttaCut/releases/tag/v99.0.0",
+         "https://github.com/NoomStuff/Other/releases/tag/v99.0.0",
+      ])
+         await expect(
+            fetchAvailableUpdate("0.14.1", async () => Response.json({ tag_name: "v99.0.0", name: null, html_url, draft: false, prerelease: false }))
+         ).rejects.toThrow("unexpected release URL");
+   });
 });

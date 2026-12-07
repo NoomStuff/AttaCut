@@ -113,11 +113,7 @@ async function start(): Promise<void> {
       .catch(() => undefined);
    app.on("will-quit", () => appLog.end());
    const icon = windowIcon();
-   const backgroundLinuxTest =
-      process.platform === "linux" &&
-      process.env["ATTACUT_TESTING"] === "1" &&
-      process.env["ATTACUT_HIDDEN"] === "1" &&
-      process.env["ATTACUT_NATIVE_SMOKE"] !== "1";
+   const backgroundLinuxTest = process.platform === "linux" && process.env["ATTACUT_TESTING"] === "1" && process.env["ATTACUT_HIDDEN"] === "1";
    const window = new BrowserWindow({
       width: 1360,
       height: 880,

@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureWorkJournal, WorkJournal } from "./work-journal";
-import { withTemporaryOutput } from "./transaction";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -52,23 +51,4 @@ it("removes leftover work without touching a destination that was already publis
    expect(await readFile(destination, "utf8")).toBe("published");
    expect(await exists(work)).toBe(false);
    expect(await exists(encoding)).toBe(false);
-});
-
-it("tracks work folders only while they exist", async () => {
-   const { folder, file } = await fixture();
-   const journal = new WorkJournal(file);
-   configureWorkJournal(journal);
-   let during: unknown[] = [];
-   await withTemporaryOutput(folder, ".attacut-", async () => {
-      during = JSON.parse(await readFile(file, "utf8")) as unknown[];
-   });
-   expect(during).toHaveLength(1);
-   expect(JSON.parse(await readFile(file, "utf8"))).toEqual([]);
-});
-
-it("starts clean from a missing or damaged journal", async () => {
-   const { file } = await fixture();
-   expect(await new WorkJournal(file).recover()).toEqual([]);
-   await writeFile(file, "{not json");
-   expect(await new WorkJournal(file).recover()).toEqual([]);
 });

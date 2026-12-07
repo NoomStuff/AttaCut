@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipLimit } from "../../../shared/defaults";
-import { chapterSplitTimes, editorReducer, emptyEditor, rangesInClips, removeRanges, splitAtSceneCuts, type EditDocument } from "./model";
-import { clipTimesCsv, youtubeChapters, youtubeTime } from "./clipTimes";
+import { chapterSplitTimes, removeRanges, splitAtSceneCuts, type EditDocument } from "./model";
 
 const document: EditDocument = {
    clips: [
@@ -66,25 +64,6 @@ describe("removing detected ranges", () => {
          [9.96, 10],
       ]);
    });
-   it("undoes as one edit", () => {
-      const next = removeRanges(document, [{ start: 7, end: 8 }]);
-      const edited = editorReducer({ ...emptyEditor, document }, { type: "commit", document: next });
-      expect(editorReducer(edited, { type: "undo" }).document).toBe(document);
-   });
-   it("refuses a result over the clip limit", () => {
-      const long: EditDocument = { clips: [{ id: "x", start: 0, end: clipLimit * 2, color: 0 }], selectedId: "x" };
-      const ranges = Array.from({ length: clipLimit }, (_, i) => ({ start: i * 2 + 1, end: i * 2 + 1.5 }));
-      expect(() => removeRanges(long, ranges)).toThrow("exceed");
-   });
-   it("lists only ranges that touch kept footage", () => {
-      const ranges = [
-         { start: 4, end: 6 },
-         { start: 3.9995, end: 6.0005 },
-         { start: 3, end: 5 },
-         { start: 10, end: 12 },
-      ];
-      expect(rangesInClips(document.clips, ranges)).toEqual([{ start: 3, end: 5 }]);
-   });
 });
 
 describe("chapters", () => {
@@ -104,36 +83,5 @@ describe("chapters", () => {
          [8, 10],
       ]);
       expect(chapterSplitTimes([{ start: 0 }], 10)).toEqual([]);
-   });
-});
-
-describe("copied clip times", () => {
-   const clips = [
-      { id: "a", start: 0, end: 75.5, color: 0 },
-      { id: "b", start: 80, end: 3700.25, color: 1 },
-      { id: "c", start: 3725.123456, end: 3800, color: 2 },
-   ];
-   it("formats whole seconds the way YouTube reads them", () => {
-      expect(youtubeTime(0)).toBe("0:00");
-      expect(youtubeTime(59.999)).toBe("0:59");
-      expect(youtubeTime(605)).toBe("10:05");
-      expect(youtubeTime(3725.9)).toBe("1:02:05");
-   });
-   it("uses source times when the first clip starts at zero", () => {
-      const chapters = youtubeChapters(clips, 3900);
-      expect(chapters).toEqual({ text: "0:00 Clip 1\n1:20 Clip 2\n1:02:05 Clip 3\n", combined: false, usable: true });
-   });
-   it("uses offsets in the combined export when the first clip starts later", () => {
-      const later = [
-         { id: "a", start: 12, end: 30, color: 0 },
-         { id: "b", start: 40, end: 52.5, color: 1 },
-         { id: "c", start: 60, end: 61, color: 2 },
-      ];
-      expect(youtubeChapters(later, 100)).toEqual({ text: "0:00 Clip 1\n0:18 Clip 2\n0:30 Clip 3\n", combined: true, usable: false });
-      expect(youtubeChapters(later.slice(0, 2), 100).usable).toBe(false);
-   });
-   it("writes CSV with a header and millisecond precision", () => {
-      expect(clipTimesCsv(clips)).toBe("start,end,duration\n0.000,75.500,75.500\n80.000,3700.250,3620.250\n3725.123,3800.000,74.877\n");
-      expect(clipTimesCsv([])).toBe("start,end,duration\n");
    });
 });

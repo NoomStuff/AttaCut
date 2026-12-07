@@ -21,7 +21,6 @@ bun run dev
 | `bun run test:ui`        | Build the app and run UI tests                |
 | `bun run test:playback`  | Run media tests and packaged playback checks  |
 | `bun run test:all`       | Run unit, media, UI, and playback tests       |
-| `bun run test:native`    | Run the opt-in native interaction smoke test  |
 | `bun run test:local`     | Run UI tests on a private display (Linux)     |
 | `bun run format`         | Format the repository                         |
 | `bun run verify`         | Check formatting, lint, unit tests, and build |

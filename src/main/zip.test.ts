@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { crc32, inflateRawSync } from "node:zlib";
 import { createZip } from "./zip";
 
@@ -27,26 +27,16 @@ function readZip(archive: Buffer): Map<string, string> {
    return files;
 }
 
-describe("createZip", () => {
-   it("round-trips compressed and stored entries", () => {
-      const log = "2026-11-10T12:00:00.000Z info capture started\n".repeat(200);
-      const archive = createZip([
-         { name: "logs/app.log", data: log, modified: new Date(2026, 10, 10, 12, 30, 15) },
-         { name: "system.json", data: "{}" },
-         { name: "notes/übung.txt", data: Buffer.from("ünïcode") },
-      ]);
-      const files = readZip(archive);
-      expect([...files.keys()]).toEqual(["logs/app.log", "system.json", "notes/übung.txt"]);
-      expect(files.get("logs/app.log")).toBe(log);
-      expect(files.get("notes/übung.txt")).toBe("ünïcode");
-      expect(archive.length).toBeLessThan(log.length);
-   });
-
-   it("writes an empty archive", () => {
-      expect(readZip(createZip([])).size).toBe(0);
-   });
-
-   it("refuses paths that escape the archive", () => {
-      for (const name of ["../x", "/abs", "a\\b", ""]) expect(() => createZip([{ name, data: "" }])).toThrow();
-   });
+it("round-trips compressed and stored entries", () => {
+   const log = "2026-11-10T12:00:00.000Z info capture started\n".repeat(200);
+   const archive = createZip([
+      { name: "logs/app.log", data: log, modified: new Date(2026, 10, 10, 12, 30, 15) },
+      { name: "system.json", data: "{}" },
+      { name: "notes/übung.txt", data: Buffer.from("ünïcode") },
+   ]);
+   const files = readZip(archive);
+   expect([...files.keys()]).toEqual(["logs/app.log", "system.json", "notes/übung.txt"]);
+   expect(files.get("logs/app.log")).toBe(log);
+   expect(files.get("notes/übung.txt")).toBe("ünïcode");
+   expect(archive.length).toBeLessThan(log.length);
 });

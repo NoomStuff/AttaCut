@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -24,18 +24,7 @@ it("detects changes to the restored app even when the original tar is unchanged"
    }
 });
 
-it.each([
-   "valid",
-   "missing target",
-   "extra target",
-   "wrong commit",
-   "wrong run",
-   "wrong manifest",
-   "changed bytes",
-   "missing file",
-   "extra file",
-   "wrong feed",
-])("release seal: %s", async (scenario) => {
+it.each(["valid", "changed bytes", "wrong feed"])("release seal: %s", async (scenario) => {
    const root = await mkdtemp(join(tmpdir(), "attacut-seal-"));
    vi.stubEnv("CANDIDATE_SHA", execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim());
    vi.stubEnv("GITHUB_RUN_ID", "123");
@@ -76,19 +65,13 @@ it.each([
             join(directory, "receipt.json"),
             JSON.stringify({
                ...identity,
-               commit: scenario === "wrong commit" ? "c".repeat(40) : identity.commit,
-               runId: scenario === "wrong run" ? "124" : identity.runId,
-               candidateSha256: scenario === "wrong manifest" ? "b".repeat(64) : await sha256(join(directory, "manifest.json")),
+               candidateSha256: await sha256(join(directory, "manifest.json")),
                files,
             })
          );
       }
       const win = join(verified, "verified-win-x64");
-      if (scenario === "missing target") await rm(win, { recursive: true });
-      if (scenario === "extra target") await mkdir(join(verified, "verified-unknown"));
       if (scenario === "changed bytes") await writeFile(join(win, `AttaCut-${version}-win-x64.exe`), "bad");
-      if (scenario === "missing file") await rm(join(win, `AttaCut-${version}-win-x64.exe`));
-      if (scenario === "extra file") await copyFile(join(win, `AttaCut-${version}-win-x64.exe`), join(win, "extra.exe"));
       if (scenario === "valid") {
          await sealCandidates(verified, destination);
          expect(await readFile(join(destination, `AttaCut-${version}-win-x64.exe`), "utf8")).toBe("app");

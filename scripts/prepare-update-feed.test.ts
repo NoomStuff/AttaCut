@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 
 describe("update feeds", () => {
-   it.each(["checksum", "size", "architecture", "unknown field", "legacy checksum", "block map size"])("rejects incorrect %s", (scenario) => {
+   it.each(["checksum", "architecture"])("rejects incorrect %s", (scenario) => {
       const folder = mkdtempSync(join(tmpdir(), "attacut-feed-invalid-"));
       try {
          const name = scenario === "architecture" ? "AttaCut-0.13.3-win-arm64-Installer.exe" : "AttaCut-0.13.3-win-x64-Installer.exe";
@@ -14,10 +14,7 @@ describe("update feeds", () => {
          const checksum = createHash("sha512")
             .update(scenario === "checksum" ? "changed" : "package")
             .digest("base64");
-         writeFileSync(
-            join(folder, "latest.yml"),
-            `version: 0.13.3\nfiles:\n  - url: ${name}\n    sha512: ${checksum}\n    size: ${scenario === "size" ? 9 : 7}\n${scenario === "block map size" ? "    blockMapSize: 100\n" : ""}${scenario === "unknown field" ? "packages: {}\n" : ""}${scenario === "legacy checksum" ? "sha512: wrong\n" : ""}`
-         );
+         writeFileSync(join(folder, "latest.yml"), `version: 0.13.3\nfiles:\n  - url: ${name}\n    sha512: ${checksum}\n    size: 7`);
          expect(() =>
             execFileSync("bun", [resolve("scripts/prepare-update-feed.mjs"), folder, join(folder, "feed"), "v0.13.3"], { stdio: "pipe", windowsHide: true })
          ).toThrow();

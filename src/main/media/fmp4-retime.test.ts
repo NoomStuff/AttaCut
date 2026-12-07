@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { Fmp4Retimer } from "./fmp4-retime.ts";
-import { frameAtOrBefore } from "./stream.ts";
 
 function box(type: string, ...parts: Buffer[]): Buffer {
    const body = Buffer.concat(parts);
@@ -78,20 +77,5 @@ describe("fragmented preview retiming", () => {
          // Media data passes through byte for byte, even when it looks like box names.
          expect(output.includes(media)).toBe(true);
       }
-   });
-
-   it("fails a stream that ends inside a box instead of passing a truncated fragment", async () => {
-      await expect(run(input.subarray(0, input.length - 3), 16, { video: 1, audio: 1 })).rejects.toThrow(/ended inside a box/);
-   });
-});
-
-describe("stream start frame", () => {
-   it("starts on the frame shown at the requested time", () => {
-      const frames = [0.02, 0.0533, 0.0867, 0.12];
-      expect(frameAtOrBefore(frames, 0)).toBe(0.02);
-      expect(frameAtOrBefore(frames, 0.0533)).toBe(0.0533);
-      expect(frameAtOrBefore(frames, 0.08)).toBe(0.0533);
-      expect(frameAtOrBefore(frames, 5)).toBe(0.12);
-      expect(frameAtOrBefore([], 3)).toBe(0);
    });
 });

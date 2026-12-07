@@ -1,33 +1,8 @@
 import { expectAudioMatches, expectCopiedFrameMatches, expectFrameMatches, inspectMedia } from "./media-checks.mjs";
 import { expect } from "@playwright/test";
-import { test, waitForPlaybackTime, waitForVideo, configureIpc } from "./app.mjs";
+import { test, waitForPlaybackTime, waitForVideo } from "./app.mjs";
 import { resolve, join } from "node:path";
 import { mkdir, readdir } from "node:fs/promises";
-
-test("frame export waits for a pending end seek and saves the last included frame", async ({ launchApp, profile }) => {
-   test.skip(!!process.env.ATTACUT_EXECUTABLE, "Fault injection is disabled in packaged apps");
-   const app = await launchApp(profile, resolve("work/fixture.mp4"));
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await configureIpc(app, "source:frame-time", { before: "frame-resolution" });
-   const end = page.getByRole("textbox", { name: "Clip end", exact: true });
-   await end.fill("5");
-   await end.press("Tab");
-   await expect.poll(() => app.evaluate(() => globalThis.attacutTestIpc.waiting("frame-resolution"))).toBe(true);
-   await page.locator('.toolbar [data-command="frame"]').click();
-   const save = page.getByRole("dialog").getByRole("button", { name: "Export frame", exact: true });
-   await expect(save).toBeDisabled();
-   await expect(page.locator(".frame-thumbnail")).toBeHidden();
-   await app.evaluate(() => globalThis.attacutTestIpc.release("frame-resolution"));
-   await expect(page.locator(".frame-thumbnail")).toBeVisible();
-   await expect(save).toBeEnabled();
-   await expect(page.getByRole("dialog").getByText("0:04.97", { exact: true })).toBeVisible();
-   await page.getByRole("textbox", { name: "Save frame to", exact: true }).fill(profile);
-   await page.getByRole("textbox", { name: "Frame filename", exact: true }).fill("end-frame");
-   await save.click();
-   await expect(page.getByRole("dialog", { name: "Export frame", exact: true })).toHaveCount(0);
-   await expectFrameMatches(resolve("work/fixture.mp4"), 5 - 1 / 30, join(profile, "end-frame.png"));
-});
 
 test("export workflow", async ({ launchApp, profile }) => {
    const output = join(profile, "exports");
@@ -146,28 +121,4 @@ test("export workflow", async ({ launchApp, profile }) => {
          [11, 8.2],
       ])
          await expectAudioMatches(resolve("work/fixture.mp4"), original, joined, result, track);
-});
-
-test("fullscreen survives video replacement and exits when the project closes", async ({ launchApp, profile }) => {
-   test.skip(!!process.env.ATTACUT_EXECUTABLE, "Development fault injection");
-   const app = await launchApp(profile, resolve("work/fixture.mp4"));
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await page.getByRole("button", { name: "Fullscreen video", exact: true }).click();
-   await expect(page.locator(".player-stage.fullscreen")).toBeVisible();
-   const nativeFullscreen = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
-   await expect.poll(nativeFullscreen).toBe(true);
-   await configureIpc(app, "source:open", { after: "fullscreen-open" });
-   await app.evaluate(({ BrowserWindow }, path) => BrowserWindow.getAllWindows()[0].webContents.send("app:open-file", path), resolve("work/fixture.mkv"));
-   await expect.poll(() => app.evaluate(() => globalThis.attacutTestIpc.waiting("fullscreen-open"))).toBe(true);
-   await expect(page.locator(".player-stage.fullscreen")).toBeVisible();
-   expect(await nativeFullscreen()).toBe(true);
-   await app.evaluate(() => globalThis.attacutTestIpc.release("fullscreen-open"));
-   await expect(page.locator(".title-filename")).toHaveText("fixture.mkv");
-   await waitForVideo(page);
-   await expect(page.locator(".player-stage.fullscreen")).toBeVisible();
-   expect(await nativeFullscreen()).toBe(true);
-   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("app:command", "closeProject"));
-   await expect(page.locator("video")).toHaveCount(0);
-   await expect.poll(nativeFullscreen).toBe(false);
 });

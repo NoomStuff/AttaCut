@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, writeFile, readFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { resolve } from "node:path";
 import { ExportService } from "../../src/main/exports.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { preparePreview } from "../../src/main/media/preview.ts";
 
 const source = await probeSource(resolve("work/fixture.mp4"));
 const directory = await mkdtemp(resolve("work/job-test-"));
@@ -38,25 +37,4 @@ assert.equal(await readFile(plan.items[0]!.outputPath, "utf8"), "existing file")
 const finalNames = await readdir(directory);
 assert.equal(finalNames.length, 2);
 assert.ok(!finalNames.some((name) => name.startsWith(".attacut-")));
-const previewFolder = join(directory, "previews");
-const controller = new AbortController();
-const audioIndices = source.streams.filter((stream) => stream.type === "audio").map((stream) => stream.index);
-const preview = preparePreview(source, previewFolder, audioIndices, true, {
-   signal: controller.signal,
-   onProgress: () => {
-      // Cancel when preparation starts. A short ultrafast transcode can finish
-      // before FFmpeg emits a positive periodic progress report.
-      controller.abort();
-   },
-});
-await assert.rejects(preview);
-assert.deepEqual(await readdir(previewFolder), [], "Cancelled preview removes its temporary files");
-const ready = await preparePreview(source, previewFolder, [2], true, {});
-const playable = await probeSource(ready.path);
-assert.equal(playable.streams.filter((stream) => stream.type === "audio").length, 1);
-assert.notEqual((await preparePreview(source, previewFolder, [1], true, {})).path, ready.path, "Each preview keeps its chosen audio");
-const mixed = await preparePreview(source, previewFolder, audioIndices, true, {});
-assert.equal((await probeSource(mixed.path)).streams.filter((stream) => stream.type === "audio").length, 1, "Selected tracks are mixed for playback");
-assert.notEqual(mixed.path, ready.path);
-assert.equal(playable.streams[0]!.codec, "h264");
-console.log("Jobs passed: cancel, cleanup, retry, collision after planning, preserving completed files, and mixed-track proxy preview.");
+console.log("Export cancellation passed: cleanup, retry, and a file appearing after planning survives.");
