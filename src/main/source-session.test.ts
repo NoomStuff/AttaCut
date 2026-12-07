@@ -20,7 +20,7 @@ vi.mock("./source-probe", () => ({
 }));
 vi.mock("./media/scrub-audio.ts", () => ({
    scrubChunkSeconds: 5,
-   extractScrubPcm: vi.fn(async () => ({ start: 0, sampleRate: 22050, pcm: new ArrayBuffer(2) })),
+   extractScrubPcm: vi.fn(async () => ({ start: 0, sampleRate: 48000, channels: 2, pcm: new ArrayBuffer(4) })),
 }));
 vi.mock("./media/preview.ts", () => ({ preparePreview: vi.fn(), leasePreview: vi.fn(), releasePreview: vi.fn() }));
 vi.mock("./media/waveform.ts", () => ({ extractWaveform: vi.fn(async () => ({ rate: 1000, buckets: 1 })) }));

@@ -73,10 +73,10 @@ export function useEditorInteraction({
       // other seek keeps the current state, so a pause the user made stays paused.
       const resume = preferences.keepPlaying && playback.reachedEnd && !trimmingRef.current && !!videoRef.current?.paused && target < source.duration - 0.05;
       playback.reachedEnd = false;
-      seeker.seek(target, preferences.keepPlaying, glide, side ? (side === "end" ? -1 : 0) : undefined);
       if (resume) playback.request(true);
+      seeker.seek(target, preferences.keepPlaying, glide, side ? (side === "end" ? -1 : 0) : undefined);
       // Scrub bursts only belong to paused seeking; playing video provides its own audio.
-      if (videoRef.current?.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
+      if (!resume && videoRef.current?.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
    };
    const alignResolvedBoundary = useCallback(
       (times: Map<number, number>) => {

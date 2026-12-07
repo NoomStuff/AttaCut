@@ -232,11 +232,13 @@ export function Player({
          setShowBlocked(false);
          return;
       }
-      const timer = window.setTimeout(() => setShowBlocked(true), 1000);
+      // A requested play has no visible response until frames move, so its wait shows sooner
+      // than a paused frame load, where the old frame already answers the click.
+      const timer = window.setTimeout(() => setShowBlocked(true), playActive ? 300 : 1000);
       return () => window.clearTimeout(timer);
       // A frame landing restarts the wait: skimming keeps a request pending the whole time
       // without being slow, and the indicator should only name a stall.
-   }, [blocked, frameProgress]);
+   }, [blocked, frameProgress, playActive]);
    useEffect(() => seeker.attach(videoRef.current!), [seeker, videoRef]);
    useEffect(() => {
       const video = videoRef.current!;

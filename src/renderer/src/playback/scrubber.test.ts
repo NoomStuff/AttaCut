@@ -17,7 +17,8 @@ function audioHarness() {
          get currentTime() {
             return performance.now() / 1000;
          }
-         createBuffer = (_channels: number, frames: number, rate: number) => ({
+         createBuffer = (channels: number, frames: number, rate: number) => ({
+            numberOfChannels: channels,
             sampleRate: rate,
             duration: frames / rate,
             getChannelData: () => new Float32Array(frames),
@@ -42,7 +43,7 @@ function audioHarness() {
 describe("scrub auditions", () => {
    it("auditions before an end cut, with a short attack and no audio beyond that cut", () => {
       const { scrubber, voices, ramps } = audioHarness();
-      scrubber.setPcm(new ArrayBuffer(22050 * 2 * 31), 22050);
+      scrubber.setPcm(new ArrayBuffer(48000 * 2 * 2 * 31), 48000, 2);
       scrubber.scrub(30, 0.7, "end");
       const [, offset, duration] = voices[0]!.start.mock.calls[0]!;
       expect(offset).toBeCloseTo(29.84);

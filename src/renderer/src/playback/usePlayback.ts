@@ -46,7 +46,14 @@ export function usePlayback({
       if (source && audioIndices.length) audibleSelection.current = { sourceId: source.id, tracks: audioIndices };
    }, [source, audioIndices]);
    const [clock] = useState(() => new PlaybackClock());
-   const [seeker] = useState(() => new PlaybackSeeker(clock, () => playback.pause()));
+   const [seeker] = useState(
+      () =>
+         new PlaybackSeeker(
+            clock,
+            () => playback.pause(),
+            () => playback.get().intent !== "paused"
+         )
+   );
    const pause = () => {
       playback.pause();
       videoRef.current?.pause();

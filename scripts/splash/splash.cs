@@ -121,6 +121,9 @@ internal sealed class Splash : Form
             // foreground, and by the time the request reaches the running window Windows can
             // refuse it there and only flash its taskbar button. So the launcher raises it.
             if (exited && !signalled && childExitCode == 0) Foreground.RaiseRunning(launchExe, child.Id);
+            // The same grant can lapse while a cold start loads, which leaves the new window
+            // behind the folder it was opened from.
+            if (signalled && !exited && child != null) Foreground.RaiseLaunched(child);
             if (watch != null) watch.Finish(true);
             Close();
         };
@@ -568,6 +571,30 @@ internal static class Foreground
             return;
         }
         if (window == IntPtr.Zero) return;
+        Raise(window);
+    }
+
+    // Raises the window the launched runtime just showed, unless it already has the foreground.
+    internal static void RaiseLaunched(Process child)
+    {
+        IntPtr window;
+        try
+        {
+            child.Refresh();
+            window = child.MainWindowHandle;
+        }
+        catch
+        {
+            return;
+        }
+        uint foregroundProcess;
+        GetWindowThreadProcessId(GetForegroundWindow(), out foregroundProcess);
+        if (window == IntPtr.Zero || foregroundProcess == (uint)child.Id) return;
+        Raise(window);
+    }
+
+    private static void Raise(IntPtr window)
+    {
         if (IsIconic(window)) ShowWindow(window, Restore);
         if (SetForegroundWindow(window)) return;
         // Joining the foreground thread's input queue lets the activation through when the

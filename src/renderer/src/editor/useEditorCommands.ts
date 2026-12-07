@@ -87,11 +87,12 @@ export function useEditorCommands({
          return;
       }
       const time = clock.get();
+      // Request first: a seek made for playback skips the exact frame lookup a paused seek waits on.
+      playback.request(true);
       if (preferences.keptOnly && editor.document.clips.length) {
          const target = nextKeptTime(editor.document.clips, time) ?? editor.document.clips[0]!.start;
          if (target !== time) seeker.seek(target, true);
       } else if (source && time >= source.duration - 0.02) seeker.seek(0, true);
-      playback.request(true);
    };
    // A pure bounds edit animates the clip to its new shape, undo and redo included, so a
    // trimmed edge visibly travels back. Structural edits (split, merge, add, delete) keep

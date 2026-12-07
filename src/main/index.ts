@@ -188,6 +188,7 @@ async function start(): Promise<void> {
          if (process.env["ATTACUT_TESTING"] === "1" && process.env["ATTACUT_TEST_INACTIVE"] === "1") window.showInactive();
          else {
             window.show();
+            if (process.platform === "win32") window.moveTop();
             window.focus();
             window.webContents.focus();
          }

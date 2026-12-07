@@ -93,6 +93,8 @@ export function primaryVideo(source: Pick<MediaSource, "streams" | "primaryVideo
 export interface ScrubAudio {
    start: number;
    sampleRate: number;
+   channels: number;
+   /** Interleaved 16-bit samples. */
    pcm: ArrayBuffer;
 }
 /** Timeline waveform resolution and the decimated levels built from it. The finest level

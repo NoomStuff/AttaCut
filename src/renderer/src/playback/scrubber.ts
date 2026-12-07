@@ -83,7 +83,7 @@ export class AudioScrubber {
             if (data) {
                if (this.buffer && this.start !== data.start) this.previous = { start: this.start, buffer: this.buffer };
                this.start = data.start;
-               this.setPcm(data.pcm, data.sampleRate);
+               this.setPcm(data.pcm, data.sampleRate, data.channels);
                this.flush();
             } else if (!this.loadTimer) this.pending = null;
          })
@@ -95,12 +95,12 @@ export class AudioScrubber {
          });
    }
 
-   /** Decode mono 16-bit PCM progressively so long recordings never block the interface. */
-   setPcm(pcm: ArrayBuffer, sampleRate: number): void {
+   /** Decode interleaved 16-bit PCM progressively so long recordings never block the interface. */
+   setPcm(pcm: ArrayBuffer, sampleRate: number, channels: number): void {
       this.cancelDecode();
-      const frames = Math.floor(pcm.byteLength / 2);
+      const frames = Math.floor(pcm.byteLength / 2 / channels);
       if (!frames) return;
-      this.buffer = this.ensureContext().createBuffer(1, frames, sampleRate);
+      this.buffer = this.ensureContext().createBuffer(channels, frames, sampleRate);
       this.decoding = { view: new DataView(pcm), frames, position: 0 };
       this.decodeNext();
    }
@@ -109,9 +109,12 @@ export class AudioScrubber {
       const task = this.decoding;
       const buffer = this.buffer;
       if (!task || !buffer) return;
-      const channel = buffer.getChannelData(0);
-      const end = Math.min(task.frames, task.position + 4_000_000);
-      for (let i = task.position; i < end; i++) channel[i] = task.view.getInt16(i * 2, true) / 32768;
+      const count = buffer.numberOfChannels;
+      const end = Math.min(task.frames, task.position + 2_000_000);
+      for (let c = 0; c < count; c++) {
+         const channel = buffer.getChannelData(c);
+         for (let i = task.position; i < end; i++) channel[i] = task.view.getInt16((i * count + c) * 2, true) / 32768;
+      }
       task.position = end;
       if (end < task.frames) this.timer = window.setTimeout(() => this.decodeNext(), 0);
       else this.decoding = null;
@@ -143,7 +146,7 @@ export class AudioScrubber {
       const audition = this.pending;
       if (!audition) return;
       const { time, volume, side } = audition;
-      const sameSample = this.lastAudition?.side === side && Math.abs(time - this.lastAudition.time) < 1 / (this.buffer?.sampleRate ?? 22050);
+      const sameSample = this.lastAudition?.side === side && Math.abs(time - this.lastAudition.time) < 1 / (this.buffer?.sampleRate ?? 48000);
       if (sameSample) {
          this.pending = null;
          window.clearTimeout(this.auditionTimer);

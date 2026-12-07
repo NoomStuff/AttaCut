@@ -54,9 +54,11 @@ export class PlaybackSeeker {
    }
    private readonly clock: PlaybackClock;
    private readonly onPause: () => void;
-   constructor(clock: PlaybackClock, onPause: () => void = () => {}) {
+   private readonly playRequested: () => boolean;
+   constructor(clock: PlaybackClock, onPause: () => void = () => {}, playRequested: () => boolean = () => false) {
       this.clock = clock;
       this.onPause = onPause;
+      this.playRequested = playRequested;
    }
    get pending(): boolean {
       return this.requested !== null || this.scheduled !== 0 || this.resolving;
@@ -126,9 +128,10 @@ export class PlaybackSeeker {
       this.requested = null;
       const revision = this.revision;
       const lifetime = this.lifetime;
-      if (!this.resolveTime) {
+      // Playback moves on from the target at once, so an exact frame lookup would only delay it.
+      if (!this.resolveTime || !video.paused || this.playRequested()) {
          this.clock.resolveFrame(time, time);
-         if (Math.abs(video.currentTime - time) > 0.00001) video.currentTime = time;
+         if (Math.abs(video.currentTime - presentationTime(time)) > 0.00001) video.currentTime = presentationTime(time);
          this.finishIfReady();
          return;
       }

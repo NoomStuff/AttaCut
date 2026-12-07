@@ -1,18 +1,14 @@
 import type { ProbedSource } from "./probe.ts";
 import { readPath } from "./probe.ts";
 import { runMedia } from "./process.ts";
-import { scrubChunkSeconds, audioStreams } from "../../shared/media";
+import { scrubChunkSeconds, audioStreams, type ScrubAudio } from "../../shared/media";
 import { alignedAudioFilters } from "./audio-filter.ts";
 export { scrubChunkSeconds } from "../../shared/media";
 
-const sampleRate = 22050;
+const sampleRate = 48000;
+const channels = 2;
 
-export async function extractScrubPcm(
-   source: ProbedSource,
-   streamIndices: number[],
-   signal?: AbortSignal,
-   start = 0
-): Promise<{ sampleRate: number; pcm: ArrayBuffer; start: number } | null> {
+export async function extractScrubPcm(source: ProbedSource, streamIndices: number[], signal?: AbortSignal, start = 0): Promise<ScrubAudio | null> {
    const available = new Set(audioStreams(source).map((stream) => stream.index));
    if (!streamIndices.length || streamIndices.some((index) => !available.has(index))) return null;
    const duration = Math.min(scrubChunkSeconds, source.duration - start);
@@ -45,7 +41,7 @@ export async function extractScrubPcm(
             duration
          ),
          "-ac",
-         "1",
+         String(channels),
          "-ar",
          String(sampleRate),
          "-f",
@@ -56,7 +52,7 @@ export async function extractScrubPcm(
          signal,
          onBytes: (chunk) => {
             size += chunk.length;
-            if (size > sampleRate * 2 * scrubChunkSeconds + 4096) throw new Error("Scrub audio exceeded its memory budget.");
+            if (size > sampleRate * channels * 2 * scrubChunkSeconds + 4096) throw new Error("Scrub audio exceeded its memory budget.");
             chunks.push(chunk);
          },
       }
@@ -67,5 +63,5 @@ export async function extractScrubPcm(
       pcm.set(chunk, offset);
       offset += chunk.length;
    }
-   return { sampleRate, pcm: pcm.buffer, start };
+   return { sampleRate, channels, pcm: pcm.buffer, start };
 }
