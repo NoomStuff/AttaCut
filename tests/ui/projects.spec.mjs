@@ -144,6 +144,7 @@ test("missing media can be located, while changed media and malformed projects p
    expect(JSON.parse(await readFile(path, "utf8")).session.path).toBe(located);
    await importFile(app, page, resolve("work/fixture.mp4"));
    await expect(page.locator(".title-filename")).toHaveText("fixture.mp4");
+   await waitForVideo(page);
    await writeFile(located, "changed video");
    const originalProject = await readFile(path);
    await dialogs(app, located, 0);
