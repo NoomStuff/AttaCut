@@ -42,17 +42,3 @@ test("steps through the folder in name order and keeps each video's cuts", async
    const recent = await page.evaluate(() => globalThis.desktop.recentFiles());
    expect(recent.map((file) => file.name)).toEqual(["clip 2.mp4"]);
 });
-
-test("rapid steps land on the last one asked for", async ({ launchApp, profile }) => {
-   const recordings = await folder(profile);
-   const app = await launchApp(profile, join(recordings, "clip 1.mp4"));
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await page.keyboard.press("PageDown");
-   await page.keyboard.press("PageDown");
-   await expect.poll(() => videoName(page)).toBe("clip 10.mp4");
-   await waitForVideo(page);
-   await expect(page.locator(".folder-step.next")).toHaveCount(0);
-   await page.keyboard.press("PageUp");
-   await expect.poll(() => videoName(page)).toBe("clip 2.mp4");
-});

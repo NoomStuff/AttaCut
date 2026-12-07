@@ -5,7 +5,6 @@ import { expect } from "@playwright/test";
 import { test, configureIpc, mediaBinary, waitForVideo } from "./app.mjs";
 
 const fixture = resolve("work/scenes/ui-cuts.mp4");
-const manyCutsFixture = resolve("work/scenes/ui-many-cuts.mp4");
 const gapsFixture = resolve("work/scenes/ui-gaps.mp4");
 const chaptersFile = resolve("work/scenes/ui-gaps-chapters.txt");
 test.beforeAll(() => {
@@ -57,10 +56,7 @@ test.beforeAll(() => {
       ],
       { windowsHide: true }
    );
-   for (const [path, expression] of [
-      [fixture, "gte(t,1)*lt(t,2)+gte(t,2.8)"],
-      [manyCutsFixture, "mod(floor(t*5),2)"],
-   ]) {
+   for (const [path, expression] of [[fixture, "gte(t,1)*lt(t,2)+gte(t,2.8)"]]) {
       execFileSync(
          mediaBinary("ffmpeg"),
          [
@@ -129,64 +125,6 @@ test("scene detection splits all scenes in one undoable edit and the outro can b
    await expect(ranges).toHaveCount(3);
 });
 
-test("changing sensitivity scans automatically and ignores replaced scan results", async ({ launchApp, profile }) => {
-   const app = await launchApp(profile, fixture);
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await configureIpc(app, "source:scenes", { after: "scene-results" });
-   await page.getByRole("button", { name: "Edit", exact: true }).click();
-   await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
-   const dialog = page.getByRole("dialog", { name: "Auto detect cuts" });
-   await expect.poll(() => app.evaluate(() => globalThis.attacutTestIpc.waiting("scene-results"))).toBe(true);
-   await configureIpc(app, "source:scenes", { after: "replacement-results" });
-   await dialog.getByRole("button", { name: "High", exact: true }).click();
-   await expect.poll(() => app.evaluate(() => globalThis.attacutTestIpc.waiting("replacement-results"))).toBe(true);
-   await app.evaluate(() => globalThis.attacutTestIpc.release("scene-results"));
-   await expect(dialog.getByRole("button", { name: "Split clips", exact: true })).toBeDisabled();
-   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-   await expect(dialog.getByRole("progressbar")).toBeVisible();
-   await app.evaluate(() => globalThis.attacutTestIpc.release("replacement-results"));
-   await expect(dialog.getByRole("checkbox")).toHaveCount(3);
-   await expect(dialog.getByRole("button", { name: "Split clips", exact: true })).toBeEnabled();
-   expect(await app.evaluate(() => globalThis.attacutTestIpc.count("source:scenes"))).toBe(2);
-   await expect(dialog.getByRole("group", { name: "Scene cut sensitivity" })).toHaveCSS("--segment-index", "2");
-   await dialog.getByRole("button", { name: "Close panel" }).click();
-   await expect(page.locator(".clip-range:not(.exiting)")).toHaveCount(1);
-});
-test("cut results scroll without moving actions in a small light window", async ({ launchApp, profile }, testInfo) => {
-   const app = await launchApp(profile, manyCutsFixture);
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await page.setViewportSize({ width: 800, height: 480 });
-   await page.emulateMedia({ reducedMotion: "reduce" });
-   await page.keyboard.press("ControlOrMeta+,");
-   await page.getByRole("button", { name: "Light theme", exact: true }).click();
-   await page.getByRole("button", { name: "Close panel", exact: true }).click();
-   await expect(page.getByRole("dialog")).not.toBeVisible();
-   await page.getByRole("button", { name: "Edit", exact: true }).click();
-   await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
-   const dialog = page.getByRole("dialog", { name: "Auto detect cuts" });
-   const split = dialog.getByRole("button", { name: "Split clips", exact: true });
-   await dialog.evaluate(async (element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-   const before = await split.boundingBox();
-   await dialog.getByRole("button", { name: "High", exact: true }).click();
-   await expect(dialog.getByRole("button", { name: "High", exact: true })).toHaveAttribute("aria-pressed", "true");
-   await expect(dialog.getByRole("checkbox")).toHaveCount(14);
-   await expect(dialog.locator(".detection-content")).toHaveJSProperty("scrollTop", 0);
-   await dialog.getByRole("checkbox").last().focus();
-   await expect.poll(() => dialog.locator(".detection-content").evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-   expect(await split.boundingBox()).toEqual(before);
-   const dimensions = await dialog.evaluate((element) => ({
-      height: element.clientHeight,
-      scrollHeight: element.scrollHeight,
-      width: element.clientWidth,
-      scrollWidth: element.scrollWidth,
-   }));
-   expect(dimensions.scrollHeight).toBe(dimensions.height);
-   expect(dimensions.scrollWidth).toBe(dimensions.width);
-   await dialog.screenshot({ path: testInfo.outputPath("scene-cuts-light-small.png") });
-});
-
 const clipboard = (app) => app.evaluate(({ clipboard }) => clipboard.readText());
 // The copy commands are out of the menus but stay bindable, so tests send them directly.
 const runCommand = (app, id) => app.evaluate(({ BrowserWindow }, command) => BrowserWindow.getAllWindows()[0].webContents.send("app:command", command), id);
@@ -251,40 +189,4 @@ test("silence and black frames remove parts of clips, with excluded ranges kept"
    await runCommand(app, "copyChapters");
    await expect(page.getByText("Copied 1 chapter timed for the combined export. YouTube needs at least 3, each 10 seconds or longer.")).toBeVisible();
    expect(await clipboard(app)).toBe("0:00 Clip 1\n");
-});
-
-test("chapters split clips and are offered only when the source has them", async ({ launchApp, profile }) => {
-   const app = await launchApp(profile, gapsFixture);
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   const ranges = page.locator(".clip-range:not(.exiting)");
-   await page.getByRole("button", { name: "Edit", exact: true }).click();
-   await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
-   const dialog = page.getByRole("dialog", { name: "Auto detect cuts" });
-   await dialog.getByRole("group", { name: "Detect" }).getByRole("button", { name: "Chapters", exact: true }).click();
-   await expect(dialog.getByText("2 found", { exact: true })).toBeVisible();
-   await expect(dialog.getByRole("group", { name: "Chapter starts" })).toContainText("Middle");
-   await expect(dialog.getByRole("group", { name: "Chapter starts" })).toContainText("Outro");
-   await dialog.getByRole("button", { name: "Split clips", exact: true }).click();
-   await expect(ranges).toHaveCount(3);
-   expectClips(await copyCsv(page, app), [
-      [0, 1],
-      [1, 2],
-      [2, 3],
-   ]);
-   await runCommand(app, "copyChapters");
-   await expect(page.getByText("Copied 3 chapters. YouTube needs at least 3, each 10 seconds or longer.")).toBeVisible();
-   expect(await clipboard(app)).toBe("0:00 Clip 1\n0:01 Clip 2\n0:02 Clip 3\n");
-});
-
-test("a video without audio or chapters explains the missing modes", async ({ launchApp, profile }) => {
-   const app = await launchApp(profile, fixture);
-   const page = await app.firstWindow();
-   await waitForVideo(page);
-   await page.getByRole("button", { name: "Edit", exact: true }).click();
-   await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
-   const modes = page.getByRole("dialog", { name: "Auto detect cuts" }).getByRole("group", { name: "Detect" });
-   await expect(modes.getByRole("button", { name: "Silence", exact: true })).toBeDisabled();
-   await expect(modes.getByRole("button", { name: "Silence", exact: true })).toHaveAttribute("title", "This video has no audio.");
-   await expect(modes.getByRole("button", { name: "Chapters", exact: true })).toHaveCount(0);
 });

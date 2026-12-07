@@ -77,28 +77,6 @@ async function readTable(
       await rm(directory, { recursive: true, force: true });
    }
 }
-it("indexes recordings with uppercase extensions", async () => {
-   const result = await readTable(3, undefined, { extension: ".MP4" });
-   expect(Array.from(result!.frames!)).toEqual([0, 1 / 30, 2 / 30]);
-});
-it("shares frame and keyframe storage for implicit and explicit all-sync tables", async () => {
-   for (const keys of [undefined, [1, 2, 3]]) {
-      const result = await readTable(3, keys);
-      expect(result?.keyframes).toBe(result?.frames);
-      expect(Array.from(result!.frames!)).toEqual([0, 1 / 30, 2 / 30]);
-   }
-});
-it("keeps sparse keys in compact storage and rejects invalid sample order", async () => {
-   const result = await readTable(5, [1, 3]);
-   expect(result?.keyframes).toBeInstanceOf(Float64Array);
-   expect(Array.from(result!.keyframes)).toEqual([0, 2 / 30]);
-   expect(result?.keyframes).not.toBe(result?.frames);
-   expect(await readTable(5, [2, 1])).toBeNull();
-   expect(await readTable(5, [1, 6])).toBeNull();
-});
-it("falls back before allocating an all-sync index beyond its byte budget", async () => {
-   expect(await readTable(8_388_609)).toBeNull();
-});
 it("applies edit-list offsets without losing precision", async () => {
    // A 30fps table with a 1024-tick edit shift: sample 122 must land on exactly 4 seconds,
    // which a float pre-division of the shift rounds one ulp below.

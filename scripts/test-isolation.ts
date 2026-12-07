@@ -22,7 +22,7 @@ export function hasPrivateDesktop(env: NodeJS.ProcessEnv = process.env, platform
 export function requireDisposableDesktop(): void {
    if (!hasDisposableDesktop()) {
       throw new Error(
-         "Desktop tests require a disposable GitHub-hosted runner. Use bun run test:ui, test:playback, test:native or verify:release. No desktop tests ran locally."
+         "Desktop tests require a disposable GitHub-hosted runner. Use bun run test:ui, test:playback or verify:release. No desktop tests ran locally."
       );
    }
 }
@@ -31,7 +31,7 @@ export function requireDisposableDesktop(): void {
 export function requireTestDesktop(): void {
    if (!hasDisposableDesktop() && !hasPrivateDesktop()) {
       throw new Error(
-         "Desktop tests need an isolated display. On Linux, run bun run test:local. Elsewhere, use bun run test:ui, test:playback or test:native. No desktop tests ran locally."
+         "Desktop tests need an isolated display. On Linux, run bun run test:local. Elsewhere, use bun run test:ui or test:playback. No desktop tests ran locally."
       );
    }
 }

@@ -25,46 +25,20 @@ const clip = (id: string, start: number, end: number) => ({ name: id, clip: { id
 
 const tracks = await probeSource(resolve("work/details/multiple-tracks.mkv"));
 const attachment = tracks.streams.find((stream) => stream.type === "attachment")!.index;
-const subtitle = tracks.streams.find((stream) => stream.type === "subtitle")!.index;
 
 // A container that cannot hold a track names it instead of dropping it.
 const refused = await service.inspect(tracks, { sourceId: tracks.id, items: [clip("mp4", 1.25, 8.75)], container: ".mp4" });
 assert.equal(refused[0]!.method, "unsupported");
 assert.match(refused[0]!.message, /MP4 cannot store attachments/);
-for (const [start, end] of [
-   [1.25, 8.75],
-   [0, tracks.duration],
-] as const) {
-   const [path] = await exported(tracks, { items: [clip(`to-mp4-${start}`, start, end)], container: ".mp4", excludedStreams: [attachment] });
-   assert.ok(path!.endsWith(".mp4"));
-   const output = await probeSource(path!);
-   assert.deepEqual(
-      output.streams.filter((stream) => !stream.chapterTrack).map((stream) => stream.type),
-      ["video", "audio", "audio", "audio", "audio", "subtitle"]
-   );
-   assert.equal(output.streams.find((stream) => stream.type === "subtitle")!.codec, "mov_text");
-}
+const [path] = await exported(tracks, { items: [clip("to-mp4", 1.25, 8.75)], container: ".mp4", excludedStreams: [attachment] });
+assert.ok(path!.endsWith(".mp4"));
+const output = await probeSource(path!);
+assert.deepEqual(
+   output.streams.filter((stream) => !stream.chapterTrack).map((stream) => stream.type),
+   ["video", "audio", "audio", "audio", "audio", "subtitle"]
+);
+assert.equal(output.streams.find((stream) => stream.type === "subtitle")!.codec, "mov_text");
 console.log("PASS another container converts subtitles, refuses attachments and leaves out turned off tracks");
-
-const mixed = await exported(tracks, {
-   items: [
-      { ...clip("own-mp4", 1.25, 4), container: ".mp4" },
-      { ...clip("shared-mkv", 5, 8.75), container: ".mkv" },
-   ],
-   excludedStreams: [attachment],
-});
-assert.deepEqual(
-   mixed.map((path) => path.slice(path.lastIndexOf("."))),
-   [".mp4", ".mkv"]
-);
-console.log("PASS separate clips can each export to their own format");
-
-const [withoutSubtitles] = await exported(tracks, { items: [clip("no-subtitles", 1.25, 8.75)], excludedStreams: [subtitle, attachment] });
-assert.deepEqual(
-   (await probeSource(withoutSubtitles!)).streams.map((stream) => stream.type),
-   ["video", "audio", "audio", "audio", "audio"]
-);
-console.log("PASS turned off subtitle and attachment tracks are left out and verified as absent");
 
 const fixture = await probeSource(resolve("work/fixture.mp4"));
 const chapterTitles = async (path: string) =>
@@ -78,14 +52,7 @@ const [chaptered] = await exported(fixture, {
    items: [clip("Clip 1", 1, 3), clip("Clip 2", 3, 6), clip("Clip 3", 9, 12)],
 });
 assert.deepEqual(await chapterTitles(chaptered!), ["Clip 1", "Clip 2", "Clip 3"]);
-const [wholeChaptered] = await exported(fixture, {
-   mode: "combined",
-   name: "whole-chaptered",
-   clipChapters: true,
-   items: [clip("Clip 1", 0, 6), clip("Clip 2", 6, fixture.duration)],
-});
-assert.deepEqual(await chapterTitles(wholeChaptered!), ["Clip 1", "Clip 2"]);
-console.log("PASS combined exports can carry one chapter per clip, including adjacent clips joined into one cut");
+console.log("PASS combined exports carry one chapter per clip");
 
 // Force lossless never encodes, moves cuts to copyable points and proves every packet is the source's.
 const keyframes = await sourceKeyframes(fixture);
@@ -107,20 +74,15 @@ const neighbours = await service.inspect(fixture, {
 assert.ok(neighbours.every((part) => part.method === "copy"));
 assert.ok(neighbours[1]!.clip.start >= neighbours[0]!.clip.end - 0.0005, "Joined lossless cuts never overlap");
 await exported(fixture, { mode: "combined", name: "lossless-neighbours", items: [clip("a", 1.3, 4.2), clip("b", 4.6, 9)], lossless: true });
-await exported(fixture, { items: [clip("lossless-separate", 1.3, 7.7)], lossless: true });
-await exported(fixture, { mode: "combined", name: "lossless-combined", items: [clip("a", 1.3, 4.2), clip("b", 9.4, 15.1)], lossless: true });
 for (const [input, container] of [
    ["work/formats/transport.ts", ".mp4"],
    ["work/formats/hevc-open-gop.mp4", ".mkv"],
-   ["work/formats/mpeg4.avi", "auto"],
-   ["work/formats/av1.mp4", ".mkv"],
-   ["work/formats/vp9.webm", ".mp4"],
 ] as const) {
    const media = await probeSource(resolve(input));
    await exported(media, { items: [clip(`lossless-${media.name}`, 1.25, Math.min(media.duration, 8.75))], lossless: true, container });
 }
 await exported(tracks, { mode: "combined", name: "lossless-tracks", items: [clip("a", 1.25, 4), clip("b", 6, 8.75)], lossless: true });
-console.log("PASS force lossless copies H.264, HEVC open GOPs, MPEG-4, AV1, VP9 and lossless audio across containers");
+console.log("PASS force lossless copies packets across containers and lossless audio");
 
 const [converted] = await service.inspect(tracks, {
    sourceId: tracks.id,

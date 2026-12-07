@@ -8,14 +8,13 @@ These commands dispatch the exact pushed commit to the `Isolated desktop tests` 
 
 - `bun run test:ui`
 - `bun run test:playback`
-- `bun run test:native`
 - `bun run test:all`
 - `bun run verify:package`
 - `bun run verify:release`
 
 They require an authenticated `gh` CLI, a clean checkout, and a commit available on origin. They never commit, push, upload local files, or open a local test app. Local edits stay local. A dirty checkout fails before dispatch. Changes during a remote run invalidate the command's result for the local checkout.
 
-The runner matches the local OS and architecture. Each job uses a fresh GitHub-hosted machine. Linux also uses a private Xvfb display with Openbox and a null audio sink. Native tests retain their real focus, keyboard and dialog checks inside the disposable machine. Audio stays unmuted in Electron. Tests retain their frame, decoded PCM, timing, export, installer and failure assertions.
+The runner matches the local OS and architecture. Each job uses a fresh GitHub-hosted machine. Linux also uses a private Xvfb display with Openbox and a null audio sink. Audio stays unmuted in Electron. Tests retain their frame, decoded PCM, timing, export, installer and failure assertions.
 
 Packaged verification builds a fresh package from the recorded source commit. It does not validate an existing local `release/` directory or other ignored local build outputs. The workflow records the source SHA and runner identity, preserves diagnostics, and has no publication step. It does not change a release or tag.
 
@@ -30,8 +29,7 @@ bun run test:local                           # every ui spec
 bun run test:local timeline                  # spec files matching "timeline"
 bun run test:local -g "splits a clip"        # test titles matching
 bun run test:local playback                  # format playback matrix
-bun run test:local native                    # focus and fullscreen checks
-bun run test:local --no-build export-dialog  # reuse the bundle in out/
+bun run test:local --no-build timeline       # reuse the bundle in out/
 ```
 
 It needs `xvfb-run`, `openbox`, `xprop`, `dbus-run-session` and `pactl`, plus either PipeWire with `pipewire-pulse` and WirePlumber or PulseAudio. It retries a failed test once, like the hosted runner, and lists a pass on retry as flaky. A full run on a slow machine can show a timing flake that passes alone. It rebuilds fixtures only when `tests/create-fixtures.ts` changes and skips the typecheck, so `bun run verify` still has to pass. Traces, logs and failure screenshots land in `test-results/`. Open a trace with `bunx playwright show-trace <path>/trace.zip`.

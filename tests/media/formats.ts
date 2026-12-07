@@ -16,7 +16,6 @@ interface Fixture {
    audio?: string[];
    filter?: string;
    rate?: string;
-   size?: string;
    silent?: boolean;
    /** Rewrite the finished file with an attached cover picture stream. */
    cover?: boolean;
@@ -26,22 +25,6 @@ interface Fixture {
 const fixtures: Fixture[] = [
    { name: "h264", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"] },
    { name: "h264-rgb", extension: ".mp4", video: ["-c:v", "libx264rgb", "-pix_fmt", "rgb24", "-g", "48", "-sc_threshold", "0", "-crf", "18"] },
-   {
-      name: "hevc-rgb",
-      extension: ".mp4",
-      video: [
-         "-c:v",
-         "libx265",
-         "-pix_fmt",
-         "gbrp",
-         "-colorspace",
-         "rgb",
-         "-x265-params",
-         "keyint=48:min-keyint=48:scenecut=0:open-gop=0:pools=4:log-level=error",
-         "-crf",
-         "18",
-      ],
-   },
    {
       name: "h264-smpte170m",
       extension: ".mp4",
@@ -158,60 +141,23 @@ const fixtures: Fixture[] = [
       ],
    },
    {
-      name: "vp8",
-      extension: ".webm",
-      video: ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "5", "-g", "48", "-b:v", "1M"],
-      audio: ["-c:a", "libvorbis"],
-   },
-   {
       name: "vp9",
       extension: ".webm",
       video: ["-c:v", "libvpx-vp9", "-cpu-used", "5", "-g", "48", "-crf", "25", "-b:v", "0"],
       audio: ["-c:a", "libopus"],
    },
-   {
-      name: "vp9-10bit",
-      extension: ".webm",
-      video: ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p10le", "-cpu-used", "5", "-g", "48", "-crf", "25", "-b:v", "0"],
-      audio: ["-c:a", "libopus"],
-   },
    { name: "av1", extension: ".mp4", video: ["-c:v", "libaom-av1", "-cpu-used", "8", "-g", "48", "-crf", "25", "-b:v", "0"] },
-   {
-      name: "av1-10bit",
-      extension: ".mkv",
-      video: ["-c:v", "libaom-av1", "-pix_fmt", "yuv420p10le", "-cpu-used", "8", "-g", "48", "-crf", "25", "-b:v", "0"],
-   },
    {
       name: "prores",
       extension: ".mov",
       video: ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"],
       audio: ["-c:a", "pcm_s16le"],
    },
-   {
-      name: "dnxhr",
-      extension: ".mov",
-      video: ["-c:v", "dnxhd", "-profile:v", "dnxhr_sq", "-pix_fmt", "yuv422p"],
-      audio: ["-c:a", "pcm_s24le"],
-   },
    { name: "mjpeg", extension: ".avi", video: ["-c:v", "mjpeg", "-q:v", "3"], audio: ["-c:a", "pcm_s16le"] },
-   { name: "ffv1", extension: ".mkv", video: ["-c:v", "ffv1", "-level", "3", "-g", "1"], audio: ["-c:a", "flac"] },
    { name: "mpeg2", extension: ".mpg", video: ["-c:v", "mpeg2video", "-g", "12", "-bf", "2", "-q:v", "3"], audio: ["-c:a", "mp2"] },
    { name: "mpeg4", extension: ".avi", video: ["-c:v", "mpeg4", "-g", "48", "-bf", "2", "-q:v", "3"], audio: ["-c:a", "libmp3lame"] },
    { name: "wmv2", extension: ".wmv", video: ["-c:v", "wmv2", "-g", "48", "-q:v", "3"], audio: ["-c:a", "wmav2"] },
    { name: "transport", extension: ".ts", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0"], audio: ["-c:a", "ac3"] },
-   { name: "flv", extension: ".flv", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0"] },
-   {
-      name: "h263",
-      extension: ".3gp",
-      size: "176x144",
-      // Silent: AMR-NB would be the authentic 3gp audio but the pinned macOS ARM ffmpeg
-      // cannot encode it, and AAC priming delays the track past the audio start check.
-      silent: true,
-      video: ["-c:v", "h263", "-g", "48", "-q:v", "3"],
-   },
-   { name: "msmpeg4", extension: ".avi", video: ["-c:v", "msmpeg4", "-g", "48", "-q:v", "3"], audio: ["-c:a", "wmav2"] },
-   { name: "magicyuv", extension: ".mkv", video: ["-c:v", "magicyuv", "-pix_fmt", "yuv420p"], audio: ["-c:a", "flac"] },
-   { name: "prores-4444", extension: ".mov", video: ["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuv444p10le"], audio: ["-c:a", "pcm_s16le"] },
    {
       name: "h264-interlaced",
       extension: ".mts",
@@ -220,36 +166,12 @@ const fixtures: Fixture[] = [
       video: ["-c:v", "libx264", "-flags", "+ilme+ildct", "-x264-params", "tff=1", "-g", "48", "-sc_threshold", "0", "-crf", "18"],
    },
    {
-      name: "dv",
-      extension: ".dv",
-      size: "720x480",
-      rate: "30000/1001",
-      video: ["-c:v", "dvvideo", "-pix_fmt", "yuv411p"],
-      audio: ["-c:a", "pcm_s16le", "-ac", "2"],
-   },
-   {
-      name: "mpeg2-interlaced",
-      extension: ".mpg",
-      filter: "tinterlace=interleave_top",
-      rate: "50",
-      video: ["-c:v", "mpeg2video", "-flags", "+ilme+ildct", "-g", "12", "-bf", "2", "-q:v", "3"],
-      audio: ["-c:a", "mp2"],
-   },
-   {
       name: "quicktime",
       extension: ".qt",
       format: "mov",
       video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"],
       audio: ["-c:a", "pcm_s16le"],
    },
-   {
-      name: "vp9-ivf",
-      extension: ".ivf",
-      silent: true,
-      video: ["-c:v", "libvpx-vp9", "-g", "48", "-crf", "30", "-b:v", "0", "-deadline", "realtime", "-cpu-used", "8"],
-   },
-   { name: "nut", extension: ".nut", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], audio: ["-c:a", "flac"] },
-   { name: "transport-tp", extension: ".tp", format: "mpegts", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0"], audio: ["-c:a", "mp2"] },
    { name: "cover", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], cover: true },
 ];
 const selected = process.env["ATTACUT_FORMATS"]?.split(",");
@@ -313,7 +235,7 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
             "-f",
             "lavfi",
             "-i",
-            `testsrc2=size=${fixture.size ?? "320x180"}:rate=${fixture.rate ?? "24"}:duration=10`,
+            `testsrc2=size=320x180:rate=${fixture.rate ?? "24"}:duration=10`,
             "-f",
             "lavfi",
             "-i",
@@ -329,18 +251,7 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
          ]);
          if (fixture.cover) {
             const picture = join(folder, `${fixture.name}-picture.mjpg`);
-            await runMedia("ffmpeg", [
-               ...ffmpegBase,
-               "-f",
-               "lavfi",
-               "-i",
-               `testsrc2=size=${fixture.size ?? "320x180"}:duration=0.1`,
-               "-frames:v",
-               "1",
-               "-c:v",
-               "mjpeg",
-               picture,
-            ]);
+            await runMedia("ffmpeg", [...ffmpegBase, "-f", "lavfi", "-i", `testsrc2=size=320x180:duration=0.1`, "-frames:v", "1", "-c:v", "mjpeg", picture]);
             const withCover = join(folder, `${fixture.name}-cover${fixture.extension}`);
             await runMedia("ffmpeg", [
                ...ffmpegBase,

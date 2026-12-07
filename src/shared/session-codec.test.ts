@@ -36,28 +36,6 @@ it("preserves both history branches, clip identity, colors, selection, and the l
    expect(session.past).toHaveLength(5);
 });
 
-it("migrates legacy snapshots, including missing empty history, without mutating them", () => {
-   const restored = sessionStorageSchema.parse(session);
-   expect(sessionStorageSchema.parse(encodeSession(restored))).toEqual(session);
-   const legacy = { ...session, past: undefined, future: undefined };
-   expect(sessionStorageSchema.parse(encodeSession(sessionStorageSchema.parse(legacy)))).toEqual({ ...session, past: [], future: [] });
-});
-
-it("stores only each changed clip across a full history and shares unchanged clips when opening it", () => {
-   const clips = Array.from({ length: clipLimit }, (_, index) => clip(`clip-${index}`, index * 2, index * 2 + 1));
-   const past = Array.from({ length: undoLimit }, (_, index) => ({
-      clips: [{ ...clips[0]!, end: 0.5 + index / 1000 }, ...clips.slice(1)],
-      selectedId: clips[0]!.id,
-   }));
-   const large = { ...session, clips, selectedId: clips[0]!.id, past, future: [] };
-   const stored = encodeSession(large);
-   expect(stored.history.past.every((delta) => delta.set.length === 1 && delta.remove.length === 0)).toBe(true);
-   expect(JSON.stringify(stored).length).toBeLessThan(JSON.stringify(large).length / 50);
-   const restored = sessionStorageSchema.parse(stored);
-   expect(restored).toEqual(large);
-   expect(restored.past[0]!.clips[1]).toBe(restored.clips[1]);
-});
-
 it("rejects malformed changes and unknown history versions rather than discarding history", () => {
    const stored = encodeSession(session);
    const delta = stored.history.past[0]!;

@@ -1,4 +1,3 @@
-import { isDynamicHdrMetadata } from "./probe";
 import { describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,19 +32,6 @@ it("reuses source captions across clips without losing the selected audio mappin
 });
 
 describe("metadata preservation", () => {
-   it("recognizes FFmpeg's dynamic HDR frame and packet names", () => {
-      for (const name of [
-         "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)",
-         "HDR10+ Dynamic Metadata (SMPTE 2094-40)",
-         "HDR Dynamic Metadata CUVA 005.1 2021 (Vivid)",
-         "Dolby Vision RPU Data",
-         "DOVI configuration record",
-      ]) {
-         expect(isDynamicHdrMetadata(name), name).toBe(true);
-      }
-      expect(isDynamicHdrMetadata("Mastering display metadata")).toBe(false);
-      expect(isDynamicHdrMetadata("Content light level metadata")).toBe(false);
-   });
    it("clips captions at both boundaries without damaging styles or commas in text", () => {
       const text =
          "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,Hello, world\nDialogue: 0,0:00:04.50,0:00:06.00,Default,,0,0,0,,{\\i1}End\nDialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,Excluded";

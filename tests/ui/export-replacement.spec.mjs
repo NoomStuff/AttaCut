@@ -16,7 +16,7 @@ test("a file that cannot go to the Recycle Bin is never replaced", async ({ laun
       return { sourceId, directory, mode: "combined", name: "kept", items: [{ name: "kept", clip: { id: "part", color: 0, start: 1, end: 4 } }] };
    }, profile);
    const destinations = await page.evaluate((value) => globalThis.desktop.checkExportDestinations(value), request);
-   expect(destinations.items[0]).toMatchObject({ danger: true, conflict: expect.stringContaining("drive without a Recycle Bin") });
+   expect(destinations.items[0]).toMatchObject({ danger: true, conflict: expect.stringContaining("won't replace it") });
    const plan = await page.evaluate((value) => globalThis.desktop.planExport(value), request);
    await page.evaluate((id) => globalThis.desktop.startExport(id, { overwrite: true }), plan.id);
    await expect(page.getByText("Export failed", { exact: true })).toBeVisible({ timeout: 30000 });

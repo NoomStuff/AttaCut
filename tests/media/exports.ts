@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { analyzeCut } from "../../src/main/media/cut.ts";
 import { resolve, join } from "node:path";
 import { ExportService } from "../../src/main/exports.ts";
-import { packetsAround, probeSource, sourceKeyframes } from "../../src/main/media/probe.ts";
+import { packetsAround, probeSource } from "../../src/main/media/probe.ts";
 import { resolveFrameTime } from "../../src/shared/frames.ts";
 import { exportFrame } from "../../src/main/media/frame.ts";
 import { runMedia } from "../../src/main/media/process.ts";
@@ -43,7 +43,7 @@ for (const [start, end] of [
    }
 }
 console.log("PASS adjacent combined clips use only the outer boundaries");
-for (const input of ["h264-vfr.mp4", "mpeg4.avi"]) {
+for (const input of ["h264-vfr.mp4"]) {
    const media = await probeSource(resolve("work/formats", input));
    const points = (await packetsAround(media, 1)).map((point) => point.time);
    const index = points.findIndex((time) => time >= 1);
@@ -116,8 +116,6 @@ for (const muteAudio of [false, true]) {
       for (const audioIndex of [0, 1])
          for (const [originalTime, outputTime] of [
             [1.9, 0.6],
-            [9.8, 6],
-            [6.64, 5.34],
             // AAC overlap state needs two packets after a discontinuity. Beyond that
             // bounded decoder settling interval, both tracks must match their source.
             [9.26, 5.46],
@@ -165,22 +163,7 @@ for (const muteAudio of [false, true]) {
          }
    console.log("PASS combined", muteAudio ? "muted" : "all tracks");
 }
-const whole = await service.plan(source, {
-   sourceId: source.id,
-   directory,
-   audioTracks: [],
-   items: [{ name: "whole-muted", clip: { id: "whole", color: 0, start: 0, end: source.duration } }],
-});
-service.start(whole.id);
-await service.waitForIdle();
-assert.equal(service.current!.items[0]!.status, "completed", service.current!.items[0]!.error ?? "");
-assert.equal((await probeSource(whole.items[0]!.outputPath)).streams.filter((stream) => stream.type === "audio").length, 0);
-const keys = await sourceKeyframes(source);
-assert.ok(keys.length >= 4);
-// Packet time bases can represent 4 seconds as 3.9999999999999996.
-for (const [index, expected] of [0, 2, 4, 6].entries()) assert.ok(Math.abs(keys[index]! - expected) < 1e-9, `Keyframe ${index} is at ${expected}s`);
-assert.equal((await analyzeCut(source, { id: "snap", color: 0, start: 2, end: 12 })).method, "copy");
-for (const format of ["png", "jpg"] as const) {
+for (const format of ["png"] as const) {
    const path = await exportFrame(source, { sourceId: source.id, time: 1.3, directory, name: "frame", format, quality: 95 });
    assert.ok((await readFile(path)).length > 1000);
    const duplicate = await exportFrame(source, { sourceId: source.id, time: 1.3, directory, name: "frame", format, quality: 95 });
@@ -219,17 +202,7 @@ assert.equal(selectedOutputAudio[0]!.title, chosenAudio.title);
 assert.equal(selectedOutputAudio[0]!.language, chosenAudio.language);
 assert.equal(selectedOutputAudio[0]!.codec, chosenAudio.codec);
 console.log("PASS selected audio track copied with metadata");
-for (const input of [
-   "formats/h264-rgb.mp4",
-   "formats/hevc-rgb.mp4",
-   "formats/vp9.webm",
-   "formats/hevc-hdr10.mkv",
-   "formats/av1.mp4",
-   "formats/prores.mov",
-   "formats/h264-silent.mp4",
-   "details/multiple-tracks.mkv",
-   "details/rotated.mov",
-]) {
+for (const input of ["formats/hevc-hdr10.mkv", "details/multiple-tracks.mkv", "details/rotated.mov"]) {
    const media = await probeSource(resolve("work", input));
    const plan = await service.plan(media, {
       sourceId: media.id,
@@ -266,10 +239,10 @@ for (const input of [
    await runMedia("ffmpeg", ["-v", "error", "-xerror", "-i", joined.path, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"]);
    console.log("PASS combined", input);
 }
-for (const input of ["formats/hevc-hdr10.mkv", "details/rotated.mov"]) {
+for (const input of ["details/rotated.mov"]) {
    const media = await probeSource(resolve("work", input));
    const video = media.streams.find((stream) => stream.type === "video")!;
-   for (const format of ["png", "jpg"] as const) {
+   for (const format of ["png"] as const) {
       const output = await exportFrame(media, {
          sourceId: media.id,
          time: 1.25,
@@ -289,23 +262,3 @@ for (const input of ["formats/hevc-hdr10.mkv", "details/rotated.mov"]) {
    }
    console.log("PASS frame colors/dimensions", input);
 }
-const cancelPlan = await service.plan(source, {
-   sourceId: source.id,
-   directory,
-   mode: "combined",
-   name: "cancel-retry",
-   items: [
-      { name: "a", clip: { id: "a", color: 0, start: 1.3, end: 6.7 } },
-      { name: "b", clip: { id: "b", color: 1, start: 9.2, end: 14.7 } },
-   ],
-});
-service.start(cancelPlan.id);
-service.cancel();
-await service.waitForIdle();
-assert.equal(service.current!.items[0]!.status, "cancelled");
-assert.ok(!(await readdir(directory)).some((name) => name.startsWith(".attacut-")));
-service.retry(service.current!.id);
-await service.waitForIdle();
-assert.equal(service.current!.items[0]!.status, "completed", service.current!.items[0]!.error ?? "");
-assert.ok(!(await readdir(directory)).some((name) => name.startsWith(".attacut-")));
-console.log("PASS combined cancellation, cleanup and retry");

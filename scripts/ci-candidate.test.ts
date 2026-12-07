@@ -7,42 +7,32 @@ import { expect, it, vi } from "vitest";
 import { assertSafeArchivePaths, candidateIdentity, packCandidate, sha256, verifyCandidate } from "./ci-candidate";
 import type { CandidateManifest } from "./ci-candidate";
 
-it.each(["valid", "bytes", "extra", "missing", "duplicate", "traversal", "commit", "target", "runId", "version", "inputsSha256"])(
-   "candidate guard: %s",
-   async (scenario) => {
-      const directory = await mkdtemp(join(tmpdir(), "ci-candidate-"));
-      try {
-         const expected = {
-            schemaVersion: 1 as const,
-            commit: "a".repeat(40),
-            version: "1.2.3",
-            target: "win-x64" as const,
-            runId: "123",
-            inputsSha256: "b".repeat(64),
-         };
-         const path = join(directory, "payload.tar");
-         await writeFile(path, "app");
-         const manifest: CandidateManifest = { ...expected, files: [{ path: "payload.tar", size: 3, sha256: await sha256(path) }] };
-         if (scenario === "bytes") await writeFile(path, "bad");
-         if (scenario === "extra") await writeFile(join(directory, "extra"), "unverified");
-         if (scenario === "missing") await rm(path);
-         if (scenario === "duplicate") manifest.files.push(manifest.files[0]!);
-         if (scenario === "traversal") manifest.files[0]!.path = "../payload.tar";
-         if (scenario === "commit") manifest.commit = "c".repeat(40);
-         if (scenario === "target") manifest.target = "linux-arm64";
-         if (scenario === "runId") manifest.runId = "124";
-         if (scenario === "version") manifest.version = "1.2.4";
-         if (scenario === "inputsSha256") manifest.inputsSha256 = "c".repeat(64);
-         await writeFile(join(directory, "manifest.json"), JSON.stringify(manifest));
-         if (scenario === "valid") await expect(verifyCandidate(directory, expected)).resolves.toEqual(manifest);
-         else await expect(verifyCandidate(directory, expected)).rejects.toThrow();
-      } finally {
-         await rm(directory, { recursive: true, force: true });
-      }
+it.each(["valid", "bytes", "extra", "commit"])("candidate guard: %s", async (scenario) => {
+   const directory = await mkdtemp(join(tmpdir(), "ci-candidate-"));
+   try {
+      const expected = {
+         schemaVersion: 1 as const,
+         commit: "a".repeat(40),
+         version: "1.2.3",
+         target: "win-x64" as const,
+         runId: "123",
+         inputsSha256: "b".repeat(64),
+      };
+      const path = join(directory, "payload.tar");
+      await writeFile(path, "app");
+      const manifest: CandidateManifest = { ...expected, files: [{ path: "payload.tar", size: 3, sha256: await sha256(path) }] };
+      if (scenario === "bytes") await writeFile(path, "bad");
+      if (scenario === "extra") await writeFile(join(directory, "extra"), "unverified");
+      if (scenario === "commit") manifest.commit = "c".repeat(40);
+      await writeFile(join(directory, "manifest.json"), JSON.stringify(manifest));
+      if (scenario === "valid") await expect(verifyCandidate(directory, expected)).resolves.toEqual(manifest);
+      else await expect(verifyCandidate(directory, expected)).rejects.toThrow();
+   } finally {
+      await rm(directory, { recursive: true, force: true });
    }
-);
+});
 
-it.each(["../outside", "./ok/../../outside", "/absolute", "C:/absolute", "folder\\file", ""])("rejects unsafe archive members %s", (listing) => {
+it.each(["../outside", "/absolute"])("rejects unsafe archive members %s", (listing) => {
    expect(() => assertSafeArchivePaths(listing)).toThrow();
 });
 

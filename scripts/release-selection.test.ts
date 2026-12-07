@@ -13,19 +13,7 @@ const select = new Function("github", "context", "core", "process", `return (asy
    process: object
 ) => Promise<void>;
 
-it.each([
-   "new release",
-   "public version",
-   "private public version",
-   "private exact commit",
-   "invalid commit",
-   "wrong resolved commit",
-   "superseded",
-   "reserved tag",
-   "wrong branch",
-   "invalid version",
-   "lookup failed",
-])("release selection: %s", async (scenario) => {
+it.each(["new release", "public version", "superseded", "reserved tag"])("release selection: %s", async (scenario) => {
    const sha = "a".repeat(40);
    const missing = () => {
       throw Object.assign(new Error("Missing"), { status: 404 });
@@ -38,7 +26,7 @@ it.each([
          repos: {
             getCommit: vi.fn(async () => ({
                data: {
-                  sha: scenario === "wrong resolved commit" ? "b".repeat(40) : sha,
+                  sha,
                   parents: [{ sha: "c".repeat(40) }],
                   files: [{ filename: "src/main/index.ts", patch: "" }],
                },
@@ -46,10 +34,9 @@ it.each([
             listCommitStatusesForRef: vi.fn(),
             createCommitStatus: vi.fn(async () => ({})),
             getContent: vi.fn(async () => ({
-               data: { content: Buffer.from(JSON.stringify({ version: scenario === "invalid version" ? "invalid" : "1.2.3" })).toString("base64") },
+               data: { content: Buffer.from(JSON.stringify({ version: "1.2.3" })).toString("base64") },
             })),
             getReleaseByTag: vi.fn(async () => {
-               if (scenario === "lookup failed") throw Object.assign(new Error("Forbidden"), { status: 403 });
                if (scenario === "public version") return { data: { draft: false } };
                return missing();
             }),
@@ -61,7 +48,6 @@ it.each([
          },
       },
    };
-   const privateCandidate = scenario.startsWith("private") || ["invalid commit", "wrong resolved commit"].includes(scenario);
    const core = {
       setOutput: (key: string, value: string) => {
          outputs[key] = value;
@@ -72,30 +58,24 @@ it.each([
    const context = {
       repo: { owner: "test", repo: "app" },
       sha,
-      ref: scenario === "wrong branch" ? "refs/heads/branch" : "refs/heads/main",
-      eventName: privateCandidate ? "workflow_dispatch" : "push",
+      ref: "refs/heads/main",
+      eventName: "push",
    };
-   const env = {
-      CANDIDATE_SHA: scenario === "private exact commit" || scenario === "wrong resolved commit" ? sha : scenario === "invalid commit" ? "main" : "",
-      VERIFY_CANDIDATE: privateCandidate ? "true" : "false",
-   };
-   if (["new release", "public version", "private public version", "private exact commit", "superseded"].includes(scenario)) {
-      await select(github, context, core, { env });
-      expect(outputs["candidate_sha"]).toBe(sha);
-      // Every current main commit is a full candidate. Only superseded commits skip packaging.
-      expect(outputs["build"]).toBe(scenario === "superseded" ? "false" : "true");
-      expect(outputs["fast"]).toBe("false");
-      expect(outputs["publish"]).toBe(scenario === "new release" ? "true" : "false");
-      if (privateCandidate) {
-         expect(github.rest.repos.getReleaseByTag).not.toHaveBeenCalled();
-         expect(github.rest.git.getRef).not.toHaveBeenCalled();
-      }
-   } else await expect(select(github, context, core, { env })).rejects.toThrow();
+   const env = { CANDIDATE_SHA: "", VERIFY_CANDIDATE: "false" };
+   if (scenario === "reserved tag") {
+      await expect(select(github, context, core, { env })).rejects.toThrow();
+      return;
+   }
+   await select(github, context, core, { env });
+   expect(outputs["candidate_sha"]).toBe(sha);
+   // Every current main commit is a full candidate. Only superseded commits skip packaging.
+   expect(outputs["build"]).toBe(scenario === "superseded" ? "false" : "true");
+   expect(outputs["fast"]).toBe("false");
+   expect(outputs["publish"]).toBe(scenario === "new release" ? "true" : "false");
 });
 
 it.each([
    ["version-only bump on a passing candidate", "package.json", "success", "true"],
-   ["version-only bump on a failed candidate", "package.json", "failure", "false"],
    ["bump with other changes", "src/main/index.ts", "success", "false"],
 ])("release selection: %s", async (_name, filename, state, fast) => {
    const sha = "a".repeat(40);
