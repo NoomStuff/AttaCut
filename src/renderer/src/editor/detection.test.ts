@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { removeRanges, type EditDocument } from "./model";
+import { chapterSplitTimes, removeRanges, splitAtSceneCuts, type EditDocument } from "./model";
 
 const document: EditDocument = {
    clips: [
@@ -28,6 +28,22 @@ describe("removing detected ranges", () => {
       expect(new Set(next.clips.map((clip) => clip.id)).size).toBe(3);
       expect(next.selectedId).toBe("b");
    });
+   it("merges overlapping ranges and ignores invalid ones", () => {
+      const next = removeRanges(document, [
+         { start: 1, end: 2 },
+         { start: 1.5, end: 2.5 },
+         { start: 5, end: 4 },
+         { start: NaN, end: 3 },
+         { start: 4.5, end: 5.5 },
+      ]);
+      expect(bounds(next)).toEqual([
+         [0, 1],
+         [2.5, 4],
+         [6, 10],
+      ]);
+      expect(removeRanges(document, [{ start: 4.5, end: 5.5 }])).toBe(document);
+      expect(removeRanges(document, [])).toBe(document);
+   });
    it("drops clips that become empty or shorter than one frame and moves a removed selection forward", () => {
       const next = removeRanges(
          document,
@@ -47,5 +63,25 @@ describe("removing detected ranges", () => {
          [0, 4],
          [9.96, 10],
       ]);
+   });
+});
+
+describe("chapters", () => {
+   it("splits at chapter starts inside the source, once each", () => {
+      const chapters = [
+         { start: 0, end: 5, title: "Intro" },
+         { start: 8, end: 9, title: "B" },
+         { start: 5, end: 8, title: "A" },
+         { start: 8, end: 9, title: "Duplicate" },
+         { start: 10, end: 12, title: "Past the end" },
+      ];
+      const times = chapterSplitTimes(chapters, 10);
+      expect(times).toEqual([5, 8]);
+      expect(bounds(splitAtSceneCuts(document, times))).toEqual([
+         [0, 4],
+         [6, 8],
+         [8, 10],
+      ]);
+      expect(chapterSplitTimes([{ start: 0 }], 10)).toEqual([]);
    });
 });

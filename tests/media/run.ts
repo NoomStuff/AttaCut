@@ -5,6 +5,8 @@ import { localMediaEnv } from "../../scripts/provision-media.ts";
 const suites = [
    "architecture",
    "verification",
+   "waveform",
+   "scenes",
    "cut-accuracy",
    "formats",
    "metadata",
