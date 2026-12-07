@@ -20,6 +20,13 @@ const savedDocumentInvariant = (document: { clips: Clip[]; selectedId: string | 
    (document.selectedId === null || document.clips.some((clip) => clip.id === document.selectedId));
 export const savedDocumentSchema = z.object(savedDocumentShape).refine(savedDocumentInvariant, "Saved clips are inconsistent.");
 export type SavedDocument = z.infer<typeof savedDocumentSchema>;
+/** Where the editor was looking: the playhead, and the timeline's visible span once it has drawn one. */
+export const sessionViewSchema = z.object({
+   time: z.number().finite().nonnegative(),
+   start: z.number().finite().nonnegative().optional(),
+   length: z.number().finite().positive().optional(),
+});
+export type SessionView = z.infer<typeof sessionViewSchema>;
 export const savedSessionSnapshotSchema = z
    .object({
       path: z.string(),
@@ -28,6 +35,7 @@ export const savedSessionSnapshotSchema = z
       /** The source's length, so a loading editor can lay the cuts out before the probe returns. */
       duration: z.number().finite().positive().optional(),
       ...savedDocumentShape,
+      view: sessionViewSchema.optional(),
       project: z
          .object({
             path: z.string().min(1),

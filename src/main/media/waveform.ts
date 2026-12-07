@@ -81,7 +81,13 @@ export function extractWaveform(
                               first = true;
                               recordDiagnostic("waveform:first-chunk", performance.now() - started);
                            }
-                           onChunk({ offset: message.offset, peaks: message.peaks, rate: message.rate, ...(message.priority ? { priority: true } : {}) });
+                           onChunk({
+                              offset: message.offset,
+                              peaks: message.peaks,
+                              rate: message.rate,
+                              ...(message.priority ? { priority: true } : {}),
+                              ...(message.stored ? { stored: true } : {}),
+                           });
                         }
                         worker.postMessage({ type: "ack" });
                      } catch (error) {

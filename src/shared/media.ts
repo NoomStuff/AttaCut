@@ -63,6 +63,17 @@ export interface SourceFileStatus {
    directory: string;
    protected: boolean;
 }
+export interface FolderFile {
+   path: string;
+   name: string;
+}
+/** The videos next to one in its folder, sorted by name. `position` is 1-based, null when the file isn't listed. */
+export interface FolderNeighbors {
+   previous: FolderFile | null;
+   next: FolderFile | null;
+   position: number | null;
+   count: number;
+}
 /** A detected stretch of source time to remove. Starts are inclusive, ends exclusive. */
 export interface DetectedRange {
    start: number;

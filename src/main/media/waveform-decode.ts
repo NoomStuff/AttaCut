@@ -9,6 +9,8 @@ export interface WaveformChunk {
    peaks: Uint8Array;
    rate: number;
    priority?: boolean;
+   /** Read from the disk cache rather than decoded, so it can show at once. */
+   stored?: boolean;
 }
 export interface WaveformResult {
    rate: number;
@@ -31,13 +33,13 @@ export async function decodeWaveform(
    tracks: number[],
    signal: AbortSignal | undefined,
    consume: (chunk: WaveformChunk) => Promise<void>,
-   options: { decodePath?: string; wait?: () => Promise<void>; range?: WaveformRange; measure?: (timings: WaveformTimings) => void } = {}
+   options: { decodePath?: string; wait?: () => Promise<void>; range?: WaveformRange; start?: number; measure?: (timings: WaveformTimings) => void } = {}
 ): Promise<WaveformResult | null> {
    const audio = new Set(audioStreams(source).map((stream) => stream.index));
    if (!tracks.length || new Set(tracks).size !== tracks.length || tracks.some((index) => !audio.has(index))) return null;
    const rate = waveformResolution(source.duration);
    if (!rate) return null;
-   const from = options.range ? Math.floor(Math.max(0, options.range.from) * rate) / rate : 0;
+   const from = options.range ? Math.floor(Math.max(0, options.range.from) * rate) / rate : (options.start ?? 0) / rate;
    const to = options.range ? Math.min(source.duration, Math.ceil(options.range.to * rate) / rate) : source.duration;
    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || (options.range && to - from > 60.002)) return null;
    const duration = to - from;
@@ -108,6 +110,10 @@ export async function decodeWaveform(
       }
    );
    encoder.finish();
+   // FFmpeg trims padded audio to a whole sample, which can land up to a bucket short of the
+   // rounded-up length the cache and timeline expect. That last sliver is padding: fill it silent.
+   const short = Math.ceil(to * rate) - firstBucket - buckets - encoder.buffered();
+   if (to === source.duration && short > 0 && short <= 2) encoder.push(new Uint8Array(short * (waveformSampleRate / rate) * 2));
    await drain();
    options.measure?.({ totalMs: performance.now() - started, encodeMs, deliveryMs, waitingMs });
    return { rate, buckets };

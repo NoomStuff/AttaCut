@@ -3,6 +3,8 @@ import { pressRipple } from "../lib/motion";
 import { keyboardMode, markShortcut } from "../lib/keyboardMode";
 export const commandDefinitions = {
    open: { label: "Open file…", bindings: ["Mod+O"], group: "File" },
+   previousFile: { label: "Previous video in folder", bindings: ["PageUp"], group: "File" },
+   nextFile: { label: "Next video in folder", bindings: ["PageDown"], group: "File" },
    saveProject: { label: "Save project", bindings: ["Mod+S"], group: "File" },
    saveProjectAs: { label: "Save project as…", bindings: ["Mod+Shift+S"], group: "File" },
    export: { label: "Export…", bindings: ["Mod+E"], group: "File" },
@@ -119,7 +121,9 @@ export function displayBinding(binding: string, mac: boolean): string {
       .replaceAll("ArrowLeft", "←")
       .replaceAll("ArrowRight", "→")
       .replaceAll("ArrowUp", "↑")
-      .replaceAll("ArrowDown", "↓");
+      .replaceAll("ArrowDown", "↓")
+      .replace("PageUp", "PgUp")
+      .replace("PageDown", "PgDn");
 }
 export function bindingFromEvent(event: KeyboardEvent, mac: boolean): string {
    // Shift changes these keys to < and > on many layouts. Keep the frame-key identity.

@@ -11,11 +11,15 @@ interface IpcResponses {
    "update:outcome": Result<"takeUpdateOutcome">;
    "source:choose": string | null;
    "source:open": Result<"openSource">;
+   "source:neighbors": Result<"folderNeighbors">;
+   "source:thumbnail": Result<"thumbnail">;
+   "source:keep-still": void;
    "project:open": Result<"openProject">;
    "project:peek": Result<"peekProject">;
    "recent:list": Result<"recentFiles">;
    "recent:remove": void;
    "recent:clear": void;
+   "recent:session": Result<"recentSession">;
    "project:save": Result<"saveProject">;
    "project:confirm": Result<"confirmProject">;
    "source:close": void;

@@ -47,7 +47,10 @@ test("opening shows the editor it will become, then permits editing while previe
    await expect(page.getByRole("status", { name: "Opening video", exact: true })).toBeVisible();
    await expect(page.locator(".loading-editor-transport .play-button")).toBeVisible();
    // A new video will be one clip across all of it, so that's what shows while it opens.
-   await expect(page.locator(".loading-preview")).toHaveText("Opening fixture.mp4...");
+   // The title names the file coming in. The stage only speaks up once an open is slow.
+   await expect(page.locator(".titlebar")).toContainText("fixture.mp4");
+   await expect(page.locator(".loading-preview")).not.toContainText("fixture.mp4");
+   await expect(page.locator(".loading-preview .preview-loading")).toHaveText("Opening video...");
    await expect(page.locator(".loading-editor-dock .clip-range.selected")).toHaveCount(1);
    await expect(page.locator(".loading-editor-dock .selected-clip-label")).toHaveText("Clip");
    await page.screenshot({ path: "test-results/loading-source.png" });

@@ -270,6 +270,8 @@
 }
 /* Matches the player while its first frame loads, so the swap to it changes nothing. */
 .loading-preview {
+   position: relative;
+   overflow: clip;
    flex: 1;
    min-height: 0;
    background: var(--surface-hover);
@@ -279,6 +281,10 @@
    place-items: center;
    color: var(--muted);
    font-size: 13px;
+}
+/* A file coming in by a step or with a stored still looks like the player already. */
+.loading-preview.framed {
+   background: var(--preview-background);
 }
 .panel-loading {
    position: fixed;

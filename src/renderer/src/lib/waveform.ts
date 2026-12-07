@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import type { MediaSource } from "../../../shared/types";
 import { waveformResolution } from "../../../shared/media";
@@ -6,14 +6,33 @@ import type { PlaybackSeeker } from "../playback/seeker";
 import { WaveformRenderer } from "./waveform-renderer";
 import { afterIdle } from "./prefetch";
 export type Waveform = WaveformRenderer;
-/** Finished waveforms kept per source. A source rarely has more audio tracks to mix than this. */
-const cachedSelections = 6;
+/**
+ * Finished waveforms by file and track selection, so going back to a video shows its waveform
+ * at once. Fine peaks take 3 bytes per bucket: the budget keeps a few hours of audio.
+ */
+const finished = new Map<string, { renderer: WaveformRenderer; buckets: number }>();
+const finishedBuckets = 16_000_000;
+function keepFinished(key: string, renderer: WaveformRenderer, buckets: number): void {
+   finished.set(key, { renderer, buckets });
+   let used = [...finished.values()].reduce((sum, entry) => sum + entry.buckets, 0);
+   // Most recently used last, so eviction takes the oldest. The newest always stays.
+   for (const [old, entry] of finished) {
+      if (used <= finishedBuckets || old === key) break;
+      finished.delete(old);
+      entry.renderer.dispose();
+      used -= entry.buckets;
+   }
+}
+function dropFinished(): void {
+   for (const entry of finished.values()) entry.renderer.dispose();
+   finished.clear();
+}
 
 /**
  * Audio min/max peaks of the active source for the timeline waveform, following the
  * playback audio selection. Decoding waits for the preview's first frame and then runs in
  * the background, streaming peak ranges back as they are done. Finished waveforms stay in
- * memory for the open source, so switching back to a track selection shows it at once.
+ * memory across files, so switching back to a video or track selection shows it at once.
  */
 export function useWaveform({
    source,
@@ -36,34 +55,22 @@ export function useWaveform({
    const tracks = [...audioIndices].sort((a, b) => a - b).join(",");
    const signature = source && tracks && source.duration > 0 ? `${source.id}:${tracks}:${decodeMediaId}` : null;
    // The peaks don't depend on what they were decoded from, so a finished waveform answers its
-   // selection even while a new preview prepares.
-   const selection = source && tracks ? `${source.id}:${tracks}` : null;
-   const finished = useRef(new Map<string, WaveformRenderer>());
-   // Peaks can reach tens of megabytes for long recordings: drop them with their source, when
-   // waveforms are turned off, and past a few selections.
-   const sourceId = source?.id;
+   // selection even while a new preview prepares, and when the same file opens again.
+   const selection = source && tracks ? JSON.stringify([source.path, source.size, source.modified, tracks]) : null;
    useEffect(() => {
-      const cache = finished.current;
-      const drop = () => {
-         for (const renderer of cache.values()) renderer.dispose();
-         cache.clear();
-      };
-      if (!enabled) drop();
-      return drop;
-   }, [sourceId, enabled]);
+      if (!enabled) dropFinished();
+   }, [enabled]);
    useEffect(() => {
       const setWaveform = (value: Waveform | null) => setWaveformState(value && signature ? { signature, value } : null);
       if (!signature || !selection || !source || !enabled) {
          setWaveform(null);
          return;
       }
-      const cache = finished.current;
-      const cached = cache.get(selection);
+      const cached = finished.get(selection);
       if (cached) {
-         // Most recently used last, so eviction takes the oldest.
-         cache.delete(selection);
-         cache.set(selection, cached);
-         setWaveform(cached);
+         finished.delete(selection);
+         finished.set(selection, cached);
+         setWaveform(cached.renderer);
          return;
       }
       // No preview to decode from yet: recordings that need a transcode get their waveform
@@ -201,12 +208,12 @@ export function useWaveform({
             )
                return;
             if (chunk.priority) {
-               renderer?.append(chunk.offset, chunk.peaks, true);
+               renderer?.append(chunk.offset, chunk.peaks, { priority: true });
                return;
             }
             if (chunk.offset !== done) return;
             done = Math.max(done, chunk.offset + chunk.peaks.length / 3);
-            renderer?.append(chunk.offset, chunk.peaks);
+            renderer?.append(chunk.offset, chunk.peaks, { instant: !!chunk.stored });
          });
          nearPlayhead();
          try {
@@ -215,13 +222,8 @@ export function useWaveform({
             unsubscribe();
             if (result?.rate === rate && result.buckets === done && done === total) {
                renderer.complete();
-               cache.set(selection, renderer);
+               keepFinished(selection, renderer, total);
                kept = true;
-               for (const [key, old] of cache) {
-                  if (cache.size <= cachedSelections) break;
-                  cache.delete(key);
-                  old.dispose();
-               }
             }
          } catch {
             unsubscribe();

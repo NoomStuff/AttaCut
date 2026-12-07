@@ -1,4 +1,8 @@
 import { audioStreams } from "../../../shared/media";
+import type { FolderNeighbors } from "../../../shared/media";
+import { useStagePush } from "../lib/stageStep";
+import type { StageStep } from "../lib/stageStep";
+import { FolderSteps } from "./FolderSteps";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, RefObject, WheelEvent as ReactWheelEvent } from "react";
 import type { Clip, MediaSource } from "../../../shared/types";
@@ -73,6 +77,9 @@ export function Player({
    trimming,
    feedback,
    onStepVolume,
+   poster,
+   step,
+   folder,
 }: {
    source: MediaSource;
    state: PlaybackState;
@@ -101,6 +108,10 @@ export function Player({
    trimming: boolean;
    feedback: PlayerFeedback;
    onStepVolume: (direction: -1 | 1) => void;
+   /** A still of the first frame that covers the stage until the video shows one. */
+   poster: string | null;
+   step: StageStep | null;
+   folder: FolderNeighbors | null;
 }) {
    const { url, intent, phase, showWait: waitForPlay } = state;
    const preparing = phase === "preparing";
@@ -115,6 +126,20 @@ export function Player({
    const snapshotRef = useRef<HTMLCanvasElement>(null);
    const previewLoading = !!url && !failed && (preparing || readyUrl !== url);
    const frameReady = !!url && readyUrl === url;
+   // The step that brought this video in. A later one belongs to the next player.
+   const [arrival] = useState(step);
+   const stageFrame = useRef<HTMLDivElement>(null);
+   const outgoing = useRef<HTMLCanvasElement>(null);
+   useStagePush(arrival, stageFrame, outgoing);
+   // The still leaves once the video has faded in over it, so a later reload of the video
+   // falls back on the held frame instead of an outdated first frame.
+   const [posterRetired, setPosterRetired] = useState(false);
+   useEffect(() => {
+      if (!frameReady || posterRetired) return;
+      const timer = window.setTimeout(() => setPosterRetired(true), 200);
+      return () => window.clearTimeout(timer);
+   }, [frameReady, posterRetired]);
+   const showPoster = !!poster && !posterRetired;
    const seekingFrame = useSyncExternalStore(seeker.subscribeWaiting, seeker.getWaiting);
    const frameProgress = useSyncExternalStore(seeker.subscribeProgress, seeker.getProgress);
    const [waitingForPlayback, setWaitingForPlayback] = useState(false);
@@ -354,7 +379,7 @@ export function Player({
    };
    const stageClass = [
       "player-stage",
-      !frameReady && !frameHeld && !failed ? "pending" : "",
+      !frameReady && !frameHeld && !failed && !showPoster ? "pending" : "",
       inFullscreen ? "fullscreen" : "",
       returningFromFullscreen ? "fullscreen-returning" : "",
       inFullscreen && !controlsShown ? "no-controls" : "",
@@ -409,69 +434,74 @@ export function Player({
             if (press.current.paired) onSetFullscreen(!inFullscreen);
          }}
       >
-         <video
-            ref={videoRef}
-            className={frameReady ? `frame-ready${skipFrameFade ? " no-fade" : ""}` : ""}
-            src={url}
-            preload="auto"
-            playsInline
-            muted={muted || !audioIndices.length}
-            aria-label={source.name}
-            onPlaying={() => {
-               onPlaying(true);
-               setWaitingForPlayback(false);
-               revealFrame();
-            }}
-            onWaiting={() => {
-               if (videoRef.current && !videoRef.current.paused) setWaitingForPlayback(true);
-            }}
-            onPause={() => {
-               onPlaying(false);
-               setWaitingForPlayback(false);
-            }}
-            onEnded={() => {
-               onPlaying(false);
-               setWaitingForPlayback(false);
-               if (playback.previewEnd === null) playback.reachedEnd = true;
-            }}
-            onLoadedData={() => {
-               setWaitingForPlayback(false);
-               revealFrame();
-            }}
-            onCanPlay={revealFrame}
-            onSeeked={revealFrame}
-            onError={() => {
-               setWaitingForPlayback(false);
-               setFrameHeld(false);
-               setSkipFrameFade(false);
-               if (url) onFailure();
-            }}
-            onLoadedMetadata={() => {
-               if (videoRef.current && videoRef.current.videoWidth === 0) {
-                  onFailure();
-                  return;
-               }
-               if (videoRef.current) {
-                  const resolved = clock.getResolved();
-                  const target = Math.min(resolved === null ? clock.get() : presentationTime(resolved), source.duration);
-                  if (Math.abs(videoRef.current.currentTime - target) > 0.00001) videoRef.current.currentTime = target;
-               }
-               if (
-                  videoRef.current &&
-                  audioIndices.length === 1 &&
-                  !selectNativeAudio(videoRef.current, source, audioIndices) &&
-                  playback.get().phase === "source"
-               ) {
-                  const tracks = audioStreams(source);
-                  const defaultTrack = tracks.find((track) => track.disposition["default"] === 1) ?? tracks[0];
-                  if (defaultTrack && audioIndices[0] !== defaultTrack.index) {
-                     onAudioFallback();
+         <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
+         <div ref={stageFrame} className="stage-frame">
+            {showPoster && poster && <img data-stage-poster className="stage-poster" src={poster} alt="" aria-hidden="true" />}
+            <video
+               ref={videoRef}
+               className={frameReady ? `frame-ready${skipFrameFade ? " no-fade" : ""}` : ""}
+               src={url}
+               preload="auto"
+               playsInline
+               muted={muted || !audioIndices.length}
+               aria-label={source.name}
+               onPlaying={() => {
+                  onPlaying(true);
+                  setWaitingForPlayback(false);
+                  revealFrame();
+               }}
+               onWaiting={() => {
+                  if (videoRef.current && !videoRef.current.paused) setWaitingForPlayback(true);
+               }}
+               onPause={() => {
+                  onPlaying(false);
+                  setWaitingForPlayback(false);
+               }}
+               onEnded={() => {
+                  onPlaying(false);
+                  setWaitingForPlayback(false);
+                  if (playback.previewEnd === null) playback.reachedEnd = true;
+               }}
+               onLoadedData={() => {
+                  setWaitingForPlayback(false);
+                  revealFrame();
+               }}
+               onCanPlay={revealFrame}
+               onSeeked={revealFrame}
+               onError={() => {
+                  setWaitingForPlayback(false);
+                  setFrameHeld(false);
+                  setSkipFrameFade(false);
+                  if (url) onFailure();
+               }}
+               onLoadedMetadata={() => {
+                  if (videoRef.current && videoRef.current.videoWidth === 0) {
+                     onFailure();
                      return;
                   }
-               }
-            }}
-         />
-         <canvas ref={snapshotRef} className={`preview-held-frame${frameHeld ? " visible" : ""}`} aria-hidden="true" />
+                  if (videoRef.current) {
+                     const resolved = clock.getResolved();
+                     const target = Math.min(resolved === null ? clock.get() : presentationTime(resolved), source.duration);
+                     if (Math.abs(videoRef.current.currentTime - target) > 0.00001) videoRef.current.currentTime = target;
+                  }
+                  if (
+                     videoRef.current &&
+                     audioIndices.length === 1 &&
+                     !selectNativeAudio(videoRef.current, source, audioIndices) &&
+                     playback.get().phase === "source"
+                  ) {
+                     const tracks = audioStreams(source);
+                     const defaultTrack = tracks.find((track) => track.disposition["default"] === 1) ?? tracks[0];
+                     if (defaultTrack && audioIndices[0] !== defaultTrack.index) {
+                        onAudioFallback();
+                        return;
+                     }
+                  }
+               }}
+            />
+            <canvas ref={snapshotRef} className={`preview-held-frame${frameHeld ? " visible" : ""}`} aria-hidden="true" />
+         </div>
+         <FolderSteps folder={folder} />
          {blockedPresence.mounted && (
             <div className={`preview-loading delayed${blockedPresence.closing ? " closing" : ""}`} role="status" aria-hidden={blockedPresence.closing}>
                <span className="spinner" aria-hidden="true" />

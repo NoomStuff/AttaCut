@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
-import type { MediaSource, Preferences, SavedSession } from "../../../shared/types";
+import type { MediaSource, Preferences, SavedSession, SessionView } from "../../../shared/types";
 import type { EditorState } from "./model";
 import { sessionFor } from "./session";
 import { encodeSession } from "../../../shared/session-codec";
@@ -11,6 +11,7 @@ export function usePersistence({
    editor,
    restore,
    project,
+   view,
    pendingProjectSave,
    preferences,
    ready,
@@ -20,23 +21,28 @@ export function usePersistence({
    editor: EditorState;
    restore: SavedSession | null;
    project: SavedSession["project"];
+   /** Read when a save happens, so the playhead and zoom never need a render of their own. */
+   view: () => SessionView | undefined;
    pendingProjectSave: RefObject<Promise<boolean> | null>;
    preferences: Preferences;
    ready: boolean;
    setError: (message: string) => void;
 }): void {
-   const latestSnapshot = useRef({ preferences, session: null as SavedSession | null });
-   latestSnapshot.current = { preferences, session: sessionFor(source, editor, restore, project) };
+   const viewRef = useRef(view);
+   viewRef.current = view;
+   const latestSnapshot = useRef({ preferences, session: () => null as SavedSession | null });
+   latestSnapshot.current = { preferences, session: () => sessionFor(source, editor, restore, project, view()) };
    useEffect(() => {
       const flush = window.desktop.onFlush(() => {
          window.desktop.flushStarted();
          void (async () => {
             const pending = pendingProjectSave.current;
             const saved = await pending;
+            const session = latestSnapshot.current.session();
             await window.desktop.flushState({
-               ...latestSnapshot.current,
-               session: latestSnapshot.current.session && encodeSession(latestSnapshot.current.session),
-               closing: !!latestSnapshot.current.session?.project,
+               preferences: latestSnapshot.current.preferences,
+               session: session && encodeSession(session),
+               closing: !!session?.project,
                cancelClose: !!pending && !saved,
             });
          })().catch((value: unknown) => setError(errorText(value)));
@@ -55,7 +61,7 @@ export function usePersistence({
    useEffect(() => {
       if (!source) return;
       const timer = window.setTimeout(() => {
-         const snapshot = sessionFor(source, editor, null, project);
+         const snapshot = sessionFor(source, editor, null, project, viewRef.current());
          if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch((value: unknown) => setError(errorText(value)));
       }, 500);
       return () => window.clearTimeout(timer);

@@ -14,7 +14,7 @@ export interface WaveformBand {
 }
 export type WaveformMessage =
    | { type: "init"; duration: number }
-   | { type: "peaks"; offset: number; peaks: Uint8Array; priority?: boolean }
+   | { type: "peaks"; offset: number; peaks: Uint8Array; priority?: boolean; instant?: boolean }
    | { type: "complete" }
    | { type: "attach"; id: number; canvas: OffscreenCanvas; view: WaveformView }
    | { type: "view"; id: number; view: WaveformView }
@@ -44,9 +44,10 @@ export class WaveformRenderer {
    private send(message: WaveformMessage, transfer: Transferable[] = []): void {
       this.worker.postMessage(message, transfer);
    }
-   append(offset: number, peaks: Uint8Array, priority = false): void {
+   /** `instant` skips the reveal for peaks read from the cache. */
+   append(offset: number, peaks: Uint8Array, { priority = false, instant = false } = {}): void {
       // IPC owns this view exclusively; move its storage rather than copying it again.
-      this.send({ type: "peaks", offset, peaks, priority }, [peaks.buffer as ArrayBuffer]);
+      this.send({ type: "peaks", offset, peaks, priority, instant }, [peaks.buffer as ArrayBuffer]);
    }
    complete(): void {
       this.send({ type: "complete" });

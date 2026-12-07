@@ -15,6 +15,8 @@ function fileIdentity(info: Stats): string {
 export class SourceProbe {
    private readonly cached = new Map<string, { identity: string; source: ProbedSource }>();
    private warming: { path: string; controller: AbortController; work: Promise<void> } | null = null;
+   /** Background reads of the files next to the open one, so stepping to them skips ffprobe. */
+   private readonly neighbors = new Map<string, Promise<unknown>>();
 
    /** Start known startup input while Chromium loads the editor. No source is activated. */
    prefetch(path: string): Promise<void> {
@@ -37,8 +39,25 @@ export class SourceProbe {
       this.warming = null;
    }
 
+   /**
+    * Probe a file next to the open one, so stepping to it skips ffprobe. An open of the same
+    * file waits for this read instead of starting its own.
+    */
+   async warm(path: string, signal: AbortSignal): Promise<ProbedSource> {
+      const fullPath = resolve(path);
+      const work = this.read(fullPath, signal);
+      this.neighbors.set(fullPath, work);
+      try {
+         return await work;
+      } finally {
+         if (this.neighbors.get(fullPath) === work) this.neighbors.delete(fullPath);
+      }
+   }
+
    async open(path: string, signal?: AbortSignal): Promise<ProbedSource> {
       const fullPath = resolve(path);
+      const neighbor = this.neighbors.get(fullPath);
+      if (neighbor) await waitForWork(neighbor, signal).catch(() => signal?.throwIfAborted());
       if (this.warming?.path === fullPath) {
          // Cancelling an open stops its wait. Closing or choosing another input also
          // stops the speculative child, without sharing the new open's cancellation.
@@ -70,7 +89,7 @@ export class SourceProbe {
       signal?.throwIfAborted();
       if (identity === after) {
          this.cached.set(fullPath, { identity, source: structuredClone(source) });
-         while (this.cached.size > 4) this.cached.delete(this.cached.keys().next().value!);
+         while (this.cached.size > 8) this.cached.delete(this.cached.keys().next().value!);
       }
       return source;
    }

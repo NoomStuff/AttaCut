@@ -74,13 +74,13 @@ it("honors cancellation on cached opens and bounds retained sources", async () =
    const probe = new SourceProbe();
    await probe.open(path);
    await expect(probe.open(path, AbortSignal.abort())).rejects.toThrow();
-   for (let index = 0; index < 4; index++) {
+   for (let index = 0; index < 8; index++) {
       const other = `${path}.${index}`;
       await writeFile(other, "video");
       await probe.open(other);
    }
    await probe.open(path);
-   expect(probeSource).toHaveBeenCalledTimes(6);
+   expect(probeSource).toHaveBeenCalledTimes(10);
 });
 it("does not retain a result when its opening was cancelled during probing", async () => {
    const path = await fixture();
@@ -151,4 +151,22 @@ it("cancels speculative work when another source is chosen or the session closes
    probe.cancelPrefetch();
    await expect(next).rejects.toThrow();
    expect(signals[1]!.aborted).toBe(true);
+});
+it("lets an open of a warming neighbor reuse that read", async () => {
+   const path = await fixture();
+   const probe = new SourceProbe();
+   const implementation = vi.mocked(probeSource).getMockImplementation()!;
+   let finish!: () => void;
+   vi.mocked(probeSource).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return implementation(...args);
+   });
+   const warming = probe.warm(path, new AbortController().signal);
+   const opening = probe.open(path);
+   await vi.waitFor(() => expect(finish).toBeDefined());
+   finish();
+   await warming;
+   const source = await opening;
+   expect(probeSource).toHaveBeenCalledTimes(1);
+   expect(source.id).not.toBe("original");
 });

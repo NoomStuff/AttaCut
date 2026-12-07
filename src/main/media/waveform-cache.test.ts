@@ -56,7 +56,7 @@ it("streams a durable hit without decoding and keys selections and file identiti
    expect(waveformCacheKey(source, [1], { path: "preview", size: 1, mtimeMs: 2 })).not.toBe(key);
 });
 
-it("rebuilds corrupt or truncated hits and never publishes a cancelled run", async () => {
+it("rebuilds corrupt or truncated hits and never publishes a cancelled run as complete", async () => {
    const path = await folder();
    await cachedWaveform(path, key, 1000, 1, undefined, async () => {}, decode);
    const file = join(path, `${key}.wave`);
@@ -80,7 +80,55 @@ it("rebuilds corrupt or truncated hits and never publishes a cancelled run", asy
          decode
       )
    ).rejects.toThrow();
-   expect(await readdir(path)).toEqual([]);
+   expect(await readdir(path)).toEqual([`${key}.part`]);
+});
+
+it("keeps what a cancelled decode finished and resumes from there", async () => {
+   const path = await folder();
+   const halves = async (consume: (chunk: WaveformChunk) => Promise<void>, start: number) => {
+      for (const offset of [0, 500].filter((offset) => offset >= start))
+         await consume({ offset, rate: 1000, peaks: peaks.subarray(offset * 3, offset * 3 + 1500) });
+      return { rate: 1000, buckets: 1000 - start };
+   };
+   const controller = new AbortController();
+   await expect(
+      cachedWaveform(
+         path,
+         key,
+         1000,
+         1,
+         controller.signal,
+         async (chunk) => {
+            if (chunk.offset === 0) controller.abort();
+         },
+         halves
+      )
+   ).rejects.toThrow();
+   expect(await readdir(path)).toEqual([`${key}.part`]);
+   const chunks: WaveformChunk[] = [];
+   const resume = vi.fn(halves);
+   expect(
+      await cachedWaveform(
+         path,
+         key,
+         1000,
+         1,
+         undefined,
+         async (chunk) => {
+            chunks.push({ ...chunk, peaks: chunk.peaks.slice() });
+         },
+         resume
+      )
+   ).toEqual({ rate: 1000, buckets: 1000 });
+   expect(resume).toHaveBeenCalledWith(expect.any(Function), 500);
+   expect(chunks.map((chunk) => [chunk.offset, !!chunk.stored])).toEqual([
+      [0, true],
+      [500, false],
+   ]);
+   expect(await readdir(path)).toEqual([`${key}.wave`]);
+   const hit = vi.fn();
+   await cachedWaveform(path, key, 1000, 1, undefined, async () => {}, resume, hit);
+   expect(hit).toHaveBeenCalledOnce();
 });
 
 it("prunes by bytes and clears only its own interrupted files on startup", async () => {

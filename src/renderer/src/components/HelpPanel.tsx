@@ -51,7 +51,10 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
          <>
             <p>You generally work like this.</p>
             <ol>
-               <li>Open a recording: Drag and drop the file onto the window, or use Import.</li>
+               <li>
+                  Open a recording: Drag and drop the file onto the window, or use Import. The arrows at the sides of the video, or{" "}
+                  <Shortcut command="previousFile" /> and <Shortcut command="nextFile" />, step to the other videos in its folder.
+               </li>
                <li>
                   The whole video starts as one clip. Pull the timeline handles inward to cut the ends off. For a section in the middle, split the clip at both
                   sides and delete the part between.
@@ -62,7 +65,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <ul>
                <li>
                   Your latest recording and its cuts are remembered, so restarting AttaCut restores your edit. The "Pick up where you left off" setting turns
-                  that off.
+                  that off. Recent files keep their cuts too, and a video you step to joins them once you edit it.
                </li>
                <li>
                   Use Save project or <Shortcut command="saveProject" /> to keep an edit in an .attacut file. Open that file to reopen the video and clips.

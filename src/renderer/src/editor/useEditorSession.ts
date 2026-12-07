@@ -1,8 +1,10 @@
 import { audioStreams } from "../../../shared/media";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { flushSync } from "react-dom";
-import type { MediaSource, ExportJob, SavedSession, SourceFileStatus } from "../../../shared/types";
+import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
+import { clamp } from "../../../shared/time";
+import type { FolderNeighbors } from "../../../shared/media";
 import type { Clip } from "../../../shared/editing";
 import { defaultPreferences } from "../../../shared/defaults";
 import { encodeSession } from "../../../shared/session-codec";
@@ -15,13 +17,18 @@ import { errorText } from "../lib/errors";
 import { usePlayback } from "../playback/usePlayback";
 import { resolveAudioSelection } from "../playback/audioSelection";
 import { nativeAudioCodecs, needsConvertedVideo } from "../playback/codecs";
+import { captureFrame } from "../lib/stageStep";
+import type { StageStep } from "../lib/stageStep";
 
 /**
  * What the editor will show once a file finishes opening, as far as it is known already. A new
  * video starts as one clip across the whole of it. A restored session or a project has its cuts.
  */
 export interface OpeningEditor {
+   path: string;
    name: string;
+   /** A still of the first frame, when one is stored. */
+   poster: string | null;
    /** The source's length, when a saved session recorded it. */
    duration: number | null;
    /** Null while a project's cuts are still being read. */
@@ -29,6 +36,21 @@ export interface OpeningEditor {
 }
 
 export type EditorNotice = { text: string; tone: "error" | "warning" | "info"; action?: { label: string; run: () => void } };
+
+export interface OpenOptions {
+   /** The cuts to restore. Without them, a video restores the cuts its recent entry kept. */
+   saved?: SavedSession | undefined;
+   playbackAudio?: Preferences["playbackAudio"];
+   /** Ask about unsaved project changes first. */
+   confirm?: boolean;
+   autoPlay?: boolean;
+   reloading?: boolean;
+   /** Reached by stepping through the folder, which pushes the stage that way and doesn't list it in recent files. */
+   step?: -1 | 1;
+}
+
+/** How long an open waits for a stored still before it starts without one. */
+const posterWaitMs = 120;
 
 /** Owns the source, document, project, recovery and their desktop lifetime together. */
 export function useEditorSession({
@@ -54,6 +76,18 @@ export function useEditorSession({
    const [version, setVersion] = useState("");
    const [loading, setLoading] = useState(false);
    const [opening, setOpening] = useState<OpeningEditor | null>(null);
+   const [step, setStep] = useState<StageStep | null>(null);
+   // The videos around the one that is open or opening, so stepping works mid-open too.
+   const [neighbors, setNeighbors] = useState<{ path: string; value: FolderNeighbors } | null>(null);
+   const [poster, setPoster] = useState<{ path: string; url: string } | null>(null);
+   /** The file stepping starts from: the one opening or open, or a step that failed to open. */
+   const [visiting, setVisitingState] = useState<string | null>(null);
+   const visitingRef = useRef<string | null>(null);
+   const setVisiting = (path: string | null) => {
+      visitingRef.current = path;
+      setVisitingState(path);
+   };
+   const loadingRef = useRef(false);
    const [restore, setRestore] = useState<SavedSession | null>(null);
    const [project, setProject] = useState<SavedSession["project"]>();
    const projectRef = useRef(project);
@@ -85,12 +119,25 @@ export function useEditorSession({
    // Saved eagerly here, and again on every change by the effect in usePersistence: this
    // call flushes the outgoing source's session before another one loads, so restoring
    // always sees the latest edit.
-   const saveCurrent = async () => {
-      const snapshot = sessionFor(source, editor, null, projectRef.current);
+   const saveCurrent = async (view = currentView()) => {
+      const snapshot = sessionFor(source, editor, null, projectRef.current, view);
       if (snapshot) await window.desktop.saveSession(encodeSession(snapshot));
    };
+   /** The timeline's visible span, reported by the timeline as it changes. */
+   const timelineView = useRef<{ start: number; length: number } | null>(null);
+   const reportView = useCallback((view: { start: number; length: number }) => {
+      timelineView.current = view;
+   }, []);
+   /** The span the open video's timeline starts with. */
+   const [openedView, setOpenedView] = useState<{ start: number; length: number } | undefined>(undefined);
+   const currentView = (): SessionView | undefined => (sourceRef.current ? { time: clock.get(), ...timelineView.current } : undefined);
+   /** Stores the frame the open video shows as the still it reopens with at this playhead. */
+   const keepStill = (view: SessionView | undefined) => {
+      const current = sourceRef.current;
+      if (current && view && view.time >= 0.001) void window.desktop.keepStill(current.id, view.time).catch(() => undefined);
+   };
    const saveProjectSnapshot = async (saveAs = false): Promise<boolean> => {
-      const snapshot = sessionFor(source, editor, null, project);
+      const snapshot = sessionFor(source, editor, null, project, currentView());
       if (!snapshot || savingRef.current) return false;
       savingRef.current = true;
       setSavingProject(true);
@@ -134,26 +181,52 @@ export function useEditorSession({
          return false;
       }
    };
-   const openPath = async (
-      path: string,
-      saved?: SavedSession,
-      playbackAudio = preferences.playbackAudio,
-      confirm = true,
-      autoPlay = !saved && preferences.autoPlay,
-      reloading = false
-   ) => {
-      if (confirm && !(await confirmProject())) return;
+   const openPath = async (path: string, options: OpenOptions = {}) => {
+      const { playbackAudio = preferences.playbackAudio, confirm = true, reloading = false, step: direction } = options;
+      let saved = options.saved;
+      const autoPlay = options.autoPlay ?? (!saved && preferences.autoPlay);
+      if (confirm && !(await confirmProject())) {
+         // A step the person called off leaves the folder position where the open video is.
+         if (direction) setVisiting(sourceRef.current?.path ?? null);
+         return;
+      }
       // Opening a source leaves text editing so playback shortcuts work immediately.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const sequence = ++openSequence.current;
-      playback.invalidate();
       const name = path.replaceAll("\\", "/").split("/").at(-1) ?? path;
       const project = !saved && isProjectPath(path);
+      // The picture to push out: the loading stand-in's while a step is already opening,
+      // otherwise the player's frame or the still covering it.
+      const outgoing = direction
+         ? loadingRef.current
+            ? captureFrame(document.querySelector<HTMLImageElement>(".loading-overlay [data-stage-poster]"))
+            : (captureFrame(videoRef.current) ?? captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
+         : null;
+      // The outgoing video's cuts and view land in its recent entry before this one's are looked
+      // up, so reopening the same file always sees the latest edit.
+      const leavingView = currentView();
+      keepStill(leavingView);
+      const leaving = saveCurrent(leavingView);
+      leaving.catch(() => undefined);
+      if (!saved && !project) {
+         const kept = await window.desktop.recentSession(path).catch(() => null);
+         if (sequence !== openSequence.current) return;
+         if (kept) saved = kept;
+      }
+      // A stored still of where the video opens shows at once. Waiting a moment for one beats
+      // an empty stage flashing first.
+      const stored = project ? null : await stillFor(path, saved?.view?.time ?? 0);
+      if (sequence !== openSequence.current) return;
+      playback.invalidate();
       setOpening({
+         path,
          name,
+         poster: stored,
          duration: saved?.duration ?? null,
          cuts: saved ? { clips: saved.clips, selectedId: saved.selectedId } : project ? null : "whole",
       });
+      setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing } : null);
+      setVisiting(path);
       // Reading a project file is quick next to probing its video, so its cuts show while that runs.
       if (project)
          void window.desktop.peekProject(path).then(
@@ -163,16 +236,20 @@ export function useEditorSession({
             },
             () => undefined
          );
+      else listNeighbors(path, false);
       setLoading(true);
+      loadingRef.current = true;
       setError(null);
       onWorkspaceReset("open");
       scrubber.stop();
       try {
-         await saveCurrent();
+         const opened = isProjectPath(path) ? null : window.desktop.openSource(path, !direction && !reloading);
+         opened?.catch(() => undefined);
+         await leaving;
          if (sequence !== openSequence.current) return;
          const loaded = isProjectPath(path) ? await window.desktop.openProject(path) : null;
          if (isProjectPath(path) && !loaded) return;
-         const media = loaded?.source ?? (await window.desktop.openSource(path));
+         const media = loaded?.source ?? (await opened!);
          saved = loaded?.session ?? saved;
          if (sequence !== openSequence.current) return;
          const validSaved =
@@ -183,7 +260,12 @@ export function useEditorSession({
          videoRef.current?.pause();
          scrubber.reset();
          player.setSpeed(1);
+         const view = validSaved?.view;
+         const openedAt = view ? clamp(view.time, 0, media.duration) : 0;
+         timelineView.current = null;
+         setOpenedView(view?.start !== undefined && view.length !== undefined ? { start: view.start, length: view.length } : undefined);
          setSource(media);
+         setPoster(stored ? { path: media.path, url: stored } : null);
          setProject(validSaved?.project);
          sourceRef.current = media;
          seeker.configure((time, direction) => {
@@ -198,7 +280,7 @@ export function useEditorSession({
          const converted = needsConvertedVideo(media);
          if (converted) playback.suspend();
          onDocumentReset();
-         clock.set(0);
+         clock.set(openedAt);
          setPlaying(false);
          if (autoPlay) playback.request(false);
          const sourceAudio = audioStreams(media);
@@ -220,6 +302,16 @@ export function useEditorSession({
          });
          onSourceOpened();
          setRestore(null);
+         setVisiting(media.path);
+         listNeighbors(media.path, true);
+         // Made in the background for the next visit. It also covers a slow first frame now.
+         if (!stored)
+            void window.desktop.thumbnail(media.path).then(
+               (url) => {
+                  if (url && openedAt === 0 && sourceRef.current === media) setPoster({ path: media.path, url });
+               },
+               () => undefined
+            );
       } catch (value) {
          if (sequence === openSequence.current) {
             const message = errorText(value);
@@ -236,16 +328,79 @@ export function useEditorSession({
                   tone: "warning",
                });
             } else showError(message);
-            if (saved) setRestore(saved);
+            if (saved && !direction) setRestore(saved);
+            // A step that failed keeps its place in the folder, so stepping on goes past the
+            // broken file instead of back into it. Anything else returns to the open video.
+            if (!direction) {
+               setVisiting(sourceRef.current?.path ?? null);
+               if (sourceRef.current) listNeighbors(sourceRef.current.path, false);
+            }
          }
       } finally {
-         if (sequence === openSequence.current) setLoading(false);
+         if (sequence === openSequence.current) {
+            setLoading(false);
+            loadingRef.current = false;
+         }
       }
    };
+   /** A stored still for the file, if one arrives quickly. */
+   const stillFor = async (path: string, time: number): Promise<string | null> => {
+      let timer = 0;
+      const url = await Promise.race([
+         window.desktop.thumbnail(path, time).catch(() => null),
+         new Promise<null>((resolve) => {
+            timer = window.setTimeout(() => resolve(null), posterWaitMs);
+         }),
+      ]);
+      window.clearTimeout(timer);
+      if (!url) return null;
+      // Decoded before the stage shows it, so it never paints in halfway through the push.
+      const image = new Image();
+      image.src = url;
+      await image.decode().catch(() => undefined);
+      return url;
+   };
+   const neighborSequence = useRef(0);
+   const listNeighbors = (path: string, warm: boolean) => {
+      const sequence = ++neighborSequence.current;
+      void window.desktop.folderNeighbors(path, warm).then(
+         (value) => {
+            if (sequence !== neighborSequence.current) return;
+            neighborsRef.current = { path, value };
+            setNeighbors(neighborsRef.current);
+         },
+         () => {
+            if (sequence !== neighborSequence.current) return;
+            neighborsRef.current = null;
+            setNeighbors(null);
+         }
+      );
+   };
+   const neighborsRef = useRef(neighbors);
+   const steps = useRef(Promise.resolve());
+   /**
+    * Steps to the previous or next video around the one that is open or opening. Presses queue,
+    * so pressing twice before the first step's neighbors are listed still moves two files.
+    */
+   const stepFile = (direction: -1 | 1) => {
+      steps.current = steps.current.then(async () => {
+         const from = visitingRef.current;
+         if (!from) return;
+         const listed = neighborsRef.current?.path === from ? neighborsRef.current.value : await window.desktop.folderNeighbors(from, false).catch(() => null);
+         const target = direction < 0 ? listed?.previous : listed?.next;
+         if (!target || visitingRef.current !== from) return;
+         visitingRef.current = target.path;
+         // Watching through a folder keeps playing from one video into the next.
+         void openPath(target.path, { step: direction, autoPlay: preferences.autoPlay || playback.get().intent !== "paused" });
+      });
+   };
+   // Until the new file's neighbors are listed, the last ones stand in, so the arrows don't
+   // blink out during every step. A step always looks up the real ones.
+   const folder = visiting ? (neighbors?.value ?? null) : null;
    const choose = async (saved?: SavedSession) => {
       try {
          const path = await window.desktop.chooseSource();
-         if (path) await openPath(path, saved);
+         if (path) await openPath(path, { saved });
       } catch (value) {
          showError(errorText(value));
       }
@@ -258,11 +413,20 @@ export function useEditorSession({
       playback.invalidate();
       onWorkspaceReset("close");
       setError(null);
-      const snapshot = sessionFor(source, editor, restore, projectRef.current);
+      const view = currentView();
+      keepStill(view);
+      const snapshot = sessionFor(source, editor, restore, projectRef.current, view);
       setRestore(keepRecovery && preferences.resume && snapshot ? discardProjectChanges(snapshot) : null);
       setProject(undefined);
       void window.desktop.closeSource().catch((value) => showError(errorText(value)));
       setLoading(false);
+      loadingRef.current = false;
+      setStep(null);
+      setPoster(null);
+      setVisiting(null);
+      neighborsRef.current = null;
+      setNeighbors(null);
+      neighborSequence.current++;
       videoRef.current?.pause();
       scrubber.stop();
       scrubber.reset();
@@ -292,8 +456,10 @@ export function useEditorSession({
          setVersion(data.version);
          setRestore(data.preferences.resume ? data.session : null);
          setReady(true);
-         if (data.initialFile) await openPath(data.initialFile, undefined, data.preferences.playbackAudio, false, data.preferences.autoPlay);
-         else if (data.preferences.resume && data.session) await openPath(data.session.path, data.session, data.preferences.playbackAudio, false, false);
+         if (data.initialFile)
+            await openPath(data.initialFile, { playbackAudio: data.preferences.playbackAudio, confirm: false, autoPlay: data.preferences.autoPlay });
+         else if (data.preferences.resume && data.session)
+            await openPath(data.session.path, { saved: data.session, playbackAudio: data.preferences.playbackAudio, confirm: false, autoPlay: false });
          if (!signal.aborted && data.warning) {
             const warning = data.warning;
             setError((current) => current ?? { text: warning, tone: "error" });
@@ -311,8 +477,7 @@ export function useEditorSession({
          replacingSourceId.current = null;
          const current = sourceRef.current;
          if (!current || current.id !== updated.sourceId) return;
-         if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path))
-            void openPath(current.path, undefined, preferences.playbackAudio, false);
+         if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path)) void openPath(current.path, { confirm: false });
          else playback.source(current);
       },
       onOpenFile: (path) => {
@@ -366,7 +531,7 @@ export function useEditorSession({
       // Playback, waveforms and the export panel key on the source object. A rename must not restart them.
       Object.assign(current, { path: status.path, name: status.name, directory: status.directory });
       setRelocations((count) => count + 1);
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current);
+      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
       if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch(() => undefined);
    };
    /** Whether the original was found. */
@@ -387,12 +552,12 @@ export function useEditorSession({
    const reloadSource = async () => {
       const current = sourceRef.current;
       if (!current) return;
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current);
+      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
       fileNotice.current = null;
-      await openPath(current.path, snapshot ?? undefined, preferences.playbackAudio, false, false, true);
+      await openPath(current.path, { saved: snapshot ?? undefined, confirm: false, autoPlay: false, reloading: true });
    };
    fileActions.current = { locate: locateSource, reload: reloadSource };
-   usePersistence({ source, editor, restore, project, pendingProjectSave, preferences, ready, setError: showError });
+   usePersistence({ source, editor, restore, project, view: currentView, pendingProjectSave, preferences, ready, setError: showError });
    const beforeSourceReplace = async () => {
       if (!source) return;
       replacingSourceId.current = source.id;
@@ -428,6 +593,12 @@ export function useEditorSession({
       projectName,
       loading,
       opening,
+      step,
+      poster: poster && source && poster.path === source.path ? poster.url : null,
+      folder,
+      stepFile,
+      openedView,
+      reportView,
       savingProject,
       player,
       openPath,

@@ -10,6 +10,7 @@ const cacheBytes = 128 * 1024 * 1024;
 const maxFileBytes = 24_000_000;
 const headerBytes = 16;
 const magic = Buffer.from("ATWAVE03");
+const partMagic = Buffer.from("ATWAVP03");
 
 export function waveformCacheKey(source: ProbedSource, tracks: number[], preview?: { path: string; size: number; mtimeMs: number }): string {
    return createHash("sha256")
@@ -39,7 +40,7 @@ export async function pruneWaveforms(folder: string, budget = cacheBytes, startu
    const files = (
       await Promise.all(
          names
-            .filter((name) => /^[a-f0-9]{64}\.wave$/.test(name))
+            .filter((name) => /^[a-f0-9]{64}\.(wave|part)$/.test(name))
             .map(async (name) => {
                const path = join(folder, name);
                const info = await stat(path).catch(() => null);
@@ -56,6 +57,11 @@ export async function pruneWaveforms(folder: string, budget = cacheBytes, startu
    }
 }
 
+/**
+ * Streams a stored waveform, or decodes one and stores it. A decode that stops early keeps
+ * what it finished in a part file, so the next visit shows that at once and decodes the rest.
+ * Chunks read from disk are marked `stored`.
+ */
 export async function cachedWaveform(
    folder: string,
    key: string,
@@ -63,45 +69,14 @@ export async function cachedWaveform(
    duration: number,
    signal: AbortSignal | undefined,
    consume: (chunk: WaveformChunk) => Promise<void>,
-   decode: (consume: (chunk: WaveformChunk) => Promise<void>) => Promise<WaveformResult | null>,
+   decode: (consume: (chunk: WaveformChunk) => Promise<void>, start: number) => Promise<WaveformResult | null>,
    onHit?: () => void
 ): Promise<WaveformResult | null> {
+   const total = Math.ceil(duration * rate);
    const path = join(folder, `${key}.wave`);
-   const reader = await open(path, "r").catch(() => null);
-   if (reader) {
-      try {
-         const info = await reader.stat();
-         const header = Buffer.alloc(headerBytes);
-         await reader.read(header, 0, header.length, 0);
-         const buckets = header.readUInt32LE(12);
-         if (
-            !header.subarray(0, 8).equals(magic) ||
-            header.readUInt32LE(8) !== rate ||
-            buckets !== Math.ceil(duration * rate) ||
-            info.size !== headerBytes + buckets * 3 ||
-            buckets * 3 > maxFileBytes
-         )
-            throw new Error("Invalid waveform cache");
-         onHit?.();
-         let offset = 0;
-         while (offset < buckets) {
-            signal?.throwIfAborted();
-            const peaks = Buffer.alloc(Math.min(65535, (buckets - offset) * 3));
-            const { bytesRead } = await reader.read(peaks, 0, peaks.length, headerBytes + offset * 3);
-            if (bytesRead !== peaks.length) throw new Error("Incomplete waveform cache");
-            await consume({ offset, peaks, rate });
-            offset += peaks.length / 3;
-         }
-         await utimes(path, new Date(), new Date()).catch(() => undefined);
-         return { rate, buckets };
-      } catch (error) {
-         signal?.throwIfAborted();
-         // A read that already emitted chunks must not start a second decode at offset zero.
-         if (!(error instanceof Error) || error.message !== "Invalid waveform cache") throw error;
-      } finally {
-         await reader.close();
-      }
-   }
+   const partPath = join(folder, `${key}.part`);
+   const stored = await readStored(path, magic, rate, total, signal, consume, onHit);
+   if (stored) return stored;
    signal?.throwIfAborted();
    await mkdir(folder, { recursive: true }).catch(() => undefined);
    const temporary = join(folder, `${key}.${randomUUID()}.tmp`);
@@ -115,40 +90,130 @@ export async function cachedWaveform(
       }
    }
    let bytes = 0;
-   try {
-      const result = await decode(async (chunk) => {
-         signal?.throwIfAborted();
-         bytes += chunk.peaks.byteLength;
-         if (bytes > maxFileBytes) throw new Error("Waveform exceeded its cache budget");
-         if (writer) {
-            try {
-               await writer.writeFile(chunk.peaks);
-            } catch {
-               await writer.close().catch(() => undefined);
-               writer = null;
-            }
-         }
-         await consume(chunk);
-      });
-      signal?.throwIfAborted();
-      if (result && writer && result.buckets === Math.ceil(duration * rate) && bytes === result.buckets * 3) {
-         const header = Buffer.alloc(headerBytes);
-         magic.copy(header);
-         header.writeUInt32LE(rate, 8);
-         header.writeUInt32LE(result.buckets, 12);
+   const keep = async (chunk: WaveformChunk) => {
+      bytes += chunk.peaks.byteLength;
+      if (bytes > maxFileBytes) throw new Error("Waveform exceeded its cache budget");
+      if (writer) {
          try {
-            await writer.write(header, 0, header.length, 0);
+            await writer.writeFile(chunk.peaks);
+         } catch {
+            await writer.close().catch(() => undefined);
+            writer = null;
+         }
+      }
+   };
+   const header = (kind: Buffer, buckets: number) => {
+      const value = Buffer.alloc(headerBytes);
+      kind.copy(value);
+      value.writeUInt32LE(rate, 8);
+      value.writeUInt32LE(buckets, 12);
+      return value;
+   };
+   let start = 0;
+   let existing = 0;
+   let finished = false;
+   try {
+      // A part file left by an earlier visit carries on where that one stopped.
+      const resumed = await readStored(
+         partPath,
+         partMagic,
+         rate,
+         total,
+         signal,
+         async (chunk) => {
+            await keep(chunk);
+            await consume(chunk);
+         },
+         (buckets) => {
+            existing = buckets;
+         }
+      ).catch((error: unknown) => {
+         signal?.throwIfAborted();
+         throw error;
+      });
+      if (resumed) start = resumed.buckets;
+      const result =
+         start >= total
+            ? { rate, buckets: 0 }
+            : await decode(async (chunk) => {
+                 signal?.throwIfAborted();
+                 await keep(chunk);
+                 await consume(chunk);
+              }, start);
+      signal?.throwIfAborted();
+      if (!result) return null;
+      const buckets = start + result.buckets;
+      finished = true;
+      if (writer && buckets === total && bytes === total * 3) {
+         try {
+            await writer.write(header(magic, total), 0, headerBytes, 0);
             await writer.close();
             writer = null;
             await rename(temporary, path);
+            await rm(partPath, { force: true }).catch(() => undefined);
             await pruneWaveforms(folder);
          } catch {
             /* Cache storage must not turn a successful waveform into a failure. */
          }
       }
-      return result;
+      return { rate, buckets };
    } finally {
+      if (!finished && writer && bytes >= 3 && bytes % 3 === 0 && bytes / 3 > existing) {
+         try {
+            await writer.write(header(partMagic, bytes / 3), 0, headerBytes, 0);
+            await writer.close();
+            writer = null;
+            await rename(temporary, partPath);
+         } catch {
+            /* A lost part only costs decoding it again. */
+         }
+      }
       await writer?.close().catch(() => undefined);
       await rm(temporary, { force: true }).catch(() => undefined);
+   }
+}
+
+/** Streams a stored file's peaks. Null when it is missing or doesn't match this waveform. */
+async function readStored(
+   path: string,
+   kind: Buffer,
+   rate: number,
+   total: number,
+   signal: AbortSignal | undefined,
+   consume: (chunk: WaveformChunk) => Promise<void>,
+   onHit?: (buckets: number) => void
+): Promise<WaveformResult | null> {
+   const reader = await open(path, "r").catch(() => null);
+   if (!reader) return null;
+   try {
+      const info = await reader.stat();
+      const header = Buffer.alloc(headerBytes);
+      await reader.read(header, 0, header.length, 0);
+      const buckets = header.readUInt32LE(12);
+      const complete = kind === magic;
+      if (
+         !header.subarray(0, 8).equals(kind) ||
+         header.readUInt32LE(8) !== rate ||
+         (complete ? buckets !== total : buckets < 1 || buckets > total) ||
+         info.size !== headerBytes + buckets * 3 ||
+         buckets * 3 > maxFileBytes
+      ) {
+         if (!complete) await rm(path, { force: true }).catch(() => undefined);
+         return null;
+      }
+      onHit?.(buckets);
+      let offset = 0;
+      while (offset < buckets) {
+         signal?.throwIfAborted();
+         const peaks = Buffer.alloc(Math.min(65535, (buckets - offset) * 3));
+         const { bytesRead } = await reader.read(peaks, 0, peaks.length, headerBytes + offset * 3);
+         if (bytesRead !== peaks.length) throw new Error("Incomplete waveform cache");
+         await consume({ offset, peaks, rate, stored: true });
+         offset += peaks.length / 3;
+      }
+      await utimes(path, new Date(), new Date()).catch(() => undefined);
+      return { rate, buckets };
+   } finally {
+      await reader.close();
    }
 }

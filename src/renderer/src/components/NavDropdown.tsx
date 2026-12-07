@@ -11,6 +11,7 @@ import {
    faCamera,
    faCaretLeft,
    faCaretRight,
+   faChevronLeft,
    faChevronRight,
    faCircleInfo,
    faCircleHalfStroke,
@@ -56,6 +57,8 @@ export interface RecentMenu {
 }
 const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    open: faFolderOpen,
+   previousFile: faChevronLeft,
+   nextFile: faChevronRight,
    frame: faCamera,
    export: faArrowUpFromBracket,
    saveProject: faFloppyDisk,

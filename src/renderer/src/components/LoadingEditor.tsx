@@ -12,11 +12,16 @@ import {
    faVolumeHigh,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import type { FolderNeighbors } from "../../../shared/media";
 import type { Clip } from "../../../shared/editing";
 import { formatTime } from "../../../shared/time";
 import { clipColor } from "../editor/colors";
 import type { OpeningEditor } from "../editor/useEditorSession";
+import { useStageNudge, useStagePush } from "../lib/stageStep";
+import type { StageStep } from "../lib/stageStep";
+import { FolderSteps } from "./FolderSteps";
 
 function Control({ icon, label, className = "" }: { icon: IconDefinition; label: string; className?: string }) {
    return (
@@ -28,13 +33,38 @@ function Control({ icon, label, className = "" }: { icon: IconDefinition; label:
 
 /** Stands in for a time the loading editor can't know yet, at about the width of a real one. */
 const unknownTime = "-:--.--";
+/** Opens shorter than this show no progress at all. */
+const slowOpenMs = 800;
 
 /**
  * The editor as it will look once the file opens, drawn with the real timeline and transport
  * styles so the swap to the live editor doesn't move anything. Only what is already known is
  * shown: a new video is one clip across all of it, and a restored session or project has its cuts.
  */
-export function LoadingEditor({ label, opening }: { label: string; opening: OpeningEditor | null }) {
+export function LoadingEditor({
+   label,
+   opening,
+   step = null,
+   folder = null,
+}: {
+   /** Shown while the app itself starts. An opening file shows its first frame when one is stored. */
+   label?: string;
+   opening: OpeningEditor | null;
+   step?: StageStep | null;
+   folder?: FolderNeighbors | null;
+}) {
+   const frame = useRef<HTMLDivElement>(null);
+   const outgoing = useRef<HTMLCanvasElement>(null);
+   const dock = useRef<HTMLDivElement>(null);
+   useStagePush(step, frame, outgoing);
+   useStageNudge(step, dock);
+   const [slow, setSlow] = useState<string | null>(null);
+   const path = opening?.path;
+   useEffect(() => {
+      if (!path) return;
+      const timer = window.setTimeout(() => setSlow(path), slowOpenMs);
+      return () => window.clearTimeout(timer);
+   }, [path]);
    const cuts = opening?.cuts ?? null;
    const whole = cuts === "whole";
    const clips: Clip[] = whole ? [{ id: "whole", start: 0, end: 1, color: 0 }] : (cuts?.clips ?? []);
@@ -50,8 +80,21 @@ export function LoadingEditor({ label, opening }: { label: string; opening: Open
    const width = (clip: Clip) => `${((Math.min(clip.end, span) - Math.min(clip.start, span)) / span) * 100}%`;
    return (
       <>
-         <div className="loading-preview">{label}</div>
-         <div className="editor-dock loading-editor-dock" aria-hidden="true">
+         <div className={`loading-preview${opening?.poster || step ? " framed" : ""}`}>
+            <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
+            <div ref={frame} className="stage-frame">
+               {opening?.poster && <img key={opening.poster} data-stage-poster className="stage-poster" src={opening.poster} alt="" aria-hidden="true" />}
+            </div>
+            {label && <span className="loading-preview-label">{label}</span>}
+            {path && slow === path && (
+               <div className="preview-loading delayed">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Opening video...</span>
+               </div>
+            )}
+            <FolderSteps folder={folder} />
+         </div>
+         <div ref={dock} className="editor-dock loading-editor-dock" aria-hidden="true">
             <section className="timeline-section">
                <div className="timeline-viewport">
                   <div className="timeline-ruler">

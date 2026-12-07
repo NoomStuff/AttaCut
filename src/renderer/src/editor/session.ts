@@ -1,11 +1,12 @@
-import type { MediaSource, SavedSession } from "../../../shared/types";
+import type { MediaSource, SavedSession, SessionView } from "../../../shared/types";
 import type { EditorState } from "./model";
 
 export function sessionFor(
    source: MediaSource | null,
    editor: EditorState,
    restore: SavedSession | null,
-   project?: SavedSession["project"]
+   project?: SavedSession["project"],
+   view?: SessionView
 ): SavedSession | null {
    if (!source) return restore;
    return {
@@ -17,6 +18,7 @@ export function sessionFor(
       selectedId: editor.document.selectedId,
       past: editor.past,
       future: editor.future,
+      ...(view ? { view } : {}),
       ...(project ? { project } : {}),
    };
 }

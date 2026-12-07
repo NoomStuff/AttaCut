@@ -32,6 +32,7 @@ function persistenceFixture() {
    registerIpc({
       window: { webContents },
       storage,
+      recent: { keep: vi.fn(() => Promise.resolve()), flush: vi.fn(() => Promise.resolve()) },
       sourceSession: {},
       exportsService: {},
       takeInitialFile: vi.fn(),

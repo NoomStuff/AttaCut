@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import type { EditorNotice } from "./editor/useEditorSession";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams } from "../../shared/media";
 import { minClipLength } from "./editor/model";
@@ -32,6 +32,7 @@ import { useFullscreen } from "./lib/fullscreen";
 import { useUpdates } from "./lib/updates";
 import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
+import { useStageNudge } from "./lib/stageStep";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFolderOpen } from "@fortawesome/free-solid-svg-icons";
 
@@ -138,6 +139,8 @@ export default function App() {
       stepVolume,
    } = session.player;
    const fullscreen = useFullscreen(!!source);
+   const dock = useRef<HTMLDivElement>(null);
+   useStageNudge(session.step, dock);
    const { setFullscreen } = fullscreen;
    const showLatest = useCallback(() => setError({ text: "You're on the latest version of AttaCut.", tone: "info" }), []);
    const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: showError });
@@ -251,7 +254,7 @@ export default function App() {
          >
             <Titlebar
                platform={platform}
-               name={projectName ?? source?.name ?? "New cut"}
+               name={loading && session.opening ? session.opening.name : (projectName ?? source?.name ?? "New cut")}
                dirty={projectDirty}
                path={project?.path}
                update={updates.update}
@@ -329,6 +332,9 @@ export default function App() {
                         trimming={trimming}
                         feedback={feedback}
                         onStepVolume={stepVolume}
+                        poster={session.poster}
+                        step={session.step}
+                        folder={session.folder}
                      />
                   ) : (
                      <EmptyState onImport={() => void choose()} loading={loading} mac={mac} recent={recent} onOpenRecent={(path) => void openPath(path)} />
@@ -346,7 +352,7 @@ export default function App() {
                   />
                </div>
                {source && (
-                  <div className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
+                  <div ref={dock} className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
                      <Timeline
                         key={source.id}
                         previewTime={session.player.getPreviewTime}
@@ -368,6 +374,8 @@ export default function App() {
                         onSeek={seek}
                         onDraft={dragStore.set}
                         onTrimming={setTrimming}
+                        initialView={session.openedView}
+                        onView={session.reportView}
                      />
                      <Transport
                         document={timelineDocument}
@@ -392,10 +400,11 @@ export default function App() {
                )}
                {(loading || !ready) && (
                   <div className="loading-overlay" role="status" aria-label={loading ? "Opening video" : "Starting"}>
-                     <LoadingEditor
-                        label={loading ? `Opening ${session.opening?.name ?? "video"}...` : "Starting..."}
-                        opening={loading ? session.opening : null}
-                     />
+                     {loading ? (
+                        <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} />
+                     ) : (
+                        <LoadingEditor label="Starting..." opening={null} />
+                     )}
                   </div>
                )}
             </main>

@@ -1,7 +1,10 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { recentFileLimit, recentFileSchema, type RecentEntry, type RecentFile } from "../shared/recent.ts";
+import type { SavedSession, SessionView } from "../shared/editing.ts";
+import { encodeSession } from "../shared/session-codec.ts";
+import { sessionStorageSchema } from "../shared/session-storage.ts";
 import { samePath, statOrNull } from "./files.ts";
 
 const document = z.object({ version: z.literal(1), files: z.array(z.unknown()) });
@@ -36,9 +39,45 @@ export class RecentFiles {
       this.listeners.add(listener);
       return () => this.listeners.delete(listener);
    }
+   /** Moves the file to the top. A video keeps the cuts it was last left with. */
    add(file: RecentFile): Promise<void> {
-      this.files = [file, ...this.files.filter((item) => !samePath(item.path, file.path))].slice(0, recentFileLimit);
+      const previous = this.files.find((item) => samePath(item.path, file.path) && item.kind === file.kind);
+      const entry = { ...file };
+      if (entry.session === undefined && previous?.session !== undefined) entry.session = previous.session;
+      if (!entry.view && previous?.view) entry.view = previous.view;
+      this.files = [entry, ...this.files.filter((item) => !samePath(item.path, file.path))].slice(0, recentFileLimit);
       return this.changed();
+   }
+   /**
+    * Stores a video's current cuts on its entry. A video that isn't listed yet, like one
+    * reached by stepping through its folder, joins the list once its timeline is edited.
+    */
+   keep(session: SavedSession): Promise<void> {
+      if (session.project) {
+         const project = this.files.find((item) => item.kind === "project" && samePath(item.path, session.project!.path));
+         if (!project || !session.view) return Promise.resolve();
+         project.view = session.view;
+         return this.changed(false);
+      }
+      const stored = encodeSession(session);
+      const entry = this.files.find((item) => item.kind === "video" && samePath(item.path, session.path));
+      if (entry) {
+         entry.session = stored;
+         return this.changed(false);
+      }
+      if (!edited(session)) return Promise.resolve();
+      const path = resolve(session.path);
+      return this.add({ path, name: basename(path), directory: dirname(path), duration: session.duration ?? 0, kind: "video", session: stored });
+   }
+   /** Where a project was last looked at. */
+   projectView(path: string): SessionView | null {
+      return this.files.find((item) => item.kind === "project" && samePath(item.path, path))?.view ?? null;
+   }
+   /** The cuts a video was last left with. */
+   session(path: string): SavedSession | null {
+      const entry = this.files.find((item) => item.kind === "video" && samePath(item.path, path));
+      const parsed = entry?.session === undefined ? null : sessionStorageSchema.safeParse(entry.session);
+      return parsed?.success ? { ...parsed.data, path: entry!.path } : null;
    }
    remove(path: string): Promise<void> {
       this.files = this.files.filter((item) => !samePath(item.path, path));
@@ -51,18 +90,19 @@ export class RecentFiles {
    /** Entries with a missing flag, checked now: files move between visits. */
    async entries(): Promise<RecentEntry[]> {
       return Promise.all(
-         this.files.map(async (file) => {
-            const info = await statOrNull(file.path).catch(() => null);
-            return { ...file, missing: !info?.isFile() };
+         this.files.map(async ({ path, name, directory, duration, kind }) => {
+            const info = await statOrNull(path).catch(() => null);
+            return { path, name, directory, duration, kind, missing: !info?.isFile() };
          })
       );
    }
    flush(): Promise<void> {
       return this.writes;
    }
-   private changed(): Promise<void> {
+   /** `listed` is false when only stored cuts changed, which nothing showing the list needs to hear about. */
+   private changed(listed = true): Promise<void> {
       const files = this.files;
-      for (const listener of this.listeners) listener(files);
+      if (listed) for (const listener of this.listeners) listener(files);
       // Serialize writes so an older list can never land after a newer one.
       this.writes = this.writes
          .catch(() => undefined)
@@ -77,4 +117,10 @@ export class RecentFiles {
          });
       return this.writes;
    }
+}
+
+/** Anything other than the single clip across the whole video that a new timeline starts as. */
+function edited(session: SavedSession): boolean {
+   const [first, ...rest] = session.clips;
+   return !first || rest.length > 0 || first.start > 0 || (session.duration !== undefined && Math.abs(first.end - session.duration) > 1e-6);
 }

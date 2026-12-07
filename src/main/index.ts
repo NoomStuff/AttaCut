@@ -18,6 +18,7 @@ import { windowsShell } from "./windows-shell.ts";
 import { IpcEvents } from "../shared/ipc.ts";
 import { installMenu } from "./menu.ts";
 import { RecentFiles } from "./recent.ts";
+import { Thumbnails } from "./thumbnails.ts";
 import { windowIcon, registerWindowsIdentity, isPackagedApp } from "./identity.ts";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash.ts";
 import { registerIpc } from "./ipc.ts";
@@ -212,6 +213,8 @@ async function start(): Promise<void> {
       () => undefined
    );
    void previewCleanup.catch(() => undefined);
+   const thumbnails = new Thumbnails(resolve(app.getPath("userData"), "thumbnails"));
+   void thumbnails.prune().catch(() => undefined);
    const snapshots = new SnapshotStore(resolve(app.getPath("userData"), "snapshots"));
    void snapshots.sweep();
    const journal = new WorkJournal(resolve(app.getPath("userData"), "work-journal.json"));
@@ -475,6 +478,8 @@ async function start(): Promise<void> {
       storage,
       recent,
       sourceSession,
+      sourceProbe,
+      thumbnails,
       exportsService,
       takeInitialFile: () => {
          rendererReady = true;

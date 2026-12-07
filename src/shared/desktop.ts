@@ -2,7 +2,7 @@ import type { FrameRequest, WaveformRequest } from "./media-requests";
 import type { Preferences } from "./preferences";
 import type { ProjectOutline, SavedSession } from "./editing";
 import type { SessionInput } from "./session-codec";
-import type { DetectedRange, MediaSource, RangeDetection, ScrubAudio, SourceFileStatus } from "./media";
+import type { DetectedRange, FolderNeighbors, MediaSource, RangeDetection, ScrubAudio, SourceFileStatus } from "./media";
 import type { RecentEntry } from "./recent";
 import type { PlanRequest, AnalyzeRequest, ExportApproval, ExportPlan, ExportDestinations, CutReport, ExportJob, RecoveredExport } from "./export";
 import type { RendererError } from "./bug-report";
@@ -42,7 +42,14 @@ export interface DesktopApi {
    takeUpdateOutcome(): Promise<AvailableUpdate | null>;
    onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
    chooseSource(): Promise<string | null>;
-   openSource(path: string): Promise<MediaSource>;
+   /** `remember` lists the file in recent files. Stepping through a folder doesn't, until the timeline is edited. */
+   openSource(path: string, remember?: boolean): Promise<MediaSource>;
+   /** The videos before and after this one in its folder. `warm` starts reading them, so stepping there is quick. */
+   folderNeighbors(path: string, warm: boolean): Promise<FolderNeighbors>;
+   /** A still of the frame at `time` as a data URL, when one is stored or is being made. The open video gets a first-frame one made. */
+   thumbnail(path: string, time?: number): Promise<string | null>;
+   /** Makes a still of the frame the open video is left on, which it reopens with. */
+   keepStill(sourceId: string, time: number): Promise<void>;
    openProject(path: string): Promise<{ source: MediaSource; session: SavedSession } | null>;
    /** A project's cuts and length, read without probing its video, for the loading editor. */
    peekProject(path: string): Promise<ProjectOutline>;
@@ -50,6 +57,8 @@ export interface DesktopApi {
    recentFiles(): Promise<RecentEntry[]>;
    removeRecentFile(path: string): Promise<void>;
    clearRecentFiles(): Promise<void>;
+   /** The cuts a recent video was last left with. */
+   recentSession(path: string): Promise<SavedSession | null>;
    onRecentFilesChanged(listener: () => void): () => void;
    saveProject(session: SessionInput, saveAs?: boolean): Promise<SavedSession | null>;
    confirmProject(session: SessionInput): Promise<"save" | "discard" | "cancel">;
@@ -78,7 +87,7 @@ export interface DesktopApi {
    waveformActivity(requestId: string, busy: boolean): Promise<void>;
    waveformRegion(requestId: string, from: number, to: number): Promise<void>;
    onWaveformChunk(
-      listener: (chunk: { sourceId: string; requestId: string; rate: number; offset: number; peaks: Uint8Array; priority?: boolean }) => void
+      listener: (chunk: { sourceId: string; requestId: string; rate: number; offset: number; peaks: Uint8Array; priority?: boolean; stored?: boolean }) => void
    ): () => void;
    frameTime(sourceId: string, time: number, direction: -1 | 0 | 1): Promise<number>;
    frameTimes(sourceId: string, times: number[]): Promise<number[]>;

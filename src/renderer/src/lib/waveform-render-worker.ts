@@ -48,8 +48,11 @@ function paint(): void {
          drawWaveformDataBand({ context, waveform: waveform!, ...band, from, to, width, fadeSeconds, height: view.height, revealedSeconds, alpha: 0.55 });
          context.restore();
       };
+      // The frontier fade shows decoding moving. Once it stalls, or a region read already
+      // covers what lies past it, a fade there would linger as a faded gap.
+      const covered = priorityFrames.some((range) => range.from <= seconds && range.frame.seconds > seconds);
       for (const band of view.bands) {
-         draw(band, band.from, band.to, seconds);
+         draw(band, band.from, band.to, seconds, active && !covered ? band.fadeSeconds : 0);
          for (const range of priorityFrames) {
             draw(band, Math.max(band.from, range.from, seconds), Math.min(band.to, range.to), range.frame.seconds, range.frame.active ? band.fadeSeconds : 0);
          }
@@ -76,7 +79,9 @@ port.onmessage = ({ data: message }) => {
          range.reveal.retarget(range.to, performance.now());
       } else {
          waveform.filled = (message.offset + message.peaks.length / 3) / waveform.levels[0]!.down.length;
-         reveal.retarget(waveform.filled * waveformDuration(waveform), performance.now());
+         const seconds = waveform.filled * waveformDuration(waveform);
+         if (message.instant) reveal.jump(seconds);
+         else reveal.retarget(seconds, performance.now());
       }
       for (const entry of views.values()) entry.dirty = true;
    } else if (message.type === "complete" && waveform) {

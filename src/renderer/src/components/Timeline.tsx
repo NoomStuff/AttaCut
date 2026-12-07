@@ -48,6 +48,9 @@ interface TimelineProps {
    onDraft: (document: EditDocument | null) => void;
    onZoom: (percent: number, viewportWidth: number) => void;
    onTrimming: (active: boolean) => void;
+   /** The span a reopened video was last looked at with. Without one the timeline starts fitted. */
+   initialView?: { start: number; length: number } | undefined;
+   onView?: (view: { start: number; length: number }) => void;
 }
 interface Drag {
    pointerId: number;
@@ -77,11 +80,20 @@ export function Timeline({
    onDraft,
    onZoom,
    onTrimming,
+   initialView,
+   onView,
 }: TimelineProps) {
    const section = useRef<HTMLElement>(null);
    const keyboardGesture = useRef<string | null>(null);
    const viewport = useRef<HTMLDivElement>(null);
-   const [view, setView] = useState({ start: 0, length: duration });
+   const [view, setView] = useState(() => {
+      if (!initialView) return { start: 0, length: duration };
+      const length = clamp(initialView.length, minimumViewLength(duration), duration);
+      return { length, start: constrainViewStart(initialView.start, length, duration) };
+   });
+   // The fit and zoom requests that opened this video would undo a restored view.
+   const [opened] = useState({ fit: fitToken, zoom: zoomRequest.id, restored: !!initialView });
+   useEffect(() => onView?.(view), [view, onView]);
    const [draft, setDraft] = useState<EditDocument | null>(null);
    const [presence, setPresence] = useState({
       clips: document.clips,
@@ -204,8 +216,9 @@ export function Timeline({
    latest.current = { view, duration, playing };
    useEffect(() => onZoom((100 * duration) / view.length, viewportWidth), [duration, view.length, viewportWidth, onZoom]);
    useEffect(() => {
+      if (opened.restored && fitToken === opened.fit) return;
       setView({ start: 0, length: duration });
-   }, [duration, fitToken]);
+   }, [duration, fitToken, opened]);
    useEffect(() => {
       if (!viewRequest.id) return;
       setView((current) => {
@@ -223,6 +236,7 @@ export function Timeline({
       });
    }, [viewRequest, duration, clock]);
    useEffect(() => {
+      if (opened.restored && zoomRequest.id === opened.zoom) return;
       setView((current) => {
          const length = zoomLength(current.length, duration, zoomRequest.direction);
          // Zoom around the playhead when it is on screen; otherwise hold the view steady.
@@ -232,7 +246,7 @@ export function Timeline({
          const fraction = (focus - visible.start) / visible.length;
          return { length, start: constrainViewStart(focus - fraction * length, length, duration, latest.current.playing ? playhead : undefined) };
       });
-   }, [zoomRequest, duration, clock]);
+   }, [zoomRequest, duration, clock, opened]);
    // Keep the playhead inside the center 80% of a zoomed-in view: when it overflows, page
    // the view so it lands exactly on the crossed edge (10% after a left overflow, 90% after
    // a right one), clamped to the timeline ends. Only playhead movement corrects the view,

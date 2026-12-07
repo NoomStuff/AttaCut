@@ -194,6 +194,8 @@ export function useEditorCommands({
             void choose();
          },
       },
+      previousFile: { enabled: () => ready && !savingProject && !trimmingRef.current && !!session.folder?.previous, run: () => session.stepFile(-1) },
+      nextFile: { enabled: () => ready && !savingProject && !trimmingRef.current && !!session.folder?.next, run: () => session.stepFile(1) },
       saveProject: {
          enabled: () => !!source && !loading && !savingProject && !trimming,
          run: () => {

@@ -79,7 +79,7 @@ const wait = async () => {
    controller.signal.throwIfAborted();
 };
 const consume = async (chunk: WaveformChunk) => {
-   await wait();
+   if (!chunk.stored) await wait();
    await send(chunk);
    covered = (chunk.offset + chunk.peaks.length / 3) / chunk.rate;
 };
@@ -103,13 +103,14 @@ try {
       source.duration,
       controller.signal,
       consume,
-      async (write) => {
+      async (write, start) => {
          // On a cache miss, serve an already requested edit before starting the
          // sequential decoder. Avoid competing reads when opening at a distant time.
          await wait();
          const result = await decodeWaveform(source, tracks, controller.signal, write, {
             ...(decodePath ? { decodePath } : {}),
             wait,
+            start,
             measure: (value) => {
                timings = value;
             },

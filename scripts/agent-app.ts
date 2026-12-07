@@ -89,7 +89,7 @@ async function isRunning(): Promise<boolean> {
 function build(): void {
    for (const args of [["scripts/build-icons.ts"], ["x", "--no-install", "electron-vite", "build", "--logLevel", "warn"]]) {
       try {
-         execFileSync(process.execPath, args, { cwd: root, stdio: "pipe", encoding: "utf8" });
+         execFileSync(process.execPath, args, { cwd: root, stdio: "pipe", encoding: "utf8", windowsHide: true });
       } catch (error) {
          const output = error instanceof Error && "stderr" in error ? String(error.stderr) : "";
          throw new Error(`Build failed: bun ${args.join(" ")}\n${output}`, { cause: error });
@@ -121,7 +121,7 @@ async function startDaemon(args: string[]): Promise<void> {
    const log = openSync(logPath, "w");
    const [executable, ...rest] = command;
    if (!executable) throw new Error("No executable.");
-   const daemon = spawn(executable, rest, { cwd: root, detached: true, stdio: ["ignore", log, log] });
+   const daemon = spawn(executable, rest, { cwd: root, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
    closeSync(log);
    let exited = false;
    daemon.on("exit", () => (exited = true));

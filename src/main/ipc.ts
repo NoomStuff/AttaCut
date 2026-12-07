@@ -6,7 +6,7 @@ import type { IpcResult } from "../shared/failure";
 import { existsSync } from "node:fs";
 import { join, resolve, dirname, basename } from "node:path";
 import { mkdir, stat, writeFile } from "node:fs/promises";
-import { statOrNull } from "./files";
+import { samePath, statOrNull } from "./files";
 import type { AvailableUpdate, RecoveredExport, SavedSession } from "../shared/types";
 import { projectExtension, projectExtensions, projectHasChanges, discardProjectChanges } from "../shared/project";
 import { readProject, projectSourcePaths, validateProjectSource, writeProject, updateProjectSource } from "./project-document";
@@ -28,7 +28,10 @@ import type { SourceSession } from "./source-session.ts";
 import type { ExportService } from "./exports.ts";
 import type { Storage } from "./storage.ts";
 import type { RecentFiles } from "./recent.ts";
-import type { MediaSource } from "../shared/media.ts";
+import type { FolderNeighbors, MediaSource } from "../shared/media.ts";
+import type { SourceProbe } from "./source-probe.ts";
+import type { Thumbnails } from "./thumbnails.ts";
+import { folderNeighbors } from "./folder.ts";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 
@@ -37,6 +40,8 @@ export function registerIpc({
    storage,
    recent,
    sourceSession,
+   sourceProbe,
+   thumbnails,
    exportsService,
    takeInitialFile,
    onFlushed,
@@ -51,6 +56,8 @@ export function registerIpc({
    storage: Storage;
    recent: RecentFiles;
    sourceSession: SourceSession;
+   sourceProbe: SourceProbe;
+   thumbnails: Thumbnails;
    exportsService: ExportService;
    takeInitialFile: () => string | null;
    onFlushed: (proceed?: boolean) => void;
@@ -109,6 +116,25 @@ export function registerIpc({
    /** History is a convenience: a failed write must never fail the open that caused it. */
    const remember = (path: string, source: MediaSource, kind: "video" | "project") => {
       void recent.add({ path: resolve(path), name: basename(path), directory: dirname(resolve(path)), duration: source.duration, kind }).catch(() => undefined);
+   };
+   // One neighbor at a time, next first: stepping forward is the common direction, and the
+   // reads stay out of the way of seeks on the open video.
+   let warming = new AbortController();
+   const warmNeighbors = (neighbors: FolderNeighbors) => {
+      warming.abort();
+      const controller = new AbortController();
+      warming = controller;
+      void (async () => {
+         for (const file of [neighbors.next, neighbors.previous]) {
+            if (!file || controller.signal.aborted) continue;
+            try {
+               const source = await sourceProbe.warm(file.path, controller.signal);
+               await thumbnails.get(source, "interactive", controller.signal);
+            } catch {
+               /* A neighbor that can't be read just opens the slow way, with its own error. */
+            }
+         }
+      })();
    };
    if (testing) Object.defineProperty(globalThis, "attacutTestIpc", { value: testing });
    function handle<K extends keyof IpcCalls>(channel: K, action: (value: IpcRequest<K>) => IpcCalls[K]["response"] | Promise<IpcCalls[K]["response"]>): void {
@@ -172,12 +198,27 @@ export function registerIpc({
       });
       return result.filePaths[0] ?? null;
    });
-   handle("source:open", async (value) => {
-      const source = await sourceSession.open(value);
+   handle("source:open", async ({ path, remember: listed }) => {
+      const source = await sourceSession.open(path);
       log(`source: opened ${describeSource(source)}`);
       forgetSourceWork();
-      remember(source.path, source, "video");
+      if (listed) remember(source.path, source, "video");
       return source;
+   });
+   handle("source:neighbors", async ({ path, warm }) => {
+      const neighbors = await folderNeighbors(path);
+      if (warm) warmNeighbors(neighbors);
+      return neighbors;
+   });
+   handle("source:thumbnail", async ({ path, time }) => {
+      const known = await thumbnails.cached(path, time);
+      if (known || time > 0) return known;
+      const current = sourceSession.current;
+      return current && samePath(current.path, path) ? thumbnails.get(current, "background", sourceSession.signal) : null;
+   });
+   // Made from the source as it was probed, so opening the next video can't pull it away.
+   handle("source:keep-still", ({ sourceId, time }) => {
+      void thumbnails.keep(getSource(sourceId), time).catch(() => undefined);
    });
    handle("project:peek", async (path) => {
       const { session } = await readProject(path);
@@ -236,7 +277,8 @@ export function registerIpc({
       });
       forgetSourceWork();
       remember(path, source, "project");
-      return { source, session: { ...saved, path: source.path, project: { path: resolve(path), savedClips: saved.clips } } };
+      const view = recent.projectView(path) ?? saved.view;
+      return { source, session: { ...saved, ...(view ? { view } : {}), path: source.path, project: { path: resolve(path), savedClips: saved.clips } } };
    });
    handle("project:save", async ({ session, saveAs }) => {
       const saved = await saveProject(session, saveAs);
@@ -247,6 +289,7 @@ export function registerIpc({
    handle("recent:list", () => recent.entries());
    handle("recent:remove", (path) => recent.remove(path));
    handle("recent:clear", () => recent.clear());
+   handle("recent:session", (path) => recent.session(path));
    handle("project:confirm", confirmProject);
    handle("source:locate", async (sourceId) => {
       const source = getSource(sourceId);
@@ -341,7 +384,8 @@ export function registerIpc({
          }
          storage.preferences = snapshot.preferences;
          storage.session = snapshot.session;
-         await storage.save();
+         if (snapshot.session) void recent.keep(snapshot.session).catch(() => undefined);
+         await Promise.all([storage.save(), recent.flush().catch(() => undefined)]);
          finish(true);
       } catch (error) {
          finish(false);
@@ -362,11 +406,13 @@ export function registerIpc({
    handle("session:save", async (value) => {
       if (closingSnapshot && (await closingSnapshot)) return;
       storage.session = value;
-      await storage.save();
+      // Cuts are history: a failed write here must never fail the save that keeps the session.
+      await Promise.all([storage.save(), recent.keep(value).catch(() => undefined)]);
    });
    handle("app:factory-reset", async () => {
       await storage.reset();
       await recent.clear();
+      await thumbnails.clear();
       await currentAppLog()?.clear();
    });
    handle("window:title", (title) => window.setTitle(title));

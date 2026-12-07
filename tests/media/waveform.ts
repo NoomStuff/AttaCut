@@ -73,6 +73,8 @@ async function peaksOf(source: ProbedSource, tracks: number[], decodePath?: stri
    return peaks;
 }
 const silence = await peaksOf(source, [1]);
+// Just past a whole millisecond, FFmpeg's sample-exact trim ends a bucket short of the rounded-up length.
+await peaksOf({ ...source, duration: 5.000008 }, [1]);
 assert.ok(silence.every((value) => value === 0));
 const tone = await peaksOf(source, [2]);
 assert.ok(
@@ -245,4 +247,6 @@ await assert.rejects(
    }),
    /Cancelled/
 );
-console.log("Waveform media checks passed: silence, burst timing, delayed track, mix, prepared preview, cold scrub and priority alignment, cancellation.");
+console.log(
+   "Waveform media checks passed: silence, sample-trimmed end, burst timing, delayed track, mix, prepared preview, cold scrub and priority alignment, cancellation."
+);
