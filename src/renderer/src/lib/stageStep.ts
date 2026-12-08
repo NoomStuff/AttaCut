@@ -2,16 +2,12 @@ import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 
 /**
- * A step to the previous or next video in the folder. The stage pushes the frame that was
- * showing out one side while the new video comes in from the other, like a carousel. The
- * loading stand-in and the player each run the same motion from its start time, so the swap
- * between them mid-step lands on the same position.
+ * The loading stand-in and the player run the same motion from the same start time, so a swap between them mid-step lands on the same position.
  */
 export interface StageStep {
    id: number;
    direction: -1 | 1;
    started: number;
-   /** The picture that was showing, or null when nothing had loaded yet. */
    frame: HTMLCanvasElement | null;
 }
 
@@ -29,7 +25,6 @@ function play(node: Element | null, keyframes: Keyframe[], duration: number, ste
    return animation;
 }
 
-/** Copies the picture an element shows, letterboxing excluded, at up to 1920x1080. */
 export function captureFrame(element: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | null): HTMLCanvasElement | null {
    if (!element) return null;
    const [width, height] =
@@ -55,7 +50,6 @@ export function captureFrame(element: HTMLVideoElement | HTMLImageElement | HTML
    }
 }
 
-/** Pushes the outgoing picture out and the stage's frame in, for as much of the step as is left. */
 export function useStagePush(step: StageStep | null, frame: RefObject<HTMLElement | null>, outgoing: RefObject<HTMLCanvasElement | null>): void {
    useLayoutEffect(() => {
       const canvas = outgoing.current;
@@ -87,7 +81,6 @@ export function useStagePush(step: StageStep | null, frame: RefObject<HTMLElemen
    }, [step, frame, outgoing]);
 }
 
-/** The editor's details for the new video nudge in from the side it came from. */
 export function useStageNudge(step: StageStep | null, node: RefObject<HTMLElement | null>): void {
    useLayoutEffect(() => {
       if (!step || reducedMotion()) return;

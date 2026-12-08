@@ -9,7 +9,7 @@ export function adjacentBoundary(clips: Clip[], time: number, direction: -1 | 1)
       ? (points.find((point) => point > time + timeEpsilon) ?? null)
       : (points.filter((point) => point < time - timeEpsilon).at(-1) ?? null);
 }
-/** Extra range a boundary is allowed to take, e.g. a clip's minimum-length floor. */
+/** Extra limits on how far a boundary may move, such as a clip's minimum-length floor. */
 export interface SnapBounds {
    low?: number;
    high?: number;
@@ -28,7 +28,7 @@ function nearestKey(keys: number[], value: number, min: number, max: number): nu
    return Math.abs(before - value) < Math.abs(best - value) ? before : best;
 }
 
-/** Snap a timeline pick to the nearest keyframe or source end. Keep cold picks free. */
+/** Snap a timeline pick to the nearest keyframe or source end. Without keyframes the pick stays put. */
 export function snapPlayhead(value: number, keys: number[], duration: number): number {
    if (!keys.length) return value;
    const key = nearestKey(keys, value, 0, duration);
@@ -84,10 +84,9 @@ export interface BoundaryOptions {
 }
 
 /**
- * Legal time for one boundary edit, shared by pointer drags, trim commands, and typed times:
- * one frame minimum, with keyframe snapping when enabled. Callers hand
- * the result to trimClip, which applies the neighbor limits. Keyboard steps pass a
- * pre-snapped target with snapping disabled; every other path snaps to the nearest key.
+ * Legal time for one boundary edit, from drags, trim commands and typed times: at least one
+ * frame, snapped to the nearest keyframe when snapping is on. trimClip applies the neighbor
+ * limits. Keyboard steps pass a pre-snapped target with snapping off.
  */
 export function resolveBoundary(document: EditDocument, id: string, side: "start" | "end", target: number, options: BoundaryOptions): number {
    const clip = document.clips.find((item) => item.id === id);
@@ -132,7 +131,7 @@ export interface StepOptions {
    step?: number;
 }
 
-/** One keyboard step of a boundary from its current position, respecting the same legality floor as drags. */
+/** One keyboard step from the boundary's current position, with the same floor as drags. */
 export function stepBoundary(document: EditDocument, id: string, side: "start" | "end", direction: -1 | 1, options: StepOptions): number {
    const clip = document.clips.find((item) => item.id === id);
    if (!clip) return 0;

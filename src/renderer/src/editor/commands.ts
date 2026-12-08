@@ -126,7 +126,7 @@ export function displayBinding(binding: string, mac: boolean): string {
       .replace("PageDown", "PgDn");
 }
 export function bindingFromEvent(event: KeyboardEvent, mac: boolean): string {
-   // Shift changes these keys to < and > on many layouts. Keep the frame-key identity.
+   // Shift turns , and . into < and > on many layouts, so read them back as the frame keys.
    const key = event.shiftKey && event.code === "Comma" ? "," : event.shiftKey && event.code === "Period" ? "." : event.key;
    const parts: string[] = [];
    if (mac ? event.metaKey : event.ctrlKey) parts.push("Mod");
@@ -148,8 +148,6 @@ export function useCommands(
    const latest = useRef({ commands, overrides, mac, blocked, temporaryModifier, onShortcut });
    latest.current = { commands, overrides, mac, blocked, temporaryModifier, onShortcut };
    useEffect(() => {
-      // A shortcut press should read like a real click: the shared ripple, fired from the
-      // button's center, expanding and fading in one brief pass.
       const flashPress = (button: HTMLElement) => {
          if (!(button instanceof HTMLButtonElement) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
          const rect = button.getBoundingClientRect();
@@ -157,8 +155,7 @@ export function useCommands(
          button.classList.add("releasing");
       };
       const execute = (id: string, resolved?: () => void) => {
-         // The dialog's open attribute clears the moment a panel dismisses, even though its
-         // exit fade still renders, so shortcuts work again immediately.
+         // A dialog's open attribute clears as soon as it dismisses, while its exit fade still renders.
          if (!isCommandId(id) || latest.current.blocked || document.querySelector('dialog[open], [data-editor-shortcuts="blocked"]')) return;
          const command = latest.current.commands[id];
          const action = resolved ?? (command.resolve ? command.resolve() : command.enabled() ? command.run : undefined);
@@ -192,9 +189,9 @@ export function useCommands(
             !event.metaKey
          )
             return;
-         // A control reached by keyboard keeps the keys it answers itself: Enter and Space press a
-         // focused button, and menus, lists and tabs keep their navigation keys. A button focused by
-         // a click gives them up, so Space still plays after clicking a control.
+         // A keyboard-focused control keeps the keys it answers itself: Enter and Space on a button,
+         // and navigation keys in menus, lists and tabs. A button focused by click gives them up,
+         // so Space still plays after a click.
          if (
             !event.ctrlKey &&
             !event.metaKey &&
@@ -212,7 +209,7 @@ export function useCommands(
          if (!action) return;
          event.preventDefault();
          markShortcut(event);
-         // App shortcuts should not turn a mouse-focused button into a keyboard target.
+         // Blur a mouse-focused button so the shortcut does not leave it as a keyboard target.
          if (!keyboardMode() && target instanceof HTMLElement && target.closest("button")) target.blur();
          const definition = commandDefinitions[id];
          if (event.repeat && !("repeat" in definition && definition.repeat)) return;

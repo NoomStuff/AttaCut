@@ -65,7 +65,6 @@
    bottom: calc(100% + 7px);
    transform-origin: left bottom;
 }
-/* Near the right edge the menu anchors to the trigger's right instead of overflowing. */
 .custom-select.flip .select-menu {
    left: auto;
    right: 0;
@@ -96,7 +95,6 @@
 .select-menu button[aria-selected="true"] {
    color: var(--accent);
 }
-/* A single choice tints its row; in multi-select lists the checks carry it instead. */
 .select-menu:not([aria-multiselectable]) button[aria-selected="true"] {
    background: var(--accent-soft);
 }

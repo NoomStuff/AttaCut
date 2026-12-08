@@ -18,9 +18,7 @@ import type { Waveform } from "../lib/waveform";
 import { faCaretLeft, faCaretRight, faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
-// Stationary ruler ladder: tick times come from this scale, so their meaning survives zooming
-// and panning. Finer steps fade in between as space allows. Each major has a minor that
-// subdivides it using only ladder values.
+// Fixed ruler steps keep a tick's time the same while zooming and panning.
 const RULER_STEPS = Array.from({ length: 25 }, (_, index) => 0.125 * 2 ** index);
 
 interface TimelineProps {
@@ -31,24 +29,19 @@ interface TimelineProps {
    previewTime: () => number;
    fitToken: number;
    zoomRequest: { id: number; direction: number };
-   /** Pans (zoom=false) or zooms and pans (zoom=true) so the range sits in view. */
    viewRequest: { id: number; start: number; end: number; zoom: boolean };
    keyframes: number[];
    snapping: boolean;
    playing: boolean;
    trimAnimating: boolean;
-   /** Audio peaks for the per-clip waveforms; null while hidden or still resolving. */
    waveform: Waveform | null;
    onSelect: (id: string) => void;
    onCommit: (document: EditDocument, group?: string) => void;
-   /** `hover` carries the unquantized pointer position so boundary picks can tell which side
-       the pointer is on; it is only set by scrubbing. */
+   // Pass the raw pointer time as `hover`, so boundary picks know which side the pointer is on.
    onSeek: (time: number, preservePriority?: boolean, glide?: boolean, side?: "start" | "end", hover?: number) => void;
-   /** Reports the in-progress trim so the transport can show live start, end, and duration. */
    onDraft: (document: EditDocument | null) => void;
    onZoom: (percent: number, viewportWidth: number) => void;
    onTrimming: (active: boolean) => void;
-   /** The span a reopened video was last looked at with. Without one the timeline starts fitted. */
    initialView?: { start: number; length: number } | undefined;
    onView?: (view: { start: number; length: number }) => void;
 }
@@ -91,7 +84,7 @@ export function Timeline({
       const length = clamp(initialView.length, minimumViewLength(duration), duration);
       return { length, start: constrainViewStart(initialView.start, length, duration) };
    });
-   // The fit and zoom requests that opened this video would undo a restored view.
+   // Opening fit and zoom requests would undo a restored view.
    const [opened] = useState({ fit: fitToken, zoom: zoomRequest.id, restored: !!initialView });
    useEffect(() => onView?.(view), [view, onView]);
    const [draft, setDraft] = useState<EditDocument | null>(null);
@@ -118,8 +111,7 @@ export function Timeline({
    useLayoutEffect(() => {
       const feedback = presence.feedback;
       if (!feedback) return;
-      // Reusing a clip's DOM node also reuses its CSS animations. Restart only the
-      // latest action's feedback, while frame alignment leaves running feedback alone.
+      // Reused clip nodes keep their CSS animations, so only the latest feedback is replayed.
       for (const element of section.current!.querySelectorAll<HTMLElement>("[data-clip-id]")) {
          const id = element.dataset["clipId"]!;
          if (!feedback.flashes.has(id) && !feedback.entering.includes(id)) continue;
@@ -144,13 +136,11 @@ export function Timeline({
    const [tickExit, setTickExit] = useState(false);
    if (prevSnapping.current !== snapping) {
       prevSnapping.current = snapping;
-      // Enabling snapping pops the ticks outward from the playhead; disabling fades them
-      // out before they unmount.
       if (snapping) setPop((current) => ({ time: clock.get(), token: (current?.token ?? 0) + 1 }));
       else setTickExit(true);
    }
    useEffect(() => {
-      // The entry wave is transient: ticks drop their pop class once the slowest landed.
+      // Clear the pop after 800 ms, once the slowest tick has landed.
       if (!pop) return;
       const timer = window.setTimeout(() => setPop(null), 800);
       return () => window.clearTimeout(timer);
@@ -162,8 +152,7 @@ export function Timeline({
    }, [tickExit]);
    const draftRef = useRef<EditDocument | null>(null);
    const drag = useRef<Drag | null>(null);
-   // Feedback that reads as "the clip moved" (the faded playhead, the delta chip) waits for
-   // an actual boundary change; grabbing a handle alone shows nothing.
+   // Clip-moved feedback waits for a real boundary change, so grabbing a handle alone shows nothing.
    const [dragMoved, setDragMoved] = useState(false);
    const scrubbing = useRef<number | null>(null);
    const [panActive, setPanActive] = useState(false);
@@ -173,9 +162,7 @@ export function Timeline({
    const latestDrawn = useRef({ start: 0, length: duration });
    const [viewportWidth, setViewportWidth] = useState(0);
    const [chipWidth, setChipWidth] = useState(0);
-   // The drawn view chases its target so zooms, pans, and seeks read as one continuous
-   // motion. Pointer-driven edits (scrub, handle drag) use a short chase instead of exact
-   // snapping, and middle-button panning stays 1:1.
+   // Middle-button panning stays 1:1. Every other view change chases its target.
    const drawn = useTimelineMotion(view, {
       duration,
       playing,
@@ -188,8 +175,7 @@ export function Timeline({
    const visible = draft ?? document;
    const drawnClips = useClipMotion(visible.clips, trimAnimating && drag.current === null);
    const dragging = drag.current;
-   // The dragged edge chases the boundary so the clip glides with the pointer. The playhead
-   // leaf mirrors this follower, so the edge and the line cannot drift apart.
+   // The playhead leaf mirrors this follower, so the edge and the playhead line cannot drift apart.
    const dragDrawTime = useSmoothValue(dragging ? visible.clips.find((clip) => clip.id === dragging.id)![dragging.side] : 0, {
       ...(dragging ? { follow: pointerSmoothingMs } : { duration: 170 }),
       snap: () => playing && !!dragging,
@@ -209,8 +195,6 @@ export function Timeline({
       return () => observer.disconnect();
    }, []);
    const pxPerSecond = viewportWidth > 0 && drawn.length > 0 ? viewportWidth / drawn.length : 0;
-   // Frame-level editing: with only a few dozen frames on screen, every pick quantizes to
-   // the frame grid so cuts land exactly where the eye points and releases need not snap.
    const frameLevel = frameLevelActive(drawn.length, frameStep);
    const keyframeView = useMemo(() => visibleKeyframes(keyframes, drawn.start, drawn.length, pxPerSecond), [keyframes, drawn.start, drawn.length, pxPerSecond]);
    latest.current = { view, duration, playing };
@@ -224,13 +208,11 @@ export function Timeline({
       setView((current) => {
          const { start, end } = viewRequest;
          if (!viewRequest.zoom) {
-            // Reveal: pan only, and leave the view alone when the range is already on screen.
             if (start >= current.start && end <= current.start + current.length) return current;
             const center = (start + end) / 2;
             return { length: current.length, start: clamp(center - current.length / 2, 0, duration - current.length) };
          }
-         // Focus: put the handles at 10% and 90% of the view. The zoom clamp (a half-second
-         // floor, like the wheel) and the timeline ends decide how close that can get.
+         // The half-second zoom floor and the timeline ends limit how close the handles can get.
          const length = clamp((end - start) / 0.8, minimumViewLength(duration), duration);
          return { length, start: constrainViewStart(start - length * 0.1, length, duration, latest.current.playing ? clock.get() : undefined) };
       });
@@ -239,7 +221,6 @@ export function Timeline({
       if (opened.restored && zoomRequest.id === opened.zoom) return;
       setView((current) => {
          const length = zoomLength(current.length, duration, zoomRequest.direction);
-         // Zoom around the playhead when it is on screen; otherwise hold the view steady.
          const playhead = clock.get();
          const visible = latestDrawn.current;
          const focus = playhead >= visible.start && playhead <= visible.start + visible.length ? playhead : visible.start + visible.length / 2;
@@ -247,14 +228,9 @@ export function Timeline({
          return { length, start: constrainViewStart(focus - fraction * length, length, duration, latest.current.playing ? playhead : undefined) };
       });
    }, [zoomRequest, duration, clock, opened]);
-   // Keep the playhead inside the center 80% of a zoomed-in view: when it overflows, page
-   // the view so it lands exactly on the crossed edge (10% after a left overflow, 90% after
-   // a right one), clamped to the timeline ends. Only playhead movement corrects the view,
-   // so zooming and panning never shift it; pointer-driven motion (scrub, handle drag) stays
-   // 1:1 until it ends. Paused moves count too, so shortcuts and transport jumps keep the
-   // playhead in range exactly like playback does. This listens to the clock directly
-   // instead of rendering with it, so playback costs no Timeline renders here except when a
-   // pan actually fires.
+   // Keep the playhead in the center 80% of a zoomed-in view, paging to 10% or 90% on overflow.
+   // Only playhead motion corrects the view, so zooming and panning never shift it.
+   // It listens to the clock directly so playback does not re-render the Timeline.
    const lastPanTime = useRef(-1);
    useEffect(() => {
       return clock.subscribe(() => {
@@ -262,8 +238,7 @@ export function Timeline({
          if (scrubbing.current !== null || drag.current || panning.current || current === lastPanTime.current) return;
          lastPanTime.current = current;
          const { duration: total } = latest.current;
-         // Compose with pending wheel/zoom updates rather than replacing them with
-         // the view from the last render.
+         // Update from the pending view, not the last render, so wheel and zoom updates are kept.
          setView((currentView) => {
             if (currentView.length >= total - 0.0001) {
                return currentView;
@@ -284,8 +259,7 @@ export function Timeline({
       });
    }, [clock, playing]);
    useEffect(() => {
-      // Listened on the whole section so the gutters and pan arrows flanking the viewport
-      // stay part of the pan and zoom gesture area rather than dead zones.
+      // Listen on the whole section so the gutters and pan arrows also pan and zoom.
       const sectionElement = section.current!;
       const wheel = (event: WheelEvent) => {
          event.preventDefault();
@@ -304,11 +278,7 @@ export function Timeline({
             const focus = latestDrawn.current.start + fraction * latestDrawn.current.length;
             if (event.deltaY === 0) return;
             const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
-            // Mice deliver one large delta per detent while trackpads and pinch gestures
-            // stream many small ones on a device-dependent scale. Detents zoom a fixed step
-            // per notch so speed follows the wheel rather than the OS scroll setting; small
-            // deltas zoom per pixel with a boost so light gestures stay responsive, capped
-            // so a single event can never lurch the view.
+            // Mice send one large delta per notch and trackpads many small ones. Notches zoom a fixed step, so speed does not depend on the OS scroll setting. Small deltas zoom per pixel, capped so one event cannot lurch the view.
             const magnitude = Math.abs(delta);
             const exponent = event.ctrlKey
                ? clamp(delta * 0.01, -0.2, 0.2)
@@ -347,7 +317,7 @@ export function Timeline({
    const pointAt = useCallback(
       (clientX: number) => {
          const rect = viewport.current!.getBoundingClientRect();
-         // Map against the drawn view so picks land where the eye sees them, even mid-tween.
+         // Map against the drawn view so picks match what the eye sees mid-tween.
          return clamp(latestDrawn.current.start + ((clientX - rect.left) / rect.width) * latestDrawn.current.length, 0, duration);
       },
       [duration]
@@ -355,8 +325,7 @@ export function Timeline({
    const scrubTarget = useCallback(
       (clientX: number) => {
          const raw = pointAt(clientX);
-         // Up close, the frame grid replaces keyframe snapping: it is strictly finer, and
-         // every legal cut sits on it anyway.
+         // At frame level the frame grid replaces keyframe snapping, since every legal cut sits on it.
          if (frameLevel) return quantizeToFrame(raw, frameStep, 0, duration);
          return snapping ? snapPlayhead(raw, keyframes, duration) : raw;
       },
@@ -371,7 +340,7 @@ export function Timeline({
          if (globalThis.document.activeElement instanceof HTMLElement) globalThis.document.activeElement.blur();
          drag.current = { pointerId: event.pointerId, lastClientX: event.clientX, original: document, id, side, target: event.currentTarget };
          event.currentTarget.setPointerCapture(event.pointerId);
-         // Report before seeking: the drag pins the playhead onto the boundary being edited.
+         // Set trimming before seeking: the drag pins the playhead onto the boundary being edited.
          setDragMoved(false);
          onTrimming(true);
          onSelect(id);
@@ -423,7 +392,7 @@ export function Timeline({
       (event: ReactPointerEvent<HTMLButtonElement>) => {
          if (drag.current?.pointerId !== event.pointerId) return;
          const current = drag.current;
-         // Apply the release point if decoding skipped the final move event.
+         // Decoding can skip the final move event, so apply the release point.
          if (event.clientX !== current.lastClientX) applyDrag(event.clientX);
          const next = draftRef.current;
          drag.current = null;
@@ -442,24 +411,16 @@ export function Timeline({
    const minorStep = rulerStep / 2;
    const minorSpacing = minorStep * pxPerSecond;
    const minorOpacity = clamp((minorSpacing - 50) / 50, 0, 1);
-   // Minor ticks stay unlabeled so the ruler reads as one row of times. Steps double, so a
-   // minor tick turns major when its spacing reaches 100px: its label fades in over the last
-   // stretch before that and arrives fully shown, without a pop at the switch.
+   // Minor-tick labels fade in before the tick turns major, so the switch does not pop.
    const minorLabelOpacity = clamp((minorSpacing - 70) / 30, 0, 1);
-   // Labels yield to the centered time chip by fading out across its edge instead of
-   // vanishing, so panning never pops a label in or out mid-view.
+   // Labels fade near the centered time chip instead of vanishing, so panning never pops them.
    const chipHalf = chipWidth / 2;
-   // Edge fades span 44px and shrink toward nothing as the view approaches that end of the
-   // timeline. The ruler's edge alignment keys off the same values: centered labels only
-   // need nudging inward where no fade will hide their overhang.
    const fadeScale = drawn.length * 0.04;
    const leftFade = clamp(drawn.start / fadeScale, 0, 1) * 44;
    const rightFade = clamp((duration - drawn.start - drawn.length) / fadeScale, 0, 1) * 44;
    const leftStop = leftFade > 0.5 ? Math.min(leftFade, viewportWidth / 2) : 0;
    const rightStop = rightFade > 0.5 ? Math.min(rightFade, viewportWidth / 2) : 0;
-   // The ruler and clip track are memoized subtrees, and the playhead and time chip subscribe
-   // to the clock in their own leaf: during playback the Timeline itself never re-renders,
-   // and a drag re-renders the track through the drawEdge dep.
+   // The memoized ruler and track keep playback from re-rendering the Timeline.
    const ruler = useMemo(() => {
       const labelFade = (point: number) => {
          if (chipHalf <= 0) return 1;
@@ -540,8 +501,6 @@ export function Timeline({
                </div>
             ))}
             {visible.clips.map((clip, index) => {
-               // While one of its handles is dragged, render the chasing boundary so the
-               // clip glides with the pointer; everything else stays exact.
                const draggingHere = dragging?.id === clip.id;
                const displayed = drawnClips[index] ?? clip;
                const start = draggingHere && dragging!.side === "start" ? drawEdge : displayed.start;
@@ -582,7 +541,6 @@ export function Timeline({
                         keyframeView.ticks
                            .filter((point) => point > start && point < end)
                            .map((point) => {
-                              // The pop wave travels out from the playhead at toggle time.
                               const delay = pop && pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - pop.time) * pxPerSecond) / 2400, 0.5) * 1000) : null;
                               return (
                                  <i
@@ -706,9 +664,7 @@ export function Timeline({
          x,
       ]
    );
-   // Edges fade through a mask on the viewport itself instead of painted overlays, so the
-   // ruler, handles, and playhead all fade no matter their stacking order. The fade stops
-   // reuse the spans computed for the ruler above.
+   // Edges fade with a mask on the viewport, not overlays, so the ruler, handles, and playhead all fade regardless of stacking.
    const px = (value: number) => `${+value.toFixed(2)}px`;
    let edgeMask: string | undefined;
    if (leftStop || rightStop) {
@@ -731,7 +687,6 @@ export function Timeline({
                   return;
                }
                if (pressScrub.current === event.pointerId) {
-                  // Movement after pressing turns the click into a scrub; hand over control.
                   pressScrub.current = null;
                   scrubbing.current = event.pointerId;
                }
@@ -741,8 +696,7 @@ export function Timeline({
                if (event.button === 1) {
                   setPanActive(true);
                   event.preventDefault();
-                  // Anchor the pan to the drawn (visual) frame, but pin the target length:
-                  // capturing the smoothed length would freeze a mid-tween zoom level.
+                  // Pin the target length, not the smoothed one, or a mid-tween zoom level would freeze.
                   panning.current = { pointerId: event.pointerId, x: event.clientX, start: drawn.start, length: view.length };
                   event.currentTarget.setPointerCapture(event.pointerId);
                   return;
@@ -755,8 +709,7 @@ export function Timeline({
                onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
             }}
             onPointerUp={(event) => {
-               // Pointer moves can be coalesced while decoding. Honor the release
-               // position even when the final move was not delivered.
+               // Apply the release position in case the final move was not delivered.
                if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
                setPanActive(false);
                panning.current = null;
@@ -799,9 +752,7 @@ export function Timeline({
             {dragging &&
                dragMoved &&
                (() => {
-                  // Live readout of how much the drag added to or removed from the clip,
-                  // floating at the moving boundary. Up close the frame count is the useful
-                  // unit; a timestamp rounds away the frames being counted.
+                  // Up close, show frames: a timestamp rounds away the frames being counted.
                   const dragged = visible.clips.find((clip) => clip.id === dragging.id);
                   if (!dragged) return null;
                   const original = dragging.original.clips.find((item) => item.id === dragging.id);
@@ -823,9 +774,7 @@ export function Timeline({
                   const point = held ? drawEdge : clip[side];
                   const onScreen = point >= drawn.start && point <= drawn.start + drawn.length;
                   const active = onScreen && (held || (!dragging && hoveredEdge?.id === clip.id && hoveredEdge.side === side));
-                  // Direction cues only earn their place when the clip is too small to show
-                  // its handles clearly: their opacity ceiling fades in over the final
-                  // stretch before the handles touch, starting at half that point.
+                  // Direction cues fade in as the clip shrinks from 28px to 16px, where its handles start to touch.
                   const width =
                      ((dragging?.id === clip.id && dragging.side === "start" ? drawEdge : clip.start) -
                         (dragging?.id === clip.id && dragging.side === "end" ? drawEdge : clip.end)) *
@@ -862,8 +811,7 @@ export function Timeline({
       </section>
    );
 }
-// One canvas covers the viewport, with a clipped, tinted band for each kept range.
-// Peak reduction and drawing run in the worker; React sends geometry only when it changes.
+// Peak reduction and drawing run in a worker, so React only sends geometry when it changes.
 function TimelineWaveform({
    waveform,
    clips,
@@ -917,10 +865,7 @@ function TimelineWaveform({
    });
    return <canvas key={waveform.id} ref={canvasRef} className="clip-waveform" aria-hidden="true" style={{ width: `${width}px` }} />;
 }
-// The playhead and time chip are the only per-frame UI in the timeline, so they subscribe to
-// the clock inside their own subtree: playback re-renders just this leaf, never the whole
-// Timeline. While a handle is dragged the leaf mirrors the Timeline's drag follower, so the
-// line and the moving edge cannot drift apart.
+// Playback re-renders only this leaf. While a handle is dragged, it mirrors the drag follower so the playhead and moving edge stay aligned.
 function TimelinePlayhead({
    clock,
    duration,
@@ -949,15 +894,10 @@ function TimelinePlayhead({
    dragRef: RefObject<Drag | null>;
 }) {
    const time = useClock(clock);
-   // Read at render time: scrubbing and drags flip refs without re-rendering the parent, but
-   // every clock change re-renders here, so the mode below is always seen fresh.
+   // Refs are read during render, which stays fresh because every clock change re-renders this leaf.
    const pointerDriven = scrubbingRef.current !== null || dragRef.current !== null;
-   // While playback runs, the drawn time snaps straight to the clock: the picture jumps on a
-   // seek, and a gliding playhead would land after the content it points at. During a drag
-   // the Timeline's follower has already smoothed the boundary, so the leaf mirrors it
-   // exactly. Below the jump threshold a retarget snaps instead of tweening, so frame
-   // stepping stays 1:1 — unless the seek asked to glide (discrete navigation such as
-   // keyframe and clip jumps), which tweens regardless.
+   // During playback the playhead snaps to the clock, since a gliding playhead would land after the content it points at.
+   // Small jumps snap too, so frame stepping stays 1:1, unless a seek asks to glide.
    const drawTime = useSmoothValue(dragging ? (dragBoundary ?? 0) : time, {
       ...(dragging
          ? { snap: () => true }

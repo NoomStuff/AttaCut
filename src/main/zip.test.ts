@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { crc32, inflateRawSync } from "node:zlib";
 import { createZip } from "./zip";
 
-/** Reads entries back through the central directory, as an unzip tool does. */
 function readZip(archive: Buffer): Map<string, string> {
    const end = archive.length - 22;
    expect(archive.readUInt32LE(end)).toBe(0x06054b50);

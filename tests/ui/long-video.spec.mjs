@@ -27,10 +27,8 @@ test("opens, plays, scrubs, and steps a multi-hour recording", async ({ launchAp
    const application = await launchApp(profile, resolve(longVideo));
    const page = await application.firstWindow();
    await waitForVideo(page);
-   // A two-hour recording must open natively without a proxy preview.
    await expect(page.getByText(/Preparing preview/i)).toHaveCount(0);
 
-   // Playing advances the clock.
    await page.getByRole("button", { name: "Play", exact: true }).click();
    await page.waitForFunction(() => document.querySelector("video")?.currentTime > 1, undefined, { timeout: 30000 });
    await page.getByRole("button", { name: "Pause", exact: true }).click();
@@ -44,7 +42,6 @@ test("opens, plays, scrubs, and steps a multi-hour recording", async ({ launchAp
    console.log(`far seek landed in ${seekMs}ms`);
    // Completion is bounded above. Hardware benchmarks belong in the opt-in runner.
 
-   // Frame stepping works deep into the recording.
    await page.locator(".title-filename").click();
    const beforeStep = await page.evaluate(() => document.querySelector("video").currentTime);
    await page.keyboard.press(".");
@@ -61,7 +58,6 @@ test("opens, plays, scrubs, and steps a multi-hour recording", async ({ launchAp
    await expect(page.getByRole("button", { name: "Merge at playhead", exact: true })).toBeDisabled();
    await expect(page.getByRole("button", { name: "Split", exact: true })).toBeEnabled();
 
-   // Another cold jump near the end, then resume ordinary source playback.
    await page.getByRole("textbox", { name: "Clip end", exact: true }).fill("01:54:00");
    await page.getByRole("textbox", { name: "Clip end", exact: true }).press("Tab");
    await page.waitForFunction(() => Math.abs(document.querySelector("video")?.currentTime - 6840) < 0.5, undefined, { timeout: 20000 });

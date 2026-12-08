@@ -1,6 +1,5 @@
-/** Repairs that change nothing a user would notice: control characters become spaces,
- * and whitespace at either end plus trailing dots go, the way Explorer drops them anyway.
- * Anything visible is left for {@link filenameError} to report instead of being rewritten. */
+/** Only repairs invisible to the user: control characters become spaces, and outer whitespace
+ * and trailing dots go, as Explorer drops them anyway. Visible problems go to {@link filenameError}. */
 export function normalizeFilename(value: string): string {
    return Array.from(value, (character) => (character.charCodeAt(0) < 32 ? " " : character))
       .join("")
@@ -8,9 +7,7 @@ export function normalizeFilename(value: string): string {
       .replace(/[\s.]+$/u, "");
 }
 
-/** Keep output names compatible with the filesystems supported by the app. Checks the name
- * as it will be written, after {@link normalizeFilename}, and never repairs anything visible:
- * the caller must show the error and block export. */
+/** Checks the name as it will be written. Never repairs visible characters: the caller shows the error and blocks export. */
 export function filenameError(value: string, extension = ""): string | null {
    const name = normalizeFilename(value);
    if (!name) return "Enter a file name";
@@ -20,13 +17,12 @@ export function filenameError(value: string, extension = ""): string | null {
    return null;
 }
 
-/** Usable names that may still surprise the user. They never block export. */
+/** Warnings never block export. */
 export function filenameWarning(value: string): string | null {
    if (normalizeFilename(value).startsWith(".")) return "Names starting with a dot are hidden on macOS and Linux";
    return null;
 }
 
-/** The name written to disk: normalized, with the extension added unless it was typed. */
 export function outputFilename(value: string, extension: string): string {
    const name = normalizeFilename(value);
    return extension && !name.toLowerCase().endsWith(extension.toLowerCase()) ? `${name}${extension}` : name;
@@ -50,9 +46,7 @@ export interface NamePatternContext {
    count: number;
    start: number;
    end: number;
-   /** Full length of the source video, for the {total} token. */
    total: number;
-   /** When the export runs, for the {date} token. */
    date: Date;
 }
 
@@ -91,9 +85,8 @@ export function hasNameToken(pattern: string): boolean {
    return /\{(?:source|n|count|start|end|duration|total|date)\}/.test(pattern);
 }
 
-/** Expands naming tokens. Unknown braces pass through so mistakes are visible. Only the
-    source name is sanitized, since it comes from a file the user did not name for this app.
-    Characters typed into the pattern itself stay, so the export fields report them. */
+/** Unknown braces pass through so mistakes stay visible. Only the source name is sanitized,
+ * since it comes from a file the user did not name for this app. */
 export function applyNamePattern(pattern: string, context: NamePatternContext): string {
    const resolved = pattern
       .replaceAll("{source}", sanitizeName(context.source))
@@ -112,9 +105,7 @@ function patternDate(date: Date): string {
    return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/** Names that appear more than once as written, compared case-insensitively the way
-    Windows and macOS files are. Two clips resolving to one name would overwrite each other,
-    so the export must not start until they differ. */
+/** Compared case-insensitively, as Windows and macOS compare file names. Two clips with one name would overwrite each other. */
 export function duplicateNames(names: string[]): Set<string> {
    const counts = new Map<string, number>();
    for (const name of names) {

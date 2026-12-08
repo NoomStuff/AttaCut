@@ -48,7 +48,6 @@ export function youtubeChapters(clips: readonly Clip[], duration: number): Youtu
    };
 }
 
-/** Source times in seconds with millisecond precision. */
 export function clipTimesCsv(clips: readonly Clip[]): string {
    // Round each boundary once so the duration column always equals end minus start.
    const millis = (value: number) => Math.round(value * 1000);

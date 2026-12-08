@@ -46,7 +46,6 @@ const holdMs = 350;
 const wheelStep = 100;
 /** A pause in wheel input this long starts a new gesture, so trackpad leftovers don't step later. */
 const wheelGestureMs = 400;
-/** How long a skip or volume indicator stays up after its last change. */
 const cueMs = 650;
 
 export function Player({
@@ -126,13 +125,12 @@ export function Player({
    const snapshotRef = useRef<HTMLCanvasElement>(null);
    const previewLoading = !!url && !failed && (preparing || readyUrl !== url);
    const frameReady = !!url && readyUrl === url;
-   // The step that brought this video in. A later one belongs to the next player.
+   // Captured once: a later step belongs to the next player.
    const [arrival] = useState(step);
    const stageFrame = useRef<HTMLDivElement>(null);
    const outgoing = useRef<HTMLCanvasElement>(null);
    useStagePush(arrival, stageFrame, outgoing);
-   // The still leaves once the video has faded in over it, so a later reload of the video
-   // falls back on the held frame instead of an outdated first frame.
+   // The still leaves once the video fades in, so a later reload shows the held frame, not an old first frame.
    const [posterRetired, setPosterRetired] = useState(false);
    useEffect(() => {
       if (!frameReady || posterRetired) return;
@@ -145,7 +143,6 @@ export function Player({
    const [waitingForPlayback, setWaitingForPlayback] = useState(false);
    const blocked = !failed && (seekingFrame || waitForPlay || waitingForPlayback);
    const [showBlocked, setShowBlocked] = useState(false);
-   // Leave the indicator mounted until its 200 ms fade has reached zero opacity.
    const blockedPresence = useExitValue(
       showBlocked && blocked
          ? seekingFrame
@@ -158,8 +155,7 @@ export function Player({
          : null,
       240
    );
-   // Fullscreen follows the native window immediately. Returning motion runs
-   // inside the normal preview, with the same mounted video and decoded frame.
+   // Fullscreen follows the native window at once. Return motion plays in the preview with the same video and frame.
    const inFullscreen = fullscreen;
    const [controlsShown, setControlsShown] = useState(true);
    const idleTimer = useRef(0);
@@ -232,12 +228,10 @@ export function Player({
          setShowBlocked(false);
          return;
       }
-      // A requested play has no visible response until frames move, so its wait shows sooner
-      // than a paused frame load, where the old frame already answers the click.
+      // A requested play shows no response until frames move, so its wait appears sooner than a paused load's.
       const timer = window.setTimeout(() => setShowBlocked(true), playActive ? 300 : 1000);
       return () => window.clearTimeout(timer);
-      // A frame landing restarts the wait: skimming keeps a request pending the whole time
-      // without being slow, and the indicator should only name a stall.
+      // A landed frame restarts the wait, so skimming never reads as a stall.
    }, [blocked, frameProgress, playActive]);
    useEffect(() => seeker.attach(videoRef.current!), [seeker, videoRef]);
    useEffect(() => {
@@ -303,12 +297,10 @@ export function Player({
    useEffect(() => {
       if (videoRef.current && audioIndices.length === 1) selectNativeAudio(videoRef.current, source, audioIndices);
    }, [source, audioIndices, videoRef]);
-   // Cues over the video for what a click, key or wheel just did. Skips and volume steps that
-   // arrive while one shows update it in place, so a held key reads as one climbing number.
+   // Skips and volume steps that arrive while a cue shows update it in place.
    const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
    const [skip, setSkip] = useState<{ streak: number; pulse: number; seconds: number } | null>(null);
    const [level, setLevel] = useState<{ streak: number; percent: number } | null>(null);
-   // The skip mark leaves like the play flash, growing as it fades, which takes a little longer.
    const skipPresence = useExitValue(skip, 320);
    const levelPresence = useExitValue(level, 200);
    useEffect(() => {
@@ -345,7 +337,7 @@ export function Player({
          window.clearTimeout(levelTimer);
       };
    }, [feedback]);
-   // Holding the video plays at double speed until release. The release is not a click.
+   // Releasing a hold must not count as a click.
    const [boosted, setBoosted] = useState(false);
    const boostPresence = useExitValue(boosted ? Math.max(2, speed) : null, 200);
    const hold = useRef<{ timer: number; boosted: boolean; swallowClick: boolean }>({ timer: 0, boosted: false, swallowClick: false });
@@ -361,8 +353,7 @@ export function Player({
       return true;
    }, [videoRef]);
    useEffect(() => () => void endHold(), [endHold, url]);
-   // The second click of a double-click that started somewhere else, like the file that opened
-   // this video, isn't meant for the player.
+   // Ignore the second click of a double-click that began elsewhere, like the file that opened this video.
    const press = useRef({ at: 0, paired: false });
    const wheel = useRef({ travel: 0, at: 0 });
    const wheelVolume = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -370,7 +361,7 @@ export function Player({
       if (event.target instanceof Element && event.target.closest(".fullscreen-bar")) return;
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY;
       const now = performance.now();
-      // Reversing direction or pausing starts over, so a step never needs undoing first.
+      // Reversing or pausing restarts the count, so a step never needs undoing.
       if (now - wheel.current.at > wheelGestureMs || Math.sign(wheel.current.travel) !== Math.sign(delta)) wheel.current.travel = 0;
       wheel.current.at = now;
       wheel.current.travel += delta;
@@ -396,8 +387,6 @@ export function Player({
             if (event.target === event.currentTarget && event.animationName === "fullscreen-return") onFullscreenReturnEnd();
          }}
          onPointerMove={inFullscreen ? wake : undefined}
-         // The whole stage answers, letterboxing included: a click plays or pauses, a double-click
-         // toggles fullscreen, and holding plays at double speed until released.
          onPointerDown={(event) => {
             if (event.button !== 0 || (event.target instanceof Element && event.target.closest(".fullscreen-bar"))) return;
             const now = performance.now();
@@ -612,8 +601,7 @@ function FullscreenProgress({ clock, duration, clips, onSeek }: { clock: Playbac
       const rect = bar.current!.getBoundingClientRect();
       onSeek(clamp((clientX - rect.left) / rect.width, 0, 1) * duration);
    };
-   // Kept ranges take their timeline colors; the played span brightens everything it covers.
-   // One element list renders twice: once in the track, once inside the played-span fill.
+   // One element list renders twice, in the track and in the played fill.
    const segments = useMemo(
       () =>
          clips.map((clip) => (
@@ -691,6 +679,6 @@ function FullscreenProgress({ clock, duration, clips, onSeek }: { clock: Playbac
 function ExcludedHint({ clock, clips, duration, trimming }: { clock: PlaybackClock; clips: Clip[]; duration: number; trimming: boolean }) {
    const time = useFrameTime(clock);
    const included = insideClip(clips, time, duration);
-   // While a handle drag pins the playhead onto a boundary, the draft is not yet the document.
+   // A handle drag pins the playhead to a boundary, so the hint stays hidden while trimming.
    return <div className={`player-excluded ${included || trimming ? "hidden" : ""}`}>Not included in export</div>;
 }

@@ -84,8 +84,7 @@ export class Storage {
    async flush(): Promise<void> {
       await (this.resetting ?? this.writes);
    }
-   /** Factory state on disk too: save() mirrors the healthy primary into the backup, so
-       stale preferences cannot resurface through the recovery path after a reset. */
+   /** Resets the backup too, so stale preferences cannot come back through the recovery path. */
    reset(): Promise<void> {
       if (this.resetting) return this.resetting;
       const previous = { preferences: this.preferences, session: this.session, warning: this.warning };

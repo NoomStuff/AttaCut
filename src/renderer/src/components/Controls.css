@@ -15,7 +15,6 @@
    min-height: var(--control-height);
    font-size: 13px;
    font-weight: 600;
-   /* Hover attack is instant; the release eases back out via the base transition. */
    transition:
       background-color 170ms ease-out,
       color 170ms ease-out,
@@ -39,15 +38,11 @@
       box-shadow 0ms,
       transform 60ms ease-out;
 }
-/* shortcut-active deliberately stays out of the pressed transform: the synthesized center
-   ripple carries the click feel, and holding the button down for the whole flash reads wrong. */
+/* shortcut-active skips the press transform: the ripple carries the click feel, and a held flash would look stuck. */
 .button:active:not(:disabled) {
    transform: translateY(1px);
 }
-/* Scale stays deliberately absent: a transform shrink displaces the icon about a pixel while
-   held (Chromium snaps the scaled layer to device pixels, and flex centering puts buttons on
-   half-pixel positions at most window sizes). An integer translate never resamples the layer,
-   so it is safe at any position. */
+/* No scale on press: a shrink moves the icon about a pixel while held, because Chromium snaps scaled layers. An integer translate avoids it. */
 .button.primary {
    background: var(--control-accent-background, var(--accent));
    color: var(--accent-text);
@@ -145,9 +140,7 @@
    max-height: calc(100vh - 70px);
    box-shadow: var(--modal-shadow);
    overflow: auto;
-   /* Closed shape, faded; the allow-discrete overlay and display entries keep the panel
-      rendered through the fade after the dialog closes natively, so the exit animates while
-      clicks already pass through to the app behind it. */
+   /* allow-discrete keeps the panel rendered through its fade after the dialog closes natively, so clicks reach the app at once. */
    opacity: 0;
    transform: translateY(6px) scale(0.99);
    transition:
@@ -215,7 +208,6 @@
    flex-shrink: 0;
 }
 
-/* Tabs read like the sidebar items they stand in for: a soft accent pill marks the open one. */
 .modal-tabs button {
    padding: 8px 14px;
    font-size: 13px;
@@ -337,7 +329,7 @@
 .setting-row > .row-icon + div {
    flex: 1;
 }
-/* Settings rows lead with a muted icon, a little closer to its label than the control gap. */
+/* Icons sit 4px closer to their labels than the row gap. */
 .row-icon {
    flex: 0 0 18px;
    width: 18px;
@@ -347,8 +339,7 @@
 :is(.toggle-row, .setting-row) > .row-icon {
    margin-right: -4px;
 }
-/* The invisible checkbox covers the whole switch, so the thumb can be grabbed from either end.
-   The type selector outranks the global checkbox size. */
+/* The invisible checkbox covers the whole switch, so either end grabs it. The selector outranks the global checkbox size. */
 .toggle-row input[type="checkbox"] {
    position: absolute;
    right: 0;
@@ -357,7 +348,6 @@
    height: var(--control-height);
    margin: 0;
 }
-/* Off is a dark slot with a light thumb; on fills with the accent and the thumb turns dark. */
 .switch {
    flex: 0 0 40px;
    width: 40px;
@@ -395,8 +385,7 @@
    transform: translateX(16px);
    background: var(--accent-text);
 }
-/* While dragged, the thumb sits under the pointer and the colors preview the side it would
-   land on. Releasing drops the inline position, so the usual spring carries it home. */
+/* Releasing drops the inline position, so the spring animates the thumb home. */
 .toggle-row[data-dragging] .switch::before {
    transform: translateX(var(--thumb-x));
    transition: background-color 150ms ease-out;

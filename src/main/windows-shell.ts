@@ -3,10 +3,9 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 
 /**
- * One long-lived PowerShell for the few Windows file operations Node cannot do. A cold
- * PowerShell takes seconds to start, so exports warm it while planning and reuse it.
- * Requests are one line each: a verb, then base64 UTF-8 arguments, so any path survives
- * the console encoding.
+ * One long-lived PowerShell for the few Windows file operations Node cannot do. A cold start
+ * takes seconds, so exports warm it while planning. Requests are one line each: a verb, then
+ * base64 UTF-8 arguments, so any path survives the console encoding.
  */
 const script = String.raw`
 $ErrorActionPreference = 'Stop'

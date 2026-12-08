@@ -5,9 +5,7 @@ import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 // Matches the thumb inset in Transport.css, so the pointer and the thumb line up.
 const thumbInset = 5;
 
-/** Vertical volume slider. Pointer dragging is handled here rather than by the native range
- * input, whose track styling does not follow vertical writing modes. The input stays for
- * keyboard control and assistive technology. */
+/** Vertical volume slider. Pointer drags run here because native range track styling ignores vertical writing modes. The input keeps keyboard and assistive-tech control. */
 export function VolumeSlider({ volume, muted, onChange }: { volume: number; muted: boolean; onChange: (value: number, restore: number) => void }) {
    const gestureVolume = useRef<number | null>(null);
    const input = useRef<HTMLInputElement>(null);

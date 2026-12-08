@@ -134,9 +134,7 @@ export function Transport({
    readingKeys: boolean;
    zoom: number;
 }) {
-   // While a handle drag is live, its draft is the truth: the transport keeps showing the
-   // dragged clip with live start, end, and duration instead of flickering to the gap
-   // message when the moving boundary crosses out of the committed document.
+   // The live drag draft wins, so the readout does not flicker to the gap message mid-drag.
    const live = useSyncExternalStore(draftStore.subscribe, draftStore.get) ?? document;
    const clip = selectedClip(live);
    const index = live.clips.findIndex((item) => item.id === live.selectedId);
@@ -171,9 +169,7 @@ export function Transport({
                   icon={playing ? faPause : faPlay}
                   label={playing ? "Pause" : "Play"}
                   className="play-button"
-                  // The playing state rides on a data attribute: rewriting className on every
-                  // toggle would wipe the shortcut-flash and press-ripple classes this button
-                  // relies on for its feedback animations.
+                  // A data attribute, because rewriting className would wipe the flash and ripple classes.
                   data-playing={playing ? "" : undefined}
                />
                <IconButton command="next" icon={faForwardStep} label="Next cut" />

@@ -214,12 +214,10 @@
    font-size: 12px;
    animation: banner-in 190ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-/* Recoverable situations explain themselves in yellow instead of alarming red. */
 .error-banner.warning {
    background: color-mix(in srgb, var(--warning) 10%, var(--background));
    color: var(--warning);
 }
-/* Neutral notices, like the answer to an explicit "Check for updates". */
 .error-banner.info {
    background: color-mix(in srgb, var(--accent) 10%, var(--background));
    color: var(--accent);
@@ -371,7 +369,7 @@
    align-items: center;
    gap: 10px;
 }
-/* Menu icons sit in a fixed column so labels align, and stay still: menus are for reading. */
+/* Menu icons sit in a fixed column so labels align. */
 .dropdown .menu-icon {
    width: 14px;
    flex-shrink: 0;

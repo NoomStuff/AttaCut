@@ -5,8 +5,7 @@ import { audioTrackLabel } from "../playback/audioSelection";
 import { DropdownSelect } from "./DropdownSelect";
 
 export function AudioPicker({ tracks, selected, onSelect }: { tracks: MediaStream[]; selected: number[]; onSelect: (indices: number[]) => void }) {
-   // One chosen track reads as its number; several show how many of the total play, since
-   // "2" alone is ambiguous between the second track and two tracks. Every track is "All".
+   // A bare number could mean track 2 or two tracks, so several selected tracks show a count.
    const label =
       tracks.length === 0
          ? "None"

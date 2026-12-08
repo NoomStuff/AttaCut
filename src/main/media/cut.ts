@@ -25,7 +25,7 @@ import {
    containerKeepsData,
    supportsInterlacedEncoding,
 } from "./formats.ts";
-import { ffconcatList, dropOutside, isLosslessAudio, dispositionFlags, serializeChapters } from "./mux.ts";
+import { ffconcatList, dropOutside, dropBeforePreroll, isLosslessAudio, dispositionFlags, serializeChapters } from "./mux.ts";
 import type { ChapterMark } from "./mux.ts";
 import { resolveFrameTime } from "../../shared/frames.ts";
 
@@ -61,14 +61,12 @@ export interface CutIntent {
    audioTracks?: number[];
    extension?: string;
    combined?: boolean;
-   /** Non-audio streams turned off for this export. */
    excludedStreams?: number[];
    /** Never encode anything. Cuts widen to the nearest points that copy cleanly. */
    lossless?: boolean;
    /** Earliest start a lossless cut may widen to, so a combined export never repeats footage. */
    notBefore?: number;
 }
-/** Whether an export keeps this stream. Audio follows the audio selection; other streams the exclusions. */
 export function keepsStream(stream: Pick<MediaStream, "index" | "type">, intent: Pick<CutIntent, "audioTracks" | "excludedStreams">): boolean {
    if (intent.excludedStreams?.includes(stream.index)) return false;
    return stream.type !== "audio" || intent.audioTracks === undefined || intent.audioTracks.includes(stream.index);
@@ -160,9 +158,9 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       intent.lossless &&
       kept.some((stream) => stream.type === "subtitle" && textSubtitleCodecs.has(stream.codec) && subtitleCodecFor(destination, stream.codec) !== stream.codec)
    )
-      return unsupported("This format needs the subtitles converted, which is not lossless. Turn off the subtitle track in Advanced or pick another format.");
-   // Telemetry tracks ride along wherever the container can hold them; elsewhere they are
-   // named as dropped instead of disappearing silently inside the muxer.
+      return unsupported(
+         "This format would have to convert the subtitles, so the export would not be lossless. Turn off the subtitles in Advanced or pick another format."
+      );
    const dataNote =
       kept.some((stream) => stream.type === "data" && !stream.chapterTrack) && !keepsData
          ? " This output container cannot store telemetry tracks, so they are left out."
@@ -264,20 +262,23 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       ),
    ];
    if (encodedSeconds > epsilon && !encoderArguments(video))
-      return unsupported(`Precise boundary encoding is not available for ${video.codec.toUpperCase()} yet. Turn on Snap to keyframes to export losslessly.`);
+      return unsupported(`AttaCut cannot re-encode ${video.codec.toUpperCase()} video at the cuts yet. Turn on Force lossless export or Snap to keyframes.`);
    if (encodedSeconds > epsilon && ["mpeg4", "mpeg2video", "mpeg1video", "wmv1", "wmv2"].includes(video.codec)) {
       const interval = 1 / video.frameRate;
       const irregular = [startPackets, endPackets].some((packets) =>
          packets.some((point, index) => index > 0 && Math.abs(point.time - packets[index - 1]!.time - interval) > 0.002)
       );
-      if (irregular) return unsupported(`Precise cuts for variable-timing ${video.codec.toUpperCase()} video are not supported yet.`);
+      if (irregular)
+         return unsupported(
+            `AttaCut cannot re-encode the cuts of this ${video.codec.toUpperCase()} video because its frame timing varies. Turn on Force lossless export or Snap to keyframes.`
+         );
    }
    if (encodedSeconds > epsilon && video.dynamicHdr)
       return unsupported("This file uses dynamic HDR metadata. Encoding its cuts without changing HDR is not supported yet.");
    if (encodedSeconds > epsilon && video.codec !== "hevc" && (video.masterDisplay || video.maxCll))
-      return unsupported("Preserving this codec's HDR mastering metadata during boundary encoding is not supported yet.");
+      return unsupported("Re-encoding the cuts would lose this video's HDR brightness information. Turn on Force lossless export or Snap to keyframes.");
    if (encodedSeconds > epsilon && video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder) && !supportsInterlacedEncoding(video.codec))
-      return unsupported("Precise boundary encoding for interlaced video is not supported yet.");
+      return unsupported("AttaCut cannot re-encode the cuts of interlaced video yet. Turn on Force lossless export or Snap to keyframes.");
    return {
       execution: "trim",
       clip: snapped,
@@ -296,7 +297,6 @@ export interface CutOptions extends RunOptions {
    audioTracks?: number[];
    excludedStreams?: number[];
    lossless?: boolean;
-   /** Chapters in output time that replace the source chapters. */
    chapters?: ChapterMark[];
    overwrite?: boolean;
    replaceSource?: boolean;
@@ -324,8 +324,6 @@ export async function exportCut(source: ProbedSource, analysis: CutAnalysis, des
       if (analysis.execution === "file-copy" && unchanged && extension === source.extension.toLowerCase()) {
          await copyFile(readPath(source), finalTemporary, constants.COPYFILE_EXCL);
       } else if (clip.start === 0 && Math.abs(clip.end - source.duration) < epsilon) {
-         // A whole-source remux preserves every stream the export keeps, including secondary
-         // video, cover art, attachments and data. Unsupported container mappings fail explicitly.
          const chapterPath = join(temporary, "chapters.ffmetadata");
          if (options.chapters?.length) await writeFile(chapterPath, serializeChapters(options.chapters));
          const subtitleCodecs = source.streams
@@ -390,9 +388,7 @@ export async function exportCut(source: ProbedSource, analysis: CutAnalysis, des
                `0:${video.index}`,
                "-an",
             ];
-            // The bounds carry the same epsilon slack as the copy filter below, so both span
-            // kinds treat boundary frames identically regardless of how each tool rounds
-            // timestamps internally.
+            // Same epsilon slack as the copy filter below, so encoded and copied spans agree on boundary frames.
             if (span.encode)
                args.push(
                   "-vf",
@@ -443,8 +439,7 @@ export async function exportCut(source: ProbedSource, analysis: CutAnalysis, des
                }
             }
          };
-         // Small machines keep one decoder/encoder active. Larger CPUs can prepare
-         // both boundaries together; the shared scheduler still reserves seek capacity.
+         // Machines with 8+ threads encode both boundaries at once.
          await Promise.all(Array.from({ length: workers }, () => worker()));
          // Wait for every child to close before the transaction can remove its files.
          if (failure) throw failure.error;
@@ -487,8 +482,6 @@ export async function exportCut(source: ProbedSource, analysis: CutAnalysis, des
             "-map",
             "0:v:0",
             ...selectedAudio.flatMap((audio) => ["-map", `1:${audio.index}`]),
-            // Telemetry follows the audio treatment: copied from the pre-seeked input and
-            // bounded by the output duration. Cover pictures join as secondary video streams.
             ...source.streams
                .filter((stream) => stream.type === "data" && keepsData && kept(stream) && !stream.chapterTrack)
                .flatMap((stream) => ["-map", `1:${stream.index}`]),
@@ -505,14 +498,14 @@ export async function exportCut(source: ProbedSource, analysis: CutAnalysis, des
             "-t",
             String(duration),
          ];
-         if (isMp4Container(extname(destination))) args.push(...containerFlags(video, source.formatTags));
+         // Players that ignore MP4 edit lists would play all audio read before the cut, running it ahead of the picture.
+         if (isMp4Container(extname(destination))) args.push(...containerFlags(video, source.formatTags), "-bsf:a", dropBeforePreroll(0));
          else {
             args.push("-bsf:a", dropOutside(0, duration), "-avoid_negative_ts", "disabled");
             if (source.streams.some((stream) => stream.type === "subtitle" && !textSubtitleCodecs.has(stream.codec) && kept(stream)))
                args.push("-bsf:s", dropOutside(0, duration));
          }
-         // Lossless audio is normally re-encoded for sample-accurate ends. Force lossless copies
-         // its packets instead, like any other audio.
+         // Lossless audio is re-encoded for sample-accurate ends, unless Force lossless asks for copied packets.
          for (const [index, audio] of selectedAudio.entries()) {
             if (isLosslessAudio(audio.codec) && !options.lossless) {
                args.push(`-c:a:${index}`, audio.codec, `-filter:a:${index}`, `atrim=start=0:end=${duration}`, `-bsf:a:${index}`, "null");

@@ -92,7 +92,7 @@ const [converted] = await service.inspect(tracks, {
    excludedStreams: [attachment],
 });
 assert.equal(converted!.method, "unsupported");
-assert.match(converted!.message, /subtitles converted/);
+assert.match(converted!.message, /convert the subtitles/);
 const [boundary] = await exported(fixture, { items: [clip("boundary-encoded", 1.3, 7.7)] });
 await assert.rejects(
    verifyLosslessPackets(

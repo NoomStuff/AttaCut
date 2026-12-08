@@ -13,7 +13,6 @@ function audioPacketDuration(stream: MediaStream, copied = false): number {
    return samples / (stream.sampleRate || 48000);
 }
 
-/** Check the promised stream inventory before making an output visible. */
 export async function verifyOutputStructure(
    source: ProbedSource,
    output: string,
@@ -296,7 +295,6 @@ async function packetHashes(
    });
    return hashes;
 }
-/** Whether `part` appears in order inside `whole`, allowing skipped packets in between. */
 export function isPacketSubsequence(part: readonly string[], whole: readonly string[]): boolean {
    let position = 0;
    for (const hash of part) {

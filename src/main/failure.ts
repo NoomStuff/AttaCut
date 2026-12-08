@@ -2,12 +2,11 @@ import { basename } from "node:path";
 import { isAppFailure } from "../shared/failure";
 import type { AppFailure, FailureCode } from "../shared/failure";
 
-/** What the failing work was writing, so a message can name the file. */
 export interface FailureContext {
    output?: string;
 }
 
-/** Translate diagnostics at the process boundary. The renderer uses codes, not FFmpeg text. */
+/** Converts raw errors here, so the renderer gets codes and not FFmpeg text. */
 export function appFailure(value: unknown, context: FailureContext = {}): AppFailure {
    if (isAppFailure(value)) return value;
    const error = value as { code?: string; name?: string; message?: string; permanent?: boolean } | null;

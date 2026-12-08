@@ -6,7 +6,7 @@ export function resolveFrameTime(points: ArrayLike<number>, time: number, durati
    const low = lowerBound(points, time);
    const after = low < points.length ? points[low]! : null;
    const before = low > 0 ? points[low - 1]! : null;
-   // The <= comparison keeps the first point on ties, matching a linear scan of sorted points.
+   // On ties, the earlier point wins, as a linear scan would pick it.
    const nearest = after === null ? before! : before === null ? after : Math.abs(before - time) <= Math.abs(after - time) ? before : after;
    const current = Math.abs(time - duration) < 0.0001 ? duration : nearest;
    if (direction < 0) {

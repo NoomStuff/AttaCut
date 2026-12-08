@@ -7,11 +7,7 @@ import type { ZipEntry } from "./zip";
 
 export type LogLevel = "info" | "warn" | "error";
 
-/**
- * One rotating log file. Lines queue in memory and reach disk in order, after `delayMs`
- * (0 writes on the next turn). A rotation keeps exactly one previous file, so the folder
- * stays bounded at roughly twice `maxBytes`.
- */
+/** A rotation keeps one previous file, so the folder stays near twice `maxBytes`. */
 export class LogFile {
    private pending: string[] = [];
    private timer: NodeJS.Timeout | undefined;
@@ -66,7 +62,6 @@ export class LogFile {
       }
    }
 
-   /** Drops queued lines and both files. Writes after this start a fresh file. */
    clear(): Promise<void> {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -99,7 +94,6 @@ const sessionSchema = z.object({
    startedAt: z.number(),
    endedAt: z.number().optional(),
    clean: z.boolean(),
-   // Set when the process noticed its own failure before it went down.
    crash: z.string().max(2000).optional(),
 });
 export type SessionRecord = z.infer<typeof sessionSchema>;
@@ -107,13 +101,13 @@ export type SessionRecord = z.infer<typeof sessionSchema>;
 const escapePattern = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Replaces the names of the user's files with placeholders, so a log can be shared without
- * saying what someone was editing. FFmpeg puts full paths in its errors, and a home folder
- * swap alone still leaves the file name. Keeps the extension, which is what a bug needs.
+ * Replaces the user's file names with placeholders, so a shared log does not name their files.
+ * FFmpeg puts full paths in its errors, and the home folder swap alone still leaves the file name.
+ * The extension stays, since bugs often depend on the format.
  */
 export class PathScrubber {
    private readonly names = new Map<string, string>();
-   /** Bare file names, which only match where a name starts. */
+   /** Bare names must not match inside a longer word. */
    private readonly bare = new Set<string>();
    private pattern: RegExp | null = null;
    private readonly platform: NodeJS.Platform;
@@ -132,8 +126,7 @@ export class PathScrubber {
       const folder = dirname(native.replace(/\\/g, "/"));
       const extension = extname(file);
       const placeholders: Array<[string, string]> = [[native, `<${label}>${extension}`]];
-      // A drive root, the home folder or one above it would match unrelated paths; the home
-      // redactor already turns those into ~.
+      // Skip drive roots and folders at or above home: they would match unrelated paths.
       const homeOrAbove = this.key(`${this.home}/`).startsWith(this.key(`${folder.replace(/\/+$/, "")}/`));
       if (folder.replace(/^[a-z]:/i, "").length > 1 && !homeOrAbove)
          placeholders.push([separator === "\\" ? folder.replace(/\//g, "\\") : folder, `<${label} folder>`]);
@@ -177,16 +170,13 @@ export interface AppLogOptions {
    version: string;
    pid?: number;
    now?: () => number;
-   /** Before the file rotates. */
+   /** Size in bytes before app.log rotates. */
    maxBytes?: number;
 }
 
 const historyLimit = 50;
 
-/**
- * The app log and a record of how each run ended. Nothing here leaves the computer; an export
- * packs it for the user to attach themselves.
- */
+/** Nothing here leaves the computer. Log exports pack it for the user to attach. */
 export class AppLog {
    readonly directory: string;
    readonly file: LogFile;
@@ -214,10 +204,7 @@ export class AppLog {
       this.file.write(`${new Date(this.now).toISOString()} ${level.toUpperCase().padEnd(5)} ${text}\n`);
    }
 
-   /**
-    * Marks this run as started and returns how the previous one ended. A previous run that
-    * never marked itself clean crashed, was killed, or lost power.
-    */
+   /** A previous run that never marked itself clean crashed, was killed, or lost power. */
    async begin(): Promise<SessionRecord | null> {
       await mkdir(this.directory, { recursive: true });
       const previous = await readFile(this.sessionPath, "utf8")
@@ -242,15 +229,11 @@ export class AppLog {
       }
    }
 
-   /**
-    * Removes the log and the record of past runs. The marker for this run stays, so the next
-    * launch still knows whether this one closed cleanly.
-    */
+   /** The marker for this run stays, so the next launch can tell whether this run closed cleanly. */
    async clear(): Promise<void> {
       await Promise.all([this.file.clear(), rm(this.historyPath, { force: true })]);
    }
 
-   /** The process is going down with this error. Keep it with the run, and get the log on disk. */
    crashed(description: string): void {
       this.log(`crash: ${description}`, "error");
       this.file.flushSync();
@@ -280,7 +263,6 @@ export class AppLog {
       return this.file.flush();
    }
 
-   /** The log files and any `extra` files that exist, with `redact` applied, ready for an archive. */
    async entries(redact: (text: string) => string, extra: string[] = []): Promise<ZipEntry[]> {
       await this.flush();
       const files = [this.file.previousPath, this.file.path, this.historyPath, ...extra];
@@ -299,10 +281,7 @@ export class AppLog {
    }
 }
 
-/**
- * Replaces the user's home folder with `~`, so an export doesn't carry their account name.
- * Windows paths compare without case, and either slash direction.
- */
+/** Replaces the home folder with `~`, so an export doesn't carry the account name. */
 export function homeRedactor(home: string, platform: NodeJS.Platform = process.platform): (text: string) => string {
    const trimmed = home.replace(/[\\/]+$/, "");
    if (trimmed.length < 3) return (text) => text;
@@ -324,7 +303,7 @@ export function readSession(directory: string): SessionRecord | null {
 
 let current: AppLog | null = null;
 
-/** The process-wide log. Lines written before this are dropped. */
+/** The process-wide log. Lines logged before this call are dropped. */
 export function startAppLog(options: AppLogOptions): AppLog {
    current = new AppLog(options);
    return current;

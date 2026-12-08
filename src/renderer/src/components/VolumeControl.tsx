@@ -13,16 +13,13 @@ export function VolumeControl({ volume, muted, onChange }: { volume: number; mut
    const closeTimer = useRef(0);
    const [hovered, setHovered] = useState(false);
    useEffect(() => () => window.clearTimeout(closeTimer.current), []);
-   // Scrolling over the button or the slider steps the volume. The listener is native and
-   // not passive so the wheel never also zooms or scrolls whatever sits behind it.
+   // Native and non-passive, so preventDefault stops the wheel from scrolling or zooming what sits behind.
    const latest = useRef({ volume, muted, onChange });
    latest.current = { volume, muted, onChange };
    useEffect(() => {
       const element = root.current;
       if (!element) return;
-      // One scroll gesture remembers the level it started from, so scrolling down to
-      // silence restores it on unmute like dragging the slider does. The unrounded level
-      // carries through the gesture so small trackpad deltas still add up.
+      // A scroll gesture remembers its starting level, so unmuting restores it. The unrounded level carries across events, so small trackpad deltas add up.
       let gesture: { restore: number; level: number } | null = null;
       let settle = 0;
       const wheel = (event: WheelEvent) => {

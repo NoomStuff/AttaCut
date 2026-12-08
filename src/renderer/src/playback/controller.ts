@@ -11,7 +11,6 @@ export class PlaybackController {
    private sequence = 0;
    private listeners = new Set<() => void>();
    private holdHandler: (() => void) | null = null;
-   /** Kept-range end the current preview play should stop at; null plays freely. */
    previewEnd: number | null = null;
    /** Playback stopped by reaching the end, not by a pause. Moving the playhead from there may play again. */
    reachedEnd = false;
@@ -26,7 +25,6 @@ export class PlaybackController {
       this.state = state;
       for (const listener of this.listeners) listener();
    }
-   /** Player registers how to freeze the last decoded frame across a preview swap. */
    setHoldFrame(handler: (() => void) | null): void {
       this.holdHandler = handler;
    }

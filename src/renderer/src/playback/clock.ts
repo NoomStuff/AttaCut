@@ -33,8 +33,7 @@ export class PlaybackClock {
       this.resolved = null;
       this.displayed = null;
    }
-   /** A glide set asks the timeline playhead to tween into this time even when the move is
-       shorter than its snap threshold; the next differing set clears it. */
+   /** A glide set tweens the playhead there even for a move shorter than the snap threshold. */
    set = (time: number, options: { glide?: boolean } = {}): void => {
       if (time !== this.time) {
          this.time = time;

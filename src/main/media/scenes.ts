@@ -37,7 +37,7 @@ export async function detectSceneCuts(source: ProbedSource, threshold: number, s
          priority: "background",
          belowNormal: true,
          onLines: (line) => {
-            // Integer microseconds avoid the rounded pts_time/scd.time text, especially in long recordings.
+            // Parse integer microseconds: the rounded pts_time text loses precision in long recordings.
             const match = /\bpts:\s*(-?\d+)/.exec(line);
             if (!match) return;
             const time = Number(match[1]) / 1_000_000 - source.startOffset;
@@ -51,7 +51,6 @@ export async function detectSceneCuts(source: ProbedSource, threshold: number, s
    return cuts;
 }
 
-/** Ranges come back in source time, already merged and limited to the source extent. */
 const rangeLimit = 10_000;
 function pushRange(ranges: DetectedRange[], start: number, end: number, duration: number): void {
    const from = Math.max(0, start);
@@ -67,9 +66,9 @@ function pushRange(ranges: DetectedRange[], start: number, end: number, duration
 }
 
 /**
- * Silent stretches of one audio track, at least `minimum` seconds long. Every channel must be
- * quieter than `noise` dB. The filter prints times with six significant digits, so its
- * timestamps start at the source origin to keep them as precise as possible.
+ * Silent stretches of one audio track, at least `minimum` seconds long, where every channel is
+ * quieter than `noise` dB. Timestamps start at the source origin because the filter prints only
+ * six significant digits.
  */
 export async function detectSilence(source: ProbedSource, audioIndex: number, noise: number, minimum: number, signal: AbortSignal): Promise<DetectedRange[]> {
    const stream = source.streams.find((item) => item.index === audioIndex && item.type === "audio");

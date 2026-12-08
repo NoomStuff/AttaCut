@@ -1,6 +1,5 @@
 import type { RendererError } from "../../../shared/bug-report";
 
-/** A render loop can throw every frame; the log keeps the first few and says when it stops. */
 const limit = 40;
 const repeatWindowMs = 10_000;
 

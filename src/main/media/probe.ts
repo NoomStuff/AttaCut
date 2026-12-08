@@ -75,7 +75,6 @@ export interface ProbedSource extends MediaSource {
    startOffset: number;
    fileIdentity?: { device: number; inode: number };
    media?: SourceMedia;
-   /** The original's file times, copied onto every export. */
    times?: { accessed: number; created: number };
    formatTags?: Record<string, string>;
 }
@@ -100,8 +99,7 @@ export async function probeSource(path: string, signal?: AbortSignal): Promise<P
    );
    let duration = Number(result.format.duration);
    if (!Number.isFinite(duration) || duration <= 0) {
-      // Streaming WebM and recordings with unfinished headers can still have a
-      // complete packet timeline. Scan only when the cheap header probe has no duration.
+      // Streaming WebM and unfinished recordings can lack a header duration; scan the packets instead.
       let end = 0;
       const start = Number(result.format.start_time) || 0;
       await runMedia("ffprobe", ["-v", "error", "-show_packets", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", fullPath], {
@@ -122,8 +120,7 @@ export async function probeSource(path: string, signal?: AbortSignal): Promise<P
       codec: stream.codec_name ?? "unknown",
       sampleRate: Number(stream.sample_rate) || 0,
       channels: stream.channels ?? 0,
-      // Matroska PCM can omit a layout label. One and two channels still have
-      // unambiguous mono/stereo defaults; do not guess multichannel ordering.
+      // Matroska PCM can omit the layout. Only mono and stereo have an unambiguous default.
       channelLayout: stream.channel_layout ?? (stream.channels === 1 ? "mono" : stream.channels === 2 ? "stereo" : ""),
       sampleAspectRatio: stream.sample_aspect_ratio ?? "",
       title: stream.codec_type === "audio" ? streamTitle(stream.tags) : (stream.tags?.["title"] ?? ""),
@@ -145,7 +142,7 @@ export async function probeSource(path: string, signal?: AbortSignal): Promise<P
       maxCll: "",
       dynamicHdr: stream.side_data_list?.some((item) => isDynamicHdrMetadata(item["side_data_type"])) ?? false,
       attachedPicture: stream.disposition?.["attached_pic"] === 1,
-      // MP4 stores chapters as a text track. It follows the chapters, never the data tracks.
+      // MP4 stores chapters as a text track.
       ...(stream.codec_type === "data" && stream.codec_tag_string === "text" ? { chapterTrack: true } : {}),
       disposition: stream.disposition ?? {},
    }));
@@ -199,8 +196,7 @@ export async function probeSource(path: string, signal?: AbortSignal): Promise<P
       video.dynamicHdr ||= sideData.some((item) => isDynamicHdrMetadata(item["side_data_type"]));
    }
    if (!video || video.width <= 0) throw new Error("This file does not contain a video track.");
-   // Still images probe as a one-frame video stream at a nominal rate. Nothing trimmable
-   // fits in under two frames, so refuse the import instead of letting export discover it.
+   // Still images probe as a one-frame video. Under two frames cannot be trimmed, so refuse at import.
    {
       const frames = video.frameRate > 0 ? duration * video.frameRate : duration < 0.1 ? 1 : Infinity;
       if (frames < 1.5) throw new Error("This file is a still image, not a video.");
@@ -270,7 +266,6 @@ const sourceLifetimes = new WeakMap<ProbedSource, AbortSignal>();
 export function setSourceLifetime(source: ProbedSource, signal: AbortSignal): void {
    sourceLifetimes.set(source, signal);
 }
-/** Opening and keyframe snapping share the same MP4 table parse. */
 function sampleTimes(source: ProbedSource, signal?: AbortSignal): Promise<SampleTimes | null> {
    let cached = sampleIndexes.get(source);
    if (!cached) {
@@ -321,9 +316,8 @@ export async function sourceKeyframes(source: ProbedSource, signal?: AbortSignal
       ],
       {
          signal,
-         // This scan reads every packet in the file, so its output must not be buffered;
          priority: "background",
-         // multi-hour recordings index as a stream instead of hitting the memory cap.
+         // Stream lines so multi-hour recordings do not hit the memory cap.
          onLines: (line) => {
             if (!line.includes("K")) return;
             const time = Number(line.split(",")[0]) - source.startOffset;
@@ -352,8 +346,7 @@ export async function packetsAround(source: ProbedSource, time: number, signal?:
    const window = mode === "seek" ? 12 : 30;
    const read = mode === "seek" ? 16 : 95;
    const cacheMap = mode === "seek" ? seekWindows : packetWindows;
-   // Analysis windows start a window before the time so cut prerolls land inside; seek windows
-   // only need to contain the target with a small forward margin for frame stepping.
+   // Analysis windows begin one window early so cut prerolls land inside the read.
    const begin = mode === "seek" ? Math.floor(Math.max(0, time) / window) * window : Math.floor(Math.max(0, time - window) / window) * window;
    let windows = cacheMap.get(source);
    if (!windows) {
@@ -368,7 +361,6 @@ export async function packetsAround(source: ProbedSource, time: number, signal?:
          .then((points) => {
             const entry = cache.get(begin);
             if (entry && entry.value === pending) entry.points = points.length;
-            // Bound retained timestamp objects as well as the number of windows.
             while ([...cache.values()].reduce((sum, value) => sum + value.points, 0) > 200_000) cache.delete(cache.keys().next().value!);
             return points;
          })

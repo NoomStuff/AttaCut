@@ -1,4 +1,4 @@
-/** Resume every pending cache/PCM consumer, including waits interrupted by another pause. */
+/** Resume wakes every waiter, including those a later pause interrupted. */
 export class WaveformGate {
    private paused = true;
    private closed = false;

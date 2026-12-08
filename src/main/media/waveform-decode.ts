@@ -27,7 +27,7 @@ export interface WaveformTimings {
    waitingMs: number;
 }
 
-/** Timestamp-aware audio scan or bounded region read, run in the waveform helper in Electron. */
+/** Timestamp-aware audio scan or bounded region read, run in the waveform helper. */
 export async function decodeWaveform(
    source: ProbedSource,
    tracks: number[],
@@ -63,8 +63,6 @@ export async function decodeWaveform(
    };
    // Prepared previews contain one mixed audio stream. Source stream numbers are invalid there.
    const indices = options.decodePath ? ["0:a:0"] : [...tracks].sort((a, b) => a - b).map((index) => `0:${index}`);
-   // Mix in the source layout before reducing to mono. Otherwise FFmpeg negotiates
-   // mono at amix and changes the gain of mono tracks mixed with stereo tracks.
    const layout = source.streams.filter((stream) => tracks.includes(stream.index)).sort((a, b) => (b.channels ?? 0) - (a.channels ?? 0))[0]?.channelLayout;
    const filters = alignedAudioFilters(indices, waveformSampleRate, layout, duration, from);
    await runMedia(
@@ -110,8 +108,8 @@ export async function decodeWaveform(
       }
    );
    encoder.finish();
-   // FFmpeg trims padded audio to a whole sample, which can land up to a bucket short of the
-   // rounded-up length the cache and timeline expect. That last sliver is padding: fill it silent.
+   // FFmpeg trims padded audio to whole samples, which can end up to a bucket short of the
+   // rounded-up length. That sliver is padding, so fill it with silence.
    const short = Math.ceil(to * rate) - firstBucket - buckets - encoder.buffered();
    if (to === source.duration && short > 0 && short <= 2) encoder.push(new Uint8Array(short * (waveformSampleRate / rate) * 2));
    await drain();

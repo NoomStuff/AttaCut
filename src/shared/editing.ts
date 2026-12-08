@@ -20,7 +20,6 @@ const savedDocumentInvariant = (document: { clips: Clip[]; selectedId: string | 
    (document.selectedId === null || document.clips.some((clip) => clip.id === document.selectedId));
 export const savedDocumentSchema = z.object(savedDocumentShape).refine(savedDocumentInvariant, "Saved clips are inconsistent.");
 export type SavedDocument = z.infer<typeof savedDocumentSchema>;
-/** Where the editor was looking: the playhead, and the timeline's visible span once it has drawn one. */
 export const sessionViewSchema = z.object({
    time: z.number().finite().nonnegative(),
    start: z.number().finite().nonnegative().optional(),

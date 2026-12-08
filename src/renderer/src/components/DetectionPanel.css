@@ -29,7 +29,7 @@
    padding-inline: 6px;
    white-space: nowrap;
 }
-/* Every mode keeps one row of options, so switching never moves the results. */
+/* Options keep a fixed height so switching modes never moves the results. */
 .detection-options {
    display: grid;
    grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -44,7 +44,7 @@
 .detection-option.wide {
    grid-column: 1 / -1;
 }
-/* Matches a segmented control's box and font, so every mode's options row has one height. */
+/* Match the segmented control's box so every mode's options row has one height. */
 .detection-hint {
    margin: 0;
    padding: 11px 0;

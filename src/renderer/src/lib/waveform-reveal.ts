@@ -14,7 +14,6 @@ export class WaveformReveal {
       this.target = seconds;
       this.started = now;
    }
-   /** Shows up to `seconds` at once, for peaks that were already stored. */
    jump(seconds: number): void {
       if (seconds <= this.target) return;
       this.from = seconds;

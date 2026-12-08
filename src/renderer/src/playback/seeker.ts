@@ -26,8 +26,7 @@ export class PlaybackSeeker {
       this.progressListeners.add(listener);
       return () => this.progressListeners.delete(listener);
    };
-   /** Counts frames the pipeline produced, so a wait indicator keyed on it can tell a stall
-       from continuous skimming, which keeps a request pending without dropping frames. */
+   /** Counts frames produced, so a wait indicator can tell a stall from continuous skimming. */
    private bumpProgress(): void {
       this.progressCount++;
       this.progressListeners.forEach((listener) => listener());
@@ -121,7 +120,6 @@ export class PlaybackSeeker {
    }
    private flush(): void {
       const video = this.video;
-      // One resolve at a time: a seek arriving mid-resolve waits for it, then flushes below.
       if (!video?.readyState || video.seeking || this.scheduled || this.resolving || this.requested === null) return;
       const time = this.requested;
       const direction = this.requestedDirection;

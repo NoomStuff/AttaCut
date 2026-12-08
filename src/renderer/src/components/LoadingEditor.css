@@ -1,7 +1,6 @@
 .loading-editor-dock {
    width: 100%;
 }
-/* The stand-in timeline uses the real classes but takes no input. */
 .loading-editor-dock .timeline-viewport,
 .loading-editor-dock .clip-range {
    cursor: default;

@@ -1,10 +1,7 @@
-// Native splash for AcroClip, AttaCut and Deduup. This file is shared line for line;
-// identity.cs beside it holds the app's name, colours and runtime executable. Both are
-// compiled with the .NET Framework csc.exe that ships with Windows, so they must stay
-// C# 5 compatible.
+// Shared with AcroClip and Deduup. identity.cs beside it holds the app's name, colors and runtime
+// executable. Compiled with the .NET Framework csc.exe that ships with Windows, so keep it C# 5 compatible.
 //
-// The packaged product executable is this launcher. It shows the splash at once, starts
-// the Electron runtime beside it and closes when the app reports its own window ready.
+// The packaged product executable is this launcher. It shows the splash at once and closes when the app reports its window ready.
 //
 // Usage:
 //   <App>.exe [app arguments]                 Launcher: show the splash, start <App>-app.exe.
@@ -16,8 +13,7 @@
 //                                             is long gone without either.
 //   <App>.exe <iconPath> <signalPath>         Wait: show until the signal file exists.
 //
-// Every mode starts above other windows, then drops to the top of the normal ones so the
-// user can bring another window over it.
+// Every mode starts topmost, then drops to normal z-order so another window can come over it.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -78,8 +74,7 @@ internal sealed class Splash : Form
         DoubleBuffered = true;
         BackColor = Identity.Background;
         Size = new Size(Scaled(216), Scaled(148));
-        // The portable stub's extraction window centers on the screen bounds; matching it
-        // exactly makes the handover from static image to animated splash seamless.
+        // The portable stub's extraction window is centered on the screen, so this matches it for a seamless handover.
         Rectangle area = Screen.PrimaryScreen.Bounds;
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
 
@@ -91,8 +86,7 @@ internal sealed class Splash : Form
             }
         }
 
-        // An app that was launched directly bounds the splash by its own lifetime; a
-        // launcher whose app could not be started closes at once instead of hanging.
+        // A launcher whose app could not start closes at once instead of hanging.
         if (launchExe != null)
         {
             isLauncher = true;
@@ -104,7 +98,7 @@ internal sealed class Splash : Form
         lifetime = new Timer();
         lifetime.Interval = LifetimeMs;
         lifetime.Tick += delegate { Close(); };
-        if (child == null) lifetime.Start(); // Only for the orphan-prone wait and update modes.
+        if (child == null) lifetime.Start(); // Wait and update modes have no child process to end them.
 
         doneTimer = new Timer();
         doneTimer.Interval = 40;
@@ -112,24 +106,21 @@ internal sealed class Splash : Form
         {
             bool signalled = signalPath != null && File.Exists(signalPath);
             bool exited = child != null && child.HasExited;
-            // Launcher mode also closes when the app spawn failed outright (child == null),
-            // so a broken install fails fast instead of showing a splash forever.
+            // A failed app start closes the splash, so a broken install does not show a splash forever.
             if (!signalled && !exited && (child != null || !isLauncher)) return;
             if (exited) childExitCode = child.ExitCode;
-            // A runtime that exits cleanly before its window is ready handed the arguments to
-            // the instance already running. Explorer gave this launcher the right to take the
-            // foreground, and by the time the request reaches the running window Windows can
-            // refuse it there and only flash its taskbar button. So the launcher raises it.
+            // A runtime that exits cleanly before its window is ready handed its arguments to a running
+            // instance. Windows can refuse that instance foreground rights and only flash its taskbar button,
+            // so the launcher raises the window.
             if (exited && !signalled && childExitCode == 0) Foreground.RaiseRunning(launchExe, child.Id);
-            // The same grant can lapse while a cold start loads, which leaves the new window
-            // behind the folder it was opened from.
+            // The grant can lapse during a cold start, which leaves the new window behind the folder it opened from.
             if (signalled && !exited && child != null) Foreground.RaiseLaunched(child);
             if (watch != null) watch.Finish(true);
             Close();
         };
         doneTimer.Start();
 
-        // The handover alone can miss, and the update splash must never outstay the app.
+        // The handover can miss, so the watch timer also closes the update splash.
         watchTimer = new Timer();
         watchTimer.Interval = 250;
         watchTimer.Tick += delegate
@@ -151,14 +142,13 @@ internal sealed class Splash : Form
                 float target = watch != null ? watch.Progress : AfterUpdateStart + 0.08f * UpdateWatch.Ease(clock.ElapsedMilliseconds / 3000f);
                 if (target > progress) progress += (target - progress) * 0.18f;
             }
-            // Repaint the whole window: the arc stroke overhangs the spin rect, and a
-            // rect-limited invalidate leaves trails of every previous frame behind.
+            // Repaint the whole window. The arc stroke overhangs the spin rect, so a partial repaint leaves trails.
             Invalidate();
         };
         spinTimer.Start();
     }
 
-    // The launcher draws over an update splash at the same spot, then tells it to go.
+    // Tells a waiting update splash at the same spot to close.
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -185,16 +175,14 @@ internal sealed class Splash : Form
             NativeLaunch.StartupInfo startup = new NativeLaunch.StartupInfo();
             startup.Size = Marshal.SizeOf(typeof(NativeLaunch.StartupInfo));
             Environment.SetEnvironmentVariable(Identity.SignalVariable, signalPath ?? "");
-            // Explorer gives this launcher foreground permission. Transfer it before
-            // Electron runs, including before its single-instance notification grants
-            // that permission to an already-running instance.
+            // Pass Explorer's foreground permission to the runtime before it runs. Otherwise its
+            // single-instance handoff can give that permission to the already-running instance.
             StringBuilder command = new StringBuilder("\"" + full + "\" " + (childArguments ?? ""));
             if (!NativeLaunch.CreateProcess(full, command, IntPtr.Zero, IntPtr.Zero, false,
                 NativeLaunch.CreateSuspended, IntPtr.Zero, Path.GetDirectoryName(full), ref startup, out created)) return null;
             NativeLaunch.AllowSetForegroundWindow(created.ProcessId);
             Process process = Process.GetProcessById((int)created.ProcessId);
-            // Retain a managed handle before a second instance can exit. The splash
-            // still needs to read its exit code after the native handles close.
+            // Keep a managed handle, because a second instance can exit before the splash reads its exit code.
             IntPtr retainedHandle = process.Handle;
             if (NativeLaunch.ResumeThread(created.Thread) == UInt32.MaxValue)
             {
@@ -225,7 +213,7 @@ internal sealed class Splash : Form
     {
         if (disposing)
         {
-            // The launcher's STA wait for the app pumps messages, so live timers would tick all session.
+            // The launcher's STA wait pumps messages, so live timers would keep ticking for the whole session.
             if (spinTimer != null) spinTimer.Dispose();
             if (doneTimer != null) doneTimer.Dispose();
             if (lifetime != null) lifetime.Dispose();
@@ -257,7 +245,7 @@ internal sealed class Splash : Form
         get
         {
             CreateParams parameters = base.CreateParams;
-            parameters.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE, so focus stays where it was.
+            parameters.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE: the splash never takes focus.
             return parameters;
         }
     }
@@ -483,7 +471,7 @@ internal sealed class UpdateWatch : IDisposable
                 }
                 catch
                 {
-                    // Processes that exit or deny access while listed are not the updated app.
+                    // Processes can exit or deny access between listing and inspection.
                 }
             }
         }
@@ -541,8 +529,7 @@ internal static class Foreground
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr window);
 
-    // Raises the window of the runtime that is already running from the same install, never
-    // one from another install or the runtime that just handed off.
+    // Raises the running runtime window from this install. Skips other installs and the runtime that just handed off.
     internal static void RaiseRunning(string runtimeExe, int handedOffFrom)
     {
         IntPtr window = IntPtr.Zero;
@@ -574,7 +561,6 @@ internal static class Foreground
         Raise(window);
     }
 
-    // Raises the window the launched runtime just showed, unless it already has the foreground.
     internal static void RaiseLaunched(Process child)
     {
         IntPtr window;
@@ -597,8 +583,8 @@ internal static class Foreground
     {
         if (IsIconic(window)) ShowWindow(window, Restore);
         if (SetForegroundWindow(window)) return;
-        // Joining the foreground thread's input queue lets the activation through when the
-        // grant from Explorer has already lapsed. The queues are separated straight after.
+        // Joining the foreground thread's input queue lets activation through after Explorer's grant lapses.
+        // The queues are detached right after.
         uint ignored;
         uint foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
         uint thread = GetCurrentThreadId();
@@ -659,10 +645,8 @@ internal static class Program
     [DllImport("user32.dll")]
     private static extern bool SetProcessDPIAware();
 
-    // Launcher mode is picked when the sibling runtime exists: the splash shows at once,
-    // the app starts with a fresh signal path in its environment, every command-line
-    // argument is forwarded untouched, and the process waits for the app so packaging
-    // wrappers that ExecWait this launcher see its real exit code.
+    // Launcher mode runs when the sibling runtime exists. It forwards every argument and waits for the app,
+    // so wrappers that ExecWait this launcher see its real exit code.
     [STAThread]
     private static int Main(string[] args)
     {
@@ -672,7 +656,7 @@ internal static class Program
 
         string selfDir = Path.GetDirectoryName(Application.ExecutablePath);
         string appExe = Path.Combine(selfDir, Identity.RuntimeExe);
-        // One fixed path per app: an update splash waits for it, the next launcher writes it.
+        // One fixed path per app, shared by the update splash and the next launcher.
         string handover = Path.Combine(Path.GetTempPath(), Identity.Slug + "-update-splash.signal");
 
         string icon;
@@ -696,7 +680,7 @@ internal static class Program
         }
         else if (File.Exists(appExe))
         {
-            // Command invocations, like saving a clip from a hotkey tool, start without a splash.
+            // Quiet command invocations, such as a hotkey tool saving a clip, skip the splash.
             if (Array.Exists(args, delegate(string argument) { return Array.IndexOf(Identity.QuietArguments, argument) >= 0; }))
             {
                 Process quiet = Splash.Launch(appExe, null, JoinQuoted(args));

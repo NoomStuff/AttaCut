@@ -138,18 +138,14 @@ export function Modal({
          dialog.close();
       };
    }, []);
-   // Play the exit animation before the panel unmounts. The dialog itself closes natively
-   // right away: its backdrop ignores pointer-events while fading and would swallow a click
-   // aimed at the app behind it.
+   // The dialog closes natively at once: its fading backdrop would swallow clicks meant for the app behind it.
    const requestClose = () => {
       if (closing || closeDisabled) return;
       setClosing(true);
       ref.current?.close();
       timer.current = window.setTimeout(onClose, 140);
    };
-   // A click fires wherever the pointer came up, so a drag that starts inside the panel and
-   // releases on the backdrop would look like an outside click. Only a press that started
-   // outside may close.
+   // A drag that starts inside and ends on the backdrop fires a click there, so only presses that began outside may close.
    const downOutside = useRef(false);
    const outside = (event: ReactMouseEvent<HTMLDialogElement>) => {
       const rect = event.currentTarget.getBoundingClientRect();
@@ -183,7 +179,7 @@ export function Modal({
       </dialog>
    );
 }
-/** How far the switch thumb travels between off and on, in px. Matches Controls.css. */
+/** Thumb travel in px. Keep in sync with translateX in Controls.css. */
 const switchTravel = 16;
 
 export function Toggle({
@@ -236,12 +232,10 @@ export function Toggle({
             aria-describedby={description ? descriptionId : undefined}
             checked={checked}
             disabled={disabled}
-            // React reports a checkbox change even for a prevented click, so the click that
-            // ends a drag is ignored here and React restores the controlled value.
+            // React fires onChange for the click that ends a drag, so that click is ignored.
             onChange={(event) => {
                if (!swallowClick.current) onChange(event.target.checked);
             }}
-            // Dragging the thumb sets whichever side it is released past; a plain press still toggles.
             onPointerDown={(event) => {
                if (disabled || event.button !== 0) return;
                swallowClick.current = false;
@@ -264,7 +258,7 @@ export function Toggle({
                release();
                if (!current.moved) return;
                swallowClick.current = true;
-               // Applied once the click that follows has been ignored.
+               // Deferred so the click after the drag is ignored first.
                const next = current.position > switchTravel / 2;
                window.setTimeout(() => {
                   swallowClick.current = false;

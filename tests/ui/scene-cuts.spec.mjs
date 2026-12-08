@@ -176,7 +176,6 @@ test("silence and black frames remove parts of clips, with excluded ranges kept"
    await dialog.screenshot({ path: testInfo.outputPath("black-frames.png") });
    await dialog.getByRole("checkbox").last().uncheck();
    await expect(dialog.getByText("1 selected", { exact: true })).toBeVisible();
-   // Switching away and back keeps the finished scan and the excluded range.
    await modes.getByRole("button", { name: "Scene cuts", exact: true }).click();
    await expect(dialog.getByRole("button", { name: "Split clips", exact: true })).toBeVisible();
    await modes.getByRole("button", { name: "Black frames", exact: true }).click();

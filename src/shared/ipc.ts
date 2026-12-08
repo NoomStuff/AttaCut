@@ -65,7 +65,7 @@ interface IpcResponses {
 }
 export type IpcCalls = { [K in keyof IpcResponses]: { request: z.input<(typeof ipcRequestSchemas)[K]>; response: IpcResponses[K] } };
 export type IpcRequest<K extends keyof IpcCalls> = z.output<(typeof ipcRequestSchemas)[K]>;
-/** Push and fire-and-forget channels. Names live here so a rename cannot silently break a listener. */
+/** Names live here so a rename cannot silently break a listener. */
 export const IpcEvents = {
    jobProgress: "export:progress",
    updateStatus: "update:status",

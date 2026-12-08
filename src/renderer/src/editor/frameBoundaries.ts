@@ -5,7 +5,6 @@ import type { MediaSource } from "../../../shared/types";
 import type { EditAction, EditDocument } from "./model";
 import { errorText, isCancellation } from "../lib/errors";
 
-/** Pointer requests remain immediate. A committed edit resolves once to source timestamps. */
 export function useFrameBoundaries(
    source: MediaSource | null,
    document: EditDocument,
@@ -36,12 +35,11 @@ export function useFrameBoundaries(
             if (!current) return;
             for (const clip of document.clips) {
                if ((times.get(clip.end) ?? clip.end) <= (times.get(clip.start) ?? clip.start)) {
-                  onError("This clip is shorter than one source frame. Move a boundary before exporting.");
+                  onError("This clip is shorter than one frame of video. Move a boundary before exporting.");
                   return;
                }
             }
-            // Commit accepted boundaries before moving the clock to them. Otherwise a
-            // rounded start can briefly look like a gap and unmount the editing fields.
+            // Commit boundaries before moving the clock, or a rounded start can briefly look like a gap and unmount the editing fields.
             flushSync(() => {
                dispatch({ type: "resolve", document, times });
                onResolved(times);

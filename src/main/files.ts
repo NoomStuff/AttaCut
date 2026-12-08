@@ -2,7 +2,6 @@ import { copyFile, rename, stat } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { resolve } from "node:path";
 
-/** File stats, or null when nothing exists at the path. Every other failure still throws. */
 export async function statOrNull(path: string): Promise<Stats | null> {
    try {
       return await stat(path);
@@ -17,7 +16,6 @@ export function pathKey(path: string): string {
    return process.platform === "win32" ? path.toLowerCase() : path;
 }
 
-/** Whether two paths name the same location, the way the platform compares them. */
 export function samePath(a: string, b: string): boolean {
    return pathKey(resolve(a)) === pathKey(resolve(b));
 }

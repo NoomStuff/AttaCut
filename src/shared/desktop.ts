@@ -19,7 +19,6 @@ export interface AvailableUpdate {
    name: string;
    url: string;
    mode: "automatic" | "download" | "releases";
-   /** A previous restart did not install this version; the app offers the manual route. */
    notApplied?: boolean;
 }
 export interface UpdateStatus {
@@ -29,7 +28,6 @@ export interface UpdateStatus {
    percent: number | null;
    message?: string;
    path?: string;
-   /** Set while an explicit restart waits for the running export to finish. */
    waitingFor?: "export";
 }
 export interface DesktopApi {
@@ -57,7 +55,6 @@ export interface DesktopApi {
    recentFiles(): Promise<RecentEntry[]>;
    removeRecentFile(path: string): Promise<void>;
    clearRecentFiles(): Promise<void>;
-   /** The cuts a recent video was last left with. */
    recentSession(path: string): Promise<SavedSession | null>;
    onRecentFilesChanged(listener: () => void): () => void;
    saveProject(session: SessionInput, saveAs?: boolean): Promise<SavedSession | null>;
@@ -77,7 +74,6 @@ export interface DesktopApi {
    keyframes(sourceId: string): Promise<number[]>;
    autoDetectCuts(request: { sourceId: string; requestId: string; threshold: number }): Promise<number[]>;
    detectRanges(request: { sourceId: string; requestId: string; detection: RangeDetection }): Promise<DetectedRange[]>;
-   /** Cancels a scene or range scan by its request id. */
    cancelDetection(requestId: string): Promise<void>;
    writeClipboard(text: string): Promise<void>;
    scrubAudio(sourceId: string, streamIndices: number[], time?: number): Promise<ScrubAudio | null>;
@@ -110,7 +106,6 @@ export interface DesktopApi {
    openExternal(url: string): Promise<void>;
    openNotices(): Promise<void>;
    exportDiagnostics(): Promise<boolean>;
-   /** Saves a zip of the logs where the user picks. Resolves with its path, or null when cancelled. */
    exportLogs(): Promise<string | null>;
    /** Saves the logs to Downloads, shows them, and opens the bug form on GitHub. */
    reportBug(): Promise<string>;

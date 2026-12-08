@@ -15,9 +15,7 @@ export interface KeyframeOptions {
 }
 
 /**
- * Keyframes of the active source for snapping. An explicit request (snapping) reads
- * immediately; otherwise the read waits for the preview to decode and an idle slot.
- * Keyframes stay cached per source until the source changes.
+ * Keyframes of the active source for snapping. An explicit snapping request reads them at once. Otherwise the read waits for the preview to decode and an idle slot.
  */
 export function useKeyframes({ source, snapping, loading, preparing, videoRef, onError }: KeyframeOptions): { keyframes: number[]; reading: boolean } {
    const [keyframes, setKeyframes] = useState<number[]>([]);

@@ -93,7 +93,6 @@ exit "$status"
 const missingTools = (): string[] =>
    ["xvfb-run", "openbox", "xprop", "dbus-run-session", "pactl"].filter((tool) => spawnSync("sh", ["-c", `command -v ${tool}`]).status !== 0);
 
-// Runs a command on a private X display, audio server and D-Bus session. Linux only.
 export function runOnPrivateDesktop(command: string[], extraEnv: NodeJS.ProcessEnv = {}): number {
    if (process.platform !== "linux") {
       throw new Error("A private local desktop needs Linux with Xvfb. Use the remote commands in TESTING.md on this OS.");

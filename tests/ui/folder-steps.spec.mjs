@@ -27,7 +27,6 @@ test("steps through the folder in name order and keeps each video's cuts", async
    await expect.poll(() => videoName(page)).toBe("clip 10.mp4");
    await waitForVideo(page);
    await expect(page.locator(".timeline-track .clip-range")).toHaveCount(1);
-   // The last video has nothing after it.
    await expect(page.locator(".folder-step.next")).toHaveCount(0);
 
    await page.keyboard.press("PageUp");

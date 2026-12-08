@@ -1,7 +1,5 @@
 /**
- * Audio scrubbing: short bursts from the playhead while the picture is paused, so trimming
- * and stepping are audible. Runs through WebAudio beside the video element, which stays
- * untouched; bursts are cut short the moment real playback starts.
+ * Audio scrubbing: short bursts from the playhead while the picture is paused, so trimming and stepping are audible. Runs through WebAudio beside the video element, which stays untouched. Bursts stop the moment real playback starts.
  */
 import type { ScrubAudio } from "../../../shared/types";
 import { scrubChunkSeconds } from "../../../shared/media";

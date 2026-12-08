@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Bootstrap, ExportJob, RecoveredExport, SourceFileStatus } from "../../../shared/types";
 
-/** One desktop subscription lifetime, with callbacks that read the current editor. */
 export function useDesktopLifecycle({
    onBootstrap,
    onJob,

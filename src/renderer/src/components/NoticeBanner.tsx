@@ -6,7 +6,6 @@ import { useExitValue } from "../lib/motion";
 
 const icons = { error: faCircleExclamation, warning: faTriangleExclamation, info: faCircleInfo };
 
-/** Errors interrupt work and get the red banner; warnings and info explain a recoverable state. */
 export function NoticeBanner({ notice, action, onDismiss }: { notice: EditorNotice | null; action?: ReactNode; onDismiss: () => void }) {
    const presence = useExitValue(notice, 190);
    if (!presence.mounted || !presence.value) return null;

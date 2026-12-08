@@ -9,11 +9,7 @@ import { samePath, statOrNull } from "./files.ts";
 
 const document = z.object({ version: z.literal(1), files: z.array(z.unknown()) });
 
-/**
- * Recently opened videos and projects, newest first. Kept apart from settings.json:
- * the renderer owns preferences and rewrites them whole, while only the main process
- * learns when a file actually opened.
- */
+/** Recently opened videos and projects, newest first. Kept apart from settings.json, which the renderer rewrites whole. */
 export class RecentFiles {
    files: RecentFile[] = [];
    private writes: Promise<void> = Promise.resolve();
@@ -48,10 +44,7 @@ export class RecentFiles {
       this.files = [entry, ...this.files.filter((item) => !samePath(item.path, file.path))].slice(0, recentFileLimit);
       return this.changed();
    }
-   /**
-    * Stores a video's current cuts on its entry. A video that isn't listed yet, like one
-    * reached by stepping through its folder, joins the list once its timeline is edited.
-    */
+   /** Stores a video's cuts on its entry. An unlisted video joins the list once its timeline is edited. */
    keep(session: SavedSession): Promise<void> {
       if (session.project) {
          const project = this.files.find((item) => item.kind === "project" && samePath(item.path, session.project!.path));
@@ -69,11 +62,9 @@ export class RecentFiles {
       const path = resolve(session.path);
       return this.add({ path, name: basename(path), directory: dirname(path), duration: session.duration ?? 0, kind: "video", session: stored });
    }
-   /** Where a project was last looked at. */
    projectView(path: string): SessionView | null {
       return this.files.find((item) => item.kind === "project" && samePath(item.path, path))?.view ?? null;
    }
-   /** The cuts a video was last left with. */
    session(path: string): SavedSession | null {
       const entry = this.files.find((item) => item.kind === "video" && samePath(item.path, path));
       const parsed = entry?.session === undefined ? null : sessionStorageSchema.safeParse(entry.session);
@@ -99,7 +90,7 @@ export class RecentFiles {
    flush(): Promise<void> {
       return this.writes;
    }
-   /** `listed` is false when only stored cuts changed, which nothing showing the list needs to hear about. */
+   /** `listed` false skips the change event, since only stored cuts changed. */
    private changed(listed = true): Promise<void> {
       const files = this.files;
       if (listed) for (const listener of this.listeners) listener(files);
@@ -119,7 +110,7 @@ export class RecentFiles {
    }
 }
 
-/** Anything other than the single clip across the whole video that a new timeline starts as. */
+/** True unless the timeline is the single full-length clip a new timeline starts with. */
 function edited(session: SavedSession): boolean {
    const [first, ...rest] = session.clips;
    return !first || rest.length > 0 || first.start > 0 || (session.duration !== undefined && Math.abs(first.end - session.duration) > 1e-6);

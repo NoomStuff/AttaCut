@@ -18,7 +18,7 @@ export class SourceProbe {
    /** Background reads of the files next to the open one, so stepping to them skips ffprobe. */
    private readonly neighbors = new Map<string, Promise<unknown>>();
 
-   /** Start known startup input while Chromium loads the editor. No source is activated. */
+   /** Probes the startup file while Chromium loads the editor. Nothing is activated. */
    prefetch(path: string): Promise<void> {
       const fullPath = resolve(path);
       if (this.warming?.path === fullPath) return this.warming.work;

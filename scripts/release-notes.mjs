@@ -1,5 +1,4 @@
-// Release notes: the commits since the previous release, one line each. Shared line for
-// line by AcroClip, AttaCut and Deduup.
+// Release notes: the commits since the previous release, one line each. Shared with AcroClip and Deduup.
 //
 // Usage: bun scripts/release-notes.mjs <tag> <commit>   (needs the gh CLI and GH_REPO)
 import { execFileSync } from "node:child_process";
@@ -13,7 +12,7 @@ import process from "node:process";
 export async function releaseNotes({ tag, commit, api }) {
    /** @type {{ tag_name: string, draft: boolean, prerelease: boolean }[]} */
    const releases = await api("releases?per_page=100");
-   // Releases list newest first. Skip this version's own draft and source prereleases.
+   // Releases come newest first, so the first match is the latest published release before this one.
    const previous = releases.find((release) => !release.draft && !release.prerelease && release.tag_name !== tag && /^v\d+\.\d+\.\d+$/.test(release.tag_name));
    if (!previous) return "";
    /** @type {{ commits: { sha: string, parents: unknown[], commit: { message: string } }[] }} */
@@ -22,7 +21,7 @@ export async function releaseNotes({ tag, commit, api }) {
       comparison.commits
          .filter((entry) => entry.parents.length < 2)
          .map((entry) => ({ sha: entry.sha, subject: entry.commit.message.split("\n")[0]?.trim() ?? "" }))
-         // A version-only commit is the release itself, not a change in it.
+         // The version bump commit is not a change, so leave it out.
          .filter((entry) => entry.subject && !/^Release \d+\.\d+\.\d+$/.test(entry.subject))
          .map((entry) => `- ${entry.subject} (${entry.sha.slice(0, 7)})`)
          .join("\n")

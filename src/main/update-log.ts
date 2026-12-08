@@ -11,9 +11,8 @@ export interface UpdateLogger {
 const limit = 1024 * 1024;
 
 /**
- * electron-updater narrates which install path it takes (direct spawn, elevate.exe or the
- * interactive fallback). Writes are synchronous so the final lines before quitAndInstall
- * reach the disk even though the process exits immediately afterwards.
+ * electron-updater logs which install path it takes. Writes are synchronous so the last lines
+ * before quitAndInstall reach disk.
  */
 export function createUpdateLog(directory: string): UpdateLogger & { path: string } {
    const path = join(directory, "updater.log");

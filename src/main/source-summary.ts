@@ -32,10 +32,7 @@ function stream(stream: MediaStream): string {
    return parts.join(" ");
 }
 
-/**
- * The shape of a source for the log: container, length, size and each stream's codec.
- * Never the file name, track titles or tags, which can say more about the user than the bug.
- */
+/** Never includes the file name, track titles or tags, since they can identify the user. */
 export function describeSource(source: Pick<MediaSource, "extension" | "duration" | "size" | "streams">): string {
    const streams = source.streams.map(stream);
    const counted = streams.reduce<Array<[string, number]>>((groups, text) => {

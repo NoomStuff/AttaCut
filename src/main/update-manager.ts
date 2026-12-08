@@ -1,5 +1,4 @@
-// Shared updater core. AcroClip, AttaCut and Deduup carry this file line for line, apart
-// from the imports and the app block below. Copy every change to all three apps.
+// Shared with AcroClip and Deduup. Only the imports and the app block differ, so copy every change to all three.
 import { app, net } from "electron";
 import { createHash } from "node:crypto";
 import { constants, existsSync } from "node:fs";
@@ -11,12 +10,10 @@ import type { AvailableUpdate, UpdateStatus } from "../shared/types.ts";
 import { isPackagedApp } from "./identity.ts";
 import { showUpdateSplash } from "./splash.ts";
 
-// App block: the only lines that differ between the apps.
 const product = "AttaCut";
 const repository = "NoomStuff/AttaCut";
 const testFlag = "ATTACUT_TESTING";
 const testServerVariable = "ATTACUT_TEST_UPDATE_SERVER";
-// End of the app block.
 
 const releaseSchema = z.object({
    tag_name: z.string(),
@@ -51,7 +48,7 @@ export function isNewerVersion(candidate: string, current: string): boolean {
    return false;
 }
 
-/** Isolated update tests serve releases and the feed locally. Only test launches may redirect them, and only to loopback. */
+/** Only test launches may point updates at a loopback server, so release traffic cannot be redirected. */
 export function testUpdateServer(environment: NodeJS.ProcessEnv = process.env): string | null {
    const server = environment[testServerVariable];
    if (environment[testFlag] !== "1" || !server) return null;
@@ -66,7 +63,7 @@ export function testUpdateServer(environment: NodeJS.ProcessEnv = process.env): 
 export function updateEndpoints(environment: NodeJS.ProcessEnv = process.env): { releases: string; feed: string } {
    const server = testUpdateServer(environment);
    if (server) return { releases: `${server}/releases/latest`, feed: `${server}/feed/` };
-   // The feed is the newest release's latest.yml, through GitHub's latest-release redirect.
+   // The feed is latest.yml from the newest release, via GitHub's latest-release redirect.
    return { releases: `https://api.github.com/repos/${repository}/releases/latest`, feed: `https://github.com/${repository}/releases/latest/download/` };
 }
 
@@ -81,7 +78,7 @@ export async function fetchAvailableUpdate(
    });
    if (!response.ok) throw new Error(`Update check failed with ${response.status}.`);
    const release = releaseSchema.parse(await response.json());
-   // The release page opens in the browser, so it must be one of this project's releases.
+   // The release page opens in the browser, so only this repository's release URLs are accepted.
    if (!testUpdateServer() && !release.html_url.startsWith(`https://github.com/${repository}/releases/`))
       throw new Error("The update check returned an unexpected release URL.");
    const version = release.tag_name.replace(/^v/, "");
@@ -95,7 +92,7 @@ export function updateMode(): AvailableUpdate["mode"] {
    if (process.platform === "win32")
       return process.env["PORTABLE_EXECUTABLE_FILE"] ? "download" : existsSync(join(process.resourcesPath, "app-update.yml")) ? "automatic" : "releases";
    if (process.platform === "linux") return process.env["APPIMAGE"] && existsSync(join(process.resourcesPath, "app-update.yml")) ? "automatic" : "releases";
-   // Mac builds are unsigned, and Squirrel.Mac only updates signed apps. Mac users get the release page.
+   // Squirrel.Mac only updates signed apps, and Mac builds are unsigned, so Mac users get the release page.
    return "releases";
 }
 
@@ -104,10 +101,9 @@ interface Spawner {
 }
 
 /**
- * NSIS checks its own CRC before running, and for an installer this size it shows a
- * "verifying installer" window even under /S. electron-updater has already verified the
- * installer's SHA-512 after downloading it, so the update run skips that second check.
- * Installers started by hand keep it. Applies to the direct and elevate.exe launches alike.
+ * Skips the NSIS CRC check on update runs. electron-updater already verified the installer's
+ * SHA-512, and NSIS would otherwise show a "verifying installer" window even under /S.
+ * Installers started by hand keep the check.
  */
 export function skipInstallerCrc(updater: unknown): void {
    const target = updater as Spawner;
@@ -139,12 +135,10 @@ export class UpdateManager {
       this.log = log;
    }
 
-   /** Sends a status to the app. Apps also report their own install phases through it. */
    emit(status: UpdateStatus): void {
       this.changed(status);
    }
 
-   /** The version an explicit restart would install. */
    get readyUpdate(): AvailableUpdate | null {
       return this.isReady ? this.current : null;
    }
@@ -164,16 +158,14 @@ export class UpdateManager {
       this.automaticRunning = true;
       this.automaticVersion = update.version;
       try {
-         // The CommonJS module arrives under default in some loaders.
+         // Some loaders expose the CommonJS module under default.
          const module = (await import("electron-updater")) as { autoUpdater?: AppUpdater; default?: { autoUpdater?: AppUpdater } };
          const updater = module.autoUpdater ?? module.default?.autoUpdater;
          if (updater === undefined) throw new Error("electron-updater is unavailable.");
          this.updater = updater;
-         // GitHub's download host does not answer multi-range requests, so a differential
-         // download fetches its changed blocks one range at a time.
+         // GitHub's download host does not answer multi-range requests, so differential downloads fetch one range at a time.
          updater.setFeedURL({ provider: "generic", url: updateEndpoints().feed, useMultipleRangeRequest: false });
-         // Install failures are otherwise invisible: electron-updater falls back to
-         // elevation or an interactive installer without telling the app why.
+         // Logging matters: electron-updater falls back to elevation or an interactive installer without saying why.
          updater.logger = {
             info: (message?: unknown) => this.log(`updater: ${String(message)}`),
             warn: (message?: unknown) => this.log(`updater warning: ${String(message)}`),
@@ -181,8 +173,7 @@ export class UpdateManager {
          };
          updater.autoDownload = true;
          updater.autoInstallOnAppQuit = false;
-         // electron-updater exposes a module singleton: wiring the listeners once keeps
-         // repeated update offers from stacking duplicate progress and error handlers.
+         // electron-updater is a module singleton, so wiring listeners once stops repeated offers from stacking handlers.
          if (!this.automaticWired) {
             this.automaticWired = true;
             if (process.platform === "win32") skipInstallerCrc(updater);
@@ -251,9 +242,9 @@ export class UpdateManager {
       }
       this.installFailed = failed;
       this.log(`updater: restarting from ${app.getVersion()} to install ${version}`);
-      // The splash covers the seconds the silent installer runs with no app on screen.
+      // The splash covers the silent installer run, when no app window is on screen.
       showUpdateSplash(installer ?? null);
-      // Silent, then relaunch: the NSIS installer receives --updated /S --force-run.
+      // Installs silently and relaunches. The NSIS installer gets --updated /S --force-run.
       updater.quitAndInstall(true, true);
    }
 
@@ -263,8 +254,7 @@ export class UpdateManager {
       this.busy = true;
       let temporary: string | null = null;
       let temporaryOwned = false;
-      // A stalled connection must not pin the download slot forever: the watchdog aborts
-      // after 30 seconds without progress, so the user can retry.
+      // The watchdog aborts after 30 seconds without progress, so a stalled connection cannot hold the download slot.
       const abort = new AbortController();
       const guarded = <T>(work: Promise<T>): Promise<T> =>
          new Promise<T>((resolve, reject) => {
@@ -331,8 +321,7 @@ export class UpdateManager {
             await file.close();
          }
          if (hash.digest("hex").toLowerCase() !== expectedHash.toLowerCase()) throw new Error("The download was damaged. Download it again.");
-         // Publish without overwriting a file created while the download was in flight.
-         // Downloads can live on a filesystem without hard links; both methods refuse an existing file.
+         // Publish without overwriting a file created mid-download. Some filesystems lack hard links, so fall back to an exclusive copy.
          try {
             await link(temporary, destination);
          } catch (error) {

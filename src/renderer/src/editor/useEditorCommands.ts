@@ -30,7 +30,6 @@ interface EditorViewActions {
    checkForUpdates: () => void;
 }
 
-/** Builds the same guarded actions for menus, buttons and shortcuts. */
 export function useEditorCommands({
    session,
    editing,
@@ -87,16 +86,15 @@ export function useEditorCommands({
          return;
       }
       const time = clock.get();
-      // Request first: a seek made for playback skips the exact frame lookup a paused seek waits on.
+      // Request playback first. A seek made for playback skips the exact frame lookup that a paused seek waits on.
       playback.request(true);
       if (preferences.keptOnly && editor.document.clips.length) {
          const target = nextKeptTime(editor.document.clips, time) ?? editor.document.clips[0]!.start;
          if (target !== time) seeker.seek(target, true);
       } else if (source && time >= source.duration - 0.02) seeker.seek(0, true);
    };
-   // A pure bounds edit animates the clip to its new shape, undo and redo included, so a
-   // trimmed edge visibly travels back. Structural edits (split, merge, add, delete) keep
-   // their own presence animations: gliding bounds would fight the seam and enter/exit cues.
+   // A bounds-only edit animates the clip to its new shape, including undo and redo. Structural
+   // edits keep their own enter and exit cues, since gliding bounds would fight them.
    const sameClipIds = (a: EditDocument, b: EditDocument) =>
       a.clips.length === b.clips.length && a.clips.every((clip, index) => clip.id === b.clips[index]?.id);
    const minimumClipLength = () => minClipLength(frameStep);
@@ -125,8 +123,7 @@ export function useEditorCommands({
          (value: unknown) => showError(errorText(value))
       );
    };
-   // The indicator says how far the playhead actually went, and nothing when it couldn't move,
-   // like back at 0:00. The clock already holds where a pending seek is headed.
+   // Show how far the playhead actually moved, so a skip at 0:00 shows nothing. The clock already holds any pending seek target.
    const skip = (seconds: number) => {
       const from = clock.get();
       const moved = clamp(from + seconds, 0, source!.duration) - from;
@@ -217,7 +214,7 @@ export function useEditorCommands({
          },
       },
       play: { enabled: available, run: togglePlay },
-      // Fullscreen stays usable while a handle is held; only a load takes it away.
+      // Fullscreen stays usable while a handle is held. Only a load disables it.
       fullscreen: { enabled: () => !!source && !loading, run: view.toggleFullscreen },
       frame: {
          enabled: available,
@@ -230,8 +227,7 @@ export function useEditorCommands({
          enabled: () => available() && !!clip,
          run: () => {
             if (!clip || !videoRef.current) return;
-            // Bring the clip on screen before playing it: previewing something off-view
-            // reads as nothing happening.
+            // Scroll the clip into view first, or the preview looks like nothing happened.
             view.showClip(clip, false);
             seeker.seek(clip.start, true);
             playback.previewEnd = clip.end;
@@ -248,8 +244,7 @@ export function useEditorCommands({
       next: navigate(() => adjacentBoundary(editor.document.clips, clock.get(), 1)),
       split: resolvedCommand(() => {
          if (!available()) return;
-         // Up close the frame grid replaces keyframe snapping, so an unloaded keyframe
-         // index is no reason to hold the split back either.
+         // At frame-level zoom the frame grid replaces keyframe snapping, so a missing keyframe index does not block the split.
          const frameLevel = frameLevelActive((source!.duration * 100) / zoom, frameStep);
          if (snapping && readingKeys && !frameLevel) return;
          const target = currentClip();
@@ -307,8 +302,7 @@ export function useEditorCommands({
          if (!available()) return;
          const time = clock.get();
          const gap = gapAt(editor.document, time, source!.duration);
-         // Container rounding can leave a one-frame gap a hair under the minimum; the
-         // resolver aligns the new clip to the grid, so half a frame of slack is safe.
+         // Container rounding can leave a gap a hair under one frame. The resolver aligns the new clip to the grid, so half a frame of slack is safe.
          if (!gap || gap.end - gap.start < minimumClipLength() / 2) return;
          if (editor.document.clips.length >= clipLimit) return warnClipLimit;
          return () => commit(addGap(editor.document, time, source!.duration));

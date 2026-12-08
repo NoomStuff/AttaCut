@@ -58,9 +58,8 @@ export async function pruneWaveforms(folder: string, budget = cacheBytes, startu
 }
 
 /**
- * Streams a stored waveform, or decodes one and stores it. A decode that stops early keeps
- * what it finished in a part file, so the next visit shows that at once and decodes the rest.
- * Chunks read from disk are marked `stored`.
+ * Streams a stored waveform, or decodes and stores it. A decode that stops early keeps the
+ * finished peaks in a part file, so the next visit shows them at once and decodes only the rest.
  */
 export async function cachedWaveform(
    folder: string,
@@ -113,7 +112,6 @@ export async function cachedWaveform(
    let existing = 0;
    let finished = false;
    try {
-      // A part file left by an earlier visit carries on where that one stopped.
       const resumed = await readStored(
          partPath,
          partMagic,

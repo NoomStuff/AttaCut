@@ -1,15 +1,14 @@
 import { waveformLevels, waveformResolution } from "../../../shared/media";
 
 export interface WaveformData {
-   /** One entry per level of waveformLevels, finest first. Each level stores the per-bucket
-       extent below and above zero plus the RMS core, scaled 0-255; coarser levels fold ten
-       of the level below. RMS folding reverses the square-root display curve first. */
+   /**
+    * One entry per waveform level, finest first. Each level stores the per-bucket extent above and below zero plus the RMS core, scaled 0-255. Coarser levels fold ten of the level below. RMS folding reverses the square-root display curve first.
+    */
    levels: { rate: number; down: Uint8Array; up: Uint8Array; rms: Uint8Array }[];
    /** Fraction of the source decoded so far, 1 once complete. Drives the reveal sweep. */
    filled: number;
 }
 
-/** The folding factor between waveform levels. */
 const fold = 10;
 
 function foldBucketLevel(
@@ -52,12 +51,7 @@ export function fillWaveformData(levels: WaveformData["levels"], offset: number,
 }
 
 /**
- * Paints one waveform band: the source range `[from, to)` across `width` device pixels,
- * reading the coarsest mip level that stays finer than a pixel column. The min/max band
- * renders lighter with the RMS core on top, which keeps loud passages readable instead of
- * collapsing into a solid rectangle. Columns beyond `revealedSeconds` stay untouched, and
- * while decoding is incomplete the `fadeSeconds` before that edge is erased with a
- * gradient so the sweep has no seam.
+ * Paints one waveform band for the source range `[from, to)` across `width` device pixels, reading the coarsest level still finer than a column. Columns past `revealedSeconds` stay untouched, and while decoding is incomplete the `fadeSeconds` before that edge fade out so the sweep has no seam.
  */
 export function drawWaveformDataBand({
    context,
@@ -122,9 +116,7 @@ export function drawWaveformDataBand({
       if (top + bottom >= 1) peaks.rect(column, mid - top, 1, top + bottom);
       if (center >= 0.5) core.rect(column, mid - center, 1, center * 2);
    }
-   // The peaks frame the dynamics; the RMS core carries the readable shape on top. The
-   // peaks fade toward the band's edges, so a saturated loud passage reads as a band
-   // rather than a hard rectangle.
+   // The peaks set the dynamics and the RMS core carries the readable shape. Peaks fade toward the band edges, so a loud passage reads as a band, not a hard rectangle.
    context.fillStyle = color;
    const solid = context.fillStyle as unknown as string;
    if (typeof solid === "string" && /^#([0-9a-f]{6})$/i.test(solid)) {
@@ -164,7 +156,6 @@ function interpolate(values: Uint8Array, first: number, fraction: number): numbe
    return here + (next - here) * fraction;
 }
 
-/** Source seconds of a waveform, from its finest level's coverage. */
 export function waveformDuration(waveform: WaveformData): number {
    return waveform.levels[0]!.down.length / waveform.levels[0]!.rate;
 }

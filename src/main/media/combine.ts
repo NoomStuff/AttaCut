@@ -18,7 +18,6 @@ export async function exportCombined(source: ProbedSource, cuts: CutAnalysis[], 
          (stream) => stream.type === "audio" && (options.audioTracks === undefined || options.audioTracks.includes(stream.index))
       );
       const kept = (stream: (typeof source.streams)[number]) => keepsStream(stream, options);
-      // Clip chapters describe the joined output, never one of its parts.
       const { chapters: outputChapters, ...partOptions } = options;
       const paths: string[] = [];
       const duration = cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0);
@@ -80,11 +79,8 @@ export async function exportCombined(source: ProbedSource, cuts: CutAnalysis[], 
          )
       );
       const output = join(temporary, `combined${extname(destination)}`);
-      // Separately trimmed lossless streams can carry encoder settings that differ between
-      // clips. Concatenating those packets under the first clip's codec header corrupts the
-      // result on stricter decoders. Re-encode these tracks losslessly at the final join so the
-      // output has one consistent stream configuration.
-      // Force lossless copied every packet from one source stream, so the headers already agree.
+      // Re-encoded lossless audio can get different codec headers per clip, which breaks strict decoders after joining.
+      // Force lossless copied every packet from one source stream, so its headers already agree.
       const joinedAudioCodecs = options.lossless
          ? []
          : selectedAudio.flatMap((audio, index) => (isLosslessAudio(audio.codec) ? [`-c:a:${index}`, audio.codec] : []));

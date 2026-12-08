@@ -20,16 +20,10 @@ import { nativeAudioCodecs, needsConvertedVideo } from "../playback/codecs";
 import { captureFrame } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
 
-/**
- * What the editor will show once a file finishes opening, as far as it is known already. A new
- * video starts as one clip across the whole of it. A restored session or a project has its cuts.
- */
 export interface OpeningEditor {
    path: string;
    name: string;
-   /** A still of the first frame, when one is stored. */
    poster: string | null;
-   /** The source's length, when a saved session recorded it. */
    duration: number | null;
    /** Null while a project's cuts are still being read. */
    cuts: "whole" | { clips: Clip[]; selectedId: string | null } | null;
@@ -41,18 +35,15 @@ export interface OpenOptions {
    /** The cuts to restore. Without them, a video restores the cuts its recent entry kept. */
    saved?: SavedSession | undefined;
    playbackAudio?: Preferences["playbackAudio"];
-   /** Ask about unsaved project changes first. */
    confirm?: boolean;
    autoPlay?: boolean;
    reloading?: boolean;
-   /** Reached by stepping through the folder, which pushes the stage that way and doesn't list it in recent files. */
+   /** Set when stepping through a folder: the stage slides that way, and the file stays out of recent files. */
    step?: -1 | 1;
 }
 
-/** How long an open waits for a stored still before it starts without one. */
 const posterWaitMs = 120;
 
-/** Owns the source, document, project, recovery and their desktop lifetime together. */
 export function useEditorSession({
    setError,
    showError,
@@ -77,7 +68,6 @@ export function useEditorSession({
    const [loading, setLoading] = useState(false);
    const [opening, setOpening] = useState<OpeningEditor | null>(null);
    const [step, setStep] = useState<StageStep | null>(null);
-   // The videos around the one that is open or opening, so stepping works mid-open too.
    const [neighbors, setNeighbors] = useState<{ path: string; value: FolderNeighbors } | null>(null);
    const [poster, setPoster] = useState<{ path: string; url: string } | null>(null);
    /** The file stepping starts from: the one opening or open, or a step that failed to open. */
@@ -116,22 +106,18 @@ export function useEditorSession({
    const fileNotice = useRef<EditorNotice | null>(null);
    // Banner actions outlive the render that created them, so they call the latest handlers.
    const fileActions = useRef<{ locate: () => Promise<boolean>; reload: () => Promise<void> } | null>(null);
-   // Saved eagerly here, and again on every change by the effect in usePersistence: this
-   // call flushes the outgoing source's session before another one loads, so restoring
-   // always sees the latest edit.
+   // Saves now as well as in usePersistence's debounced effect, so the outgoing session is on disk before another loads.
    const saveCurrent = async (view = currentView()) => {
       const snapshot = sessionFor(source, editor, null, projectRef.current, view);
       if (snapshot) await window.desktop.saveSession(encodeSession(snapshot));
    };
-   /** The timeline's visible span, reported by the timeline as it changes. */
    const timelineView = useRef<{ start: number; length: number } | null>(null);
    const reportView = useCallback((view: { start: number; length: number }) => {
       timelineView.current = view;
    }, []);
-   /** The span the open video's timeline starts with. */
    const [openedView, setOpenedView] = useState<{ start: number; length: number } | undefined>(undefined);
    const currentView = (): SessionView | undefined => (sourceRef.current ? { time: clock.get(), ...timelineView.current } : undefined);
-   /** Stores the frame the open video shows as the still it reopens with at this playhead. */
+   /** Saves the frame at the playhead as the still the video reopens with. */
    const keepStill = (view: SessionView | undefined) => {
       const current = sourceRef.current;
       if (current && view && view.time >= 0.001) void window.desktop.keepStill(current.id, view.time).catch(() => undefined);
@@ -195,15 +181,13 @@ export function useEditorSession({
       const sequence = ++openSequence.current;
       const name = path.replaceAll("\\", "/").split("/").at(-1) ?? path;
       const project = !saved && isProjectPath(path);
-      // The picture to push out: the loading stand-in's while a step is already opening,
-      // otherwise the player's frame or the still covering it.
+      // The frame the stage pushes out: the loading stand-in if a step is already opening, else the player's frame or its still.
       const outgoing = direction
          ? loadingRef.current
             ? captureFrame(document.querySelector<HTMLImageElement>(".loading-overlay [data-stage-poster]"))
             : (captureFrame(videoRef.current) ?? captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
          : null;
-      // The outgoing video's cuts and view land in its recent entry before this one's are looked
-      // up, so reopening the same file always sees the latest edit.
+      // Save the outgoing video first, so reopening the same file sees its latest edit.
       const leavingView = currentView();
       keepStill(leavingView);
       const leaving = saveCurrent(leavingView);
@@ -213,8 +197,7 @@ export function useEditorSession({
          if (sequence !== openSequence.current) return;
          if (kept) saved = kept;
       }
-      // A stored still of where the video opens shows at once. Waiting a moment for one beats
-      // an empty stage flashing first.
+      // Wait briefly for a stored still so an empty stage doesn't flash first.
       const stored = project ? null : await stillFor(path, saved?.view?.time ?? 0);
       if (sequence !== openSequence.current) return;
       playback.invalidate();
@@ -227,7 +210,7 @@ export function useEditorSession({
       });
       setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing } : null);
       setVisiting(path);
-      // Reading a project file is quick next to probing its video, so its cuts show while that runs.
+      // A project file reads faster than its video probes, so its cuts show while the probe runs.
       if (project)
          void window.desktop.peekProject(path).then(
             (outline) => {
@@ -275,8 +258,7 @@ export function useEditorSession({
             return window.desktop.frameTime(media.id, time, direction ?? (ending && !starting ? -1 : 0));
          });
          playback.source(media);
-         // A source Chromium cannot open never gets a native attempt: some stall instead of
-         // failing, and a late error would race the converted preview started below.
+         // Chromium stalls on some sources instead of failing, and a late error would race the converted preview below, so skip the native attempt.
          const converted = needsConvertedVideo(media);
          if (converted) playback.suspend();
          onDocumentReset();
@@ -289,9 +271,7 @@ export function useEditorSession({
          // Chromium may silently omit an unsupported audio track while playing video.
          const needsAudioPreview = selectedAudio.length > 1 || (!!firstAudio && !nativeAudioCodecs.has(firstAudio.codec));
          setAudioIndices(selectedAudio);
-         // Such recordings get their waveform from the prepared preview (compact and
-         // indexed) rather than a slow walk over the huge source; the preparation holds
-         // the waveform until it lands.
+         // These recordings take their waveform from the prepared preview, which is compact and indexed, not a slow scan of the source.
          if (converted) void preparePreview(media, selectedAudio, true);
          else if (needsAudioPreview) void preparePreview(media, selectedAudio);
          dispatch({
@@ -304,7 +284,7 @@ export function useEditorSession({
          setRestore(null);
          setVisiting(media.path);
          listNeighbors(media.path, true);
-         // Made in the background for the next visit. It also covers a slow first frame now.
+         // Make the still in the background for the next visit, which also covers a slow first frame.
          if (!stored)
             void window.desktop.thumbnail(media.path).then(
                (url) => {
@@ -316,8 +296,7 @@ export function useEditorSession({
          if (sequence === openSequence.current) {
             const message = errorText(value);
             const name = path.replaceAll("\\", "/").split("/").at(-1);
-            // Expected, recoverable open failures explain themselves with the file's name
-            // instead of echoing stat, errno, or ffprobe strings.
+            // Known failures get a plain message with the file name, not raw stat, errno or ffprobe text.
             if (/no such file or directory/i.test(message)) {
                setError({ text: `"${name}" was moved or changed and can't be found.`, tone: "warning" });
             } else if (/still image/i.test(message)) {
@@ -329,8 +308,7 @@ export function useEditorSession({
                });
             } else showError(message);
             if (saved && !direction) setRestore(saved);
-            // A step that failed keeps its place in the folder, so stepping on goes past the
-            // broken file instead of back into it. Anything else returns to the open video.
+            // A failed step keeps its place in the folder, so the next step skips the broken file. Other failures return to the open video.
             if (!direction) {
                setVisiting(sourceRef.current?.path ?? null);
                if (sourceRef.current) listNeighbors(sourceRef.current.path, false);
@@ -343,7 +321,7 @@ export function useEditorSession({
          }
       }
    };
-   /** A stored still for the file, if one arrives quickly. */
+   /** Null when no still arrives within posterWaitMs. */
    const stillFor = async (path: string, time: number): Promise<string | null> => {
       let timer = 0;
       const url = await Promise.race([
@@ -354,7 +332,7 @@ export function useEditorSession({
       ]);
       window.clearTimeout(timer);
       if (!url) return null;
-      // Decoded before the stage shows it, so it never paints in halfway through the push.
+      // Decode first, so the still never paints half-loaded during the push.
       const image = new Image();
       image.src = url;
       await image.decode().catch(() => undefined);
@@ -378,10 +356,7 @@ export function useEditorSession({
    };
    const neighborsRef = useRef(neighbors);
    const steps = useRef(Promise.resolve());
-   /**
-    * Steps to the previous or next video around the one that is open or opening. Presses queue,
-    * so pressing twice before the first step's neighbors are listed still moves two files.
-    */
+   /** Steps to the previous or next video. Presses queue, so two quick presses move two files. */
    const stepFile = (direction: -1 | 1) => {
       steps.current = steps.current.then(async () => {
          const from = visitingRef.current;
@@ -390,12 +365,11 @@ export function useEditorSession({
          const target = direction < 0 ? listed?.previous : listed?.next;
          if (!target || visitingRef.current !== from) return;
          visitingRef.current = target.path;
-         // Watching through a folder keeps playing from one video into the next.
+         // Keep playing into the next video when playback was already running or auto-play is on.
          void openPath(target.path, { step: direction, autoPlay: preferences.autoPlay || playback.get().intent !== "paused" });
       });
    };
-   // Until the new file's neighbors are listed, the last ones stand in, so the arrows don't
-   // blink out during every step. A step always looks up the real ones.
+   // Keep the last neighbors until the new file's are listed, so the arrows don't blink out on each step.
    const folder = visiting ? (neighbors?.value ?? null) : null;
    const choose = async (saved?: SavedSession) => {
       try {
@@ -405,8 +379,7 @@ export function useEditorSession({
          showError(errorText(value));
       }
    };
-   // Back to the start screen. The saved session stays on disk, so the next launch restores
-   // the project like any other quit; closing only clears the workspace.
+   // Closing clears the workspace only. The saved session stays on disk for the next launch.
    const closeProject = (keepRecovery = true) => {
       // Invalidate any in-flight open so it cannot repopulate the workspace after the close.
       openSequence.current++;
@@ -437,8 +410,7 @@ export function useEditorSession({
       setPlaying(false);
       dispatch({ type: "load", document: { clips: [], selectedId: null } });
    };
-   // The reset IPC runs before any teardown: if it failed midway, the workspace must not
-   // already be cleared, or the start screen would claim a reset that never happened.
+   // Reset first. A failed reset must not leave the workspace already cleared.
    const factoryReset = async () => {
       try {
          await window.desktop.factoryReset();
@@ -519,7 +491,7 @@ export function useEditorSession({
             });
       },
    });
-   /** File notices clear themselves when the file comes back, without dismissing anything newer. */
+   /** A file notice clears when its file returns, but leaves a newer notice alone. */
    const showFileNotice = (notice: EditorNotice | null) => {
       const previous = fileNotice.current;
       fileNotice.current = notice;
@@ -534,7 +506,6 @@ export function useEditorSession({
       const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
       if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch(() => undefined);
    };
-   /** Whether the original was found. */
    const locateSource = async (): Promise<boolean> => {
       const current = sourceRef.current;
       if (!current) return false;
