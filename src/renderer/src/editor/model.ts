@@ -98,9 +98,8 @@ export function minClipLength(frameStep: number): number {
    return Math.max(timeEpsilon, frameStep);
 }
 /**
- * Whether a playhead position counts as kept. Boundaries are inclusive within the edit step:
- * dragging a handle or jumping to a boundary pins the clock exactly onto it, and media clocks
- * round positions across the boundary by fractions of a step, so exact comparisons would make
+ * Whether a playhead position counts as kept. Boundaries are inclusive within one edit step,
+ * since media clocks round positions by fractions of a step and exact comparisons would make
  * boundary UI flicker.
  */
 export function insideClip(clips: Clip[], time: number, duration: number): boolean {
@@ -109,18 +108,14 @@ export function insideClip(clips: Clip[], time: number, duration: number): boole
    );
 }
 /**
- * Structural edits name their target clip explicitly. The document's selectedId only records
- * the last edit for persistence; which clip a command operates on is resolved by the caller
- * from the playhead, never re-derived inside these functions.
+ * Structural edits take their target clip id from the caller. selectedId only records the last
+ * edit for persistence, so these functions never derive the target from it.
  */
 export function canSplit(document: EditDocument, id: string, time: number, step = timeEpsilon): boolean {
    if (document.clips.length >= clipLimit) return false;
    const clip = document.clips.find((item) => item.id === id);
-   // Frame timestamps round to microseconds; do not reject a whole frame for that rounding.
+   // Frame timestamps round to microseconds and Matroska to milliseconds, so a one-frame clip can land a hair short.
    const precision = 0.000001;
-   // Container timestamps also round frame positions (Matroska to whole milliseconds), so
-   // the one-frame floor carries a small slack instead of assuming an exact frame grid.
-   // The resolver aligns the resulting boundary to the real grid either way.
    const slack = Math.min(0.002, step / 4);
    return !!clip && time > clip.start && time < clip.end && time >= clip.start + step - slack - precision && time <= clip.end - step + slack + precision;
 }
@@ -178,9 +173,9 @@ export function rangesInClips<T extends { start: number; end: number }>(clips: r
    return ranges.filter((range) => clips.some((clip) => Math.min(range.end, clip.end) - Math.max(range.start, clip.start) > timeEpsilon));
 }
 /**
- * Trim ranges out of kept footage. A range inside a clip splits it; a clip left empty or
- * shorter than `minimum` (one source frame) is dropped. The first surviving piece keeps the
- * clip's identity. Refuse an overfull result instead of silently truncating it.
+ * Trim ranges out of kept footage. A range inside a clip splits it, and a piece shorter than
+ * `minimum` is dropped. The first surviving piece keeps the clip's id. Refuse an overfull
+ * result instead of truncating it.
  */
 export function removeRanges(document: EditDocument, ranges: readonly { start: number; end: number }[], minimum = timeEpsilon): EditDocument {
    const removed = normalizeRanges(ranges);
@@ -217,7 +212,6 @@ export function removeRanges(document: EditDocument, ranges: readonly { start: n
    const previous = document.clips.find((clip) => clip.id === document.selectedId);
    return { clips, selectedId: (clips.find((clip) => !previous || clip.end > previous.start) ?? clips.at(-1))?.id ?? null };
 }
-/** Chapter starts that would split the timeline: inside the source, sorted, without duplicates. */
 export function chapterSplitTimes(chapters: readonly { start: number }[], duration: number): number[] {
    return [
       ...new Set(chapters.map((chapter) => chapter.start).filter((time) => Number.isFinite(time) && time > timeEpsilon && time < duration - timeEpsilon)),
@@ -252,10 +246,7 @@ export function addGap(document: EditDocument, time: number, duration: number): 
    clips.splice(insertion, 0, clip);
    return { clips, selectedId: clip.id };
 }
-/**
- * The ranges the clips leave out. Gaps under `minimum` are slivers between touching clips
- * that container rounding left behind, not footage anyone chose to drop.
- */
+/** The ranges the clips leave out. Gaps under `minimum` are rounding slivers between touching clips, not footage anyone dropped. */
 export function clipGaps(clips: readonly Clip[], duration: number, minimum: number): { start: number; end: number }[] {
    const gaps: { start: number; end: number }[] = [];
    let cursor = 0;
@@ -266,7 +257,6 @@ export function clipGaps(clips: readonly Clip[], duration: number, minimum: numb
    if (duration - cursor >= minimum) gaps.push({ start: cursor, end: duration });
    return gaps;
 }
-/** Swap kept and removed footage: every gap becomes a clip and every clip a gap. */
 export function invertClips(document: EditDocument, duration: number, minimum: number): EditDocument {
    const gaps = clipGaps(document.clips, duration, minimum);
    if (!gaps.length || gaps.length > clipLimit) return document;
@@ -275,7 +265,6 @@ export function invertClips(document: EditDocument, duration: number, minimum: n
    return { clips, selectedId: clips[0]!.id };
 }
 
-/** Find the nearest join, allowing at most one source frame between clips. */
 export function mergePair(document: EditDocument, time: number, frameStep: number, handleTolerance: number): number {
    let found = -1;
    let distance = Infinity;
@@ -315,10 +304,8 @@ export class ClipPriority {
       const remembered = document.clips.find((clip) => clip.id === this.last?.id) ?? (includeDeleted ? this.last : undefined);
       if (remembered && contains(remembered)) return remembered;
       const candidates = document.clips.filter(contains);
-      // A shared boundary belongs to the end of one clip and the start of the next, so the
-      // playhead's position alone has no winner. Keep the clip the playhead moved across to
-      // reach it: a forward seek highlights the earlier clip, a backward one the later. This
-      // only decides the tie; scrubbing normally resolves it through the hovered position.
+      // At a shared boundary the position alone has no winner. A forward seek keeps the earlier
+      // clip, a backward seek the later one. Scrubbing usually settles this from the hovered position instead.
       if (candidates.length > 1 && this.direction !== 0) return this.direction > 0 ? candidates[0]! : candidates.at(-1)!;
       return candidates[0];
    }

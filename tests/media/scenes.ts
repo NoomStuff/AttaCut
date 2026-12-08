@@ -77,7 +77,7 @@ controller.abort();
 await assert.rejects(detectSceneCuts(await probeSource(continuous), 10, controller.signal));
 console.log("PASS scene detection: cancellation");
 
-// MOV keeps the duration separate from the timestamp offset. Black at 0-0.52, 1.52-2.0 and a short 2.6-3.0 outro. Silence at 1.0-1.8 and from 2.4 to the end.
+// MOV keeps the duration separate from the timestamp offset.
 const near = (actual: { start: number; end: number }[], expected: [number, number][], tolerance: number, label: string) => {
    assert.equal(actual.length, expected.length, `${label}: ${JSON.stringify(actual)}`);
    actual.forEach((range, i) => {

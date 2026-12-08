@@ -101,8 +101,7 @@ export async function indexedSampleTimes(source: ProbedSource, signal?: AbortSig
          const composition = ctts
             ? Array.from({ length: entries(data, ctts, 8) }, (_, i) => ({
                  count: data.readUInt32BE(ctts.start + 8 + i * 8),
-                 // Some MOV writers store negative offsets in version 0 tables too.
-                 // FFmpeg interprets these as signed, so navigation must use the same times.
+                 // Some MOV writers use negative offsets in version 0 tables. FFmpeg reads them as signed, so match it.
                  delta: data.readInt32BE(ctts.start + 12 + i * 8),
               }))
             : [];
@@ -133,8 +132,7 @@ export async function indexedSampleTimes(source: ProbedSource, signal?: AbortSig
             time = 0,
             ci = 0,
             cs = 0;
-         // One sequential pass covers every sample; presentation times follow the same
-         // stts/ctts/edit-list math whether we index keyframes only or all frames.
+         // One pass computes every sample time with the same stts, ctts and edit-list math.
          const wantFrames = (total + (allKeys ? 0 : keyCount)) * 8 <= byteBudget;
          const keys = new Float64Array(allKeys && wantFrames ? 0 : keyCount);
          let storedKeys = 0;

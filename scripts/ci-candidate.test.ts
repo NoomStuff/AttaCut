@@ -48,9 +48,7 @@ it("retains exact artifacts across a separate restore and rejects later corrupti
       await writeFile(join(snapshot, "download.exe"), "exact app bytes");
       if (process.platform !== "win32") await symlink("download.exe", join(snapshot, "app-link"));
       await packCandidate("win-x64", snapshot, candidate);
-      // Run the actual Bun runtime against an existing current directory. Bun
-      // 1.4.2 on Windows throws EEXIST for recursive mkdir("."). Keep the
-      // disposable checkout identity separate from the user's working directory.
+      // Bun 1.4.2 on Windows throws EEXIST for recursive mkdir("."), so restore into an existing directory with GIT_DIR set to this checkout.
       await mkdir(restored);
       await copyFile("package.json", join(restored, "package.json"));
       const moduleUrl = pathToFileURL(resolve("scripts/ci-candidate.ts")).href;

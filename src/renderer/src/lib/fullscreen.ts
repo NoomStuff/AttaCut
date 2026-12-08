@@ -3,10 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export type FullscreenState = "off" | "on" | "returning";
 
 /**
- * The player overlays the window while the window itself takes over the screen, so the
- * custom controls stay, and window management, multi-monitor layouts and background
- * presentation behave the same in and out. Native fullscreen changes immediately; the
- * "returning" state only covers the windowed preview's exit animation.
+ * The player overlays the window instead of using native video fullscreen, so its custom controls stay. Native window fullscreen changes immediately. "returning" only covers the windowed preview's exit animation.
  */
 export function useFullscreen(hasPlayer: boolean) {
    const [state, setState] = useState<FullscreenState>("off");

@@ -24,7 +24,6 @@ export function UpdateChip({ update, status, onDownload, onRestart, onRelease, o
    const phase = status?.version === update.version ? status.phase : null;
    const installing = phase === "installing";
    const waitingForExport = installing && status?.waitingFor === "export";
-   // The ring shows download progress, or the export an explicit restart is waiting for.
    const downloading = phase === "downloading" || installing || (update.mode === "automatic" && !phase);
    const percent = status?.version === update.version ? status.percent : null;
    const label = waitingForExport

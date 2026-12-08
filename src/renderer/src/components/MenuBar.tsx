@@ -11,7 +11,7 @@ const menuSections: Record<string, CommandId[][]> = {
    Help: [["help", "shortcuts", "about"], ["updates", "releases"], ["reportBug", "exportLogs"], ["reset"]],
 };
 
-/** The in-app menu bar. The open menu lives with the caller, since shortcuts yield to it. */
+/** The open menu lives with the caller, since shortcuts yield to it. */
 export function MenuBar({
    menu,
    onMenu,

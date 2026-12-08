@@ -16,7 +16,6 @@ export function systemDescription(): string {
    });
 }
 
-/** Versions, hardware and recent runs: the context a log needs to be read. */
 export function systemDetails(sessions: SessionRecord[]) {
    const recent = sessions.slice(-20);
    return {
@@ -46,14 +45,13 @@ logs/app.log            What AttaCut did and what went wrong, newest at the end.
 logs/app.log.previous   The same log from before it last rotated.
 logs/updater*.log       What the updater did.
 logs/sessions.jsonl     Recent runs, and whether each one closed cleanly.
-system.json             Versions, hardware, the open video's codecs and recent timings.
+system.json             Versions, hardware, the open video's format details and recent timings.
 
 No video, audio or thumbnails are included. Your user folder appears as ~.
 Names of videos, projects and exports AttaCut knows about appear as <video>, <project> and
 <export>, with their extension.
 `;
 
-/** A zip of every log and `report`, with the home folder removed. */
 export async function logArchive(report: (sessions: SessionRecord[]) => object): Promise<Buffer> {
    const home = homeRedactor(homedir());
    const appLog = currentAppLog();

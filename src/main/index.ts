@@ -52,8 +52,7 @@ const receiveFile = (path: string | null) => {
    if (appWindow && !appWindow.isDestroyed() && process.env["ATTACUT_HIDDEN"] !== "1") {
       if (appWindow.isMinimized()) appWindow.restore();
       appWindow.show();
-      // Windows can deny foreground focus after the shell hands off a file.
-      // Raise the existing window independently, before loading the new source.
+      // Windows can deny focus after the shell hands off a file, so raise the window explicitly.
       if (process.platform === "win32") appWindow.moveTop();
       appWindow.focus();
       appWindow.webContents.focus();
@@ -74,9 +73,8 @@ if (process.platform === "linux") app.setDesktopName("attacut.desktop");
 if (process.platform === "win32") app.setAppUserModelId("dev.attacut.app");
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
 if (process.platform === "win32") {
-   // Keep video in Chromium's compositor with the controls. Independent Windows
-   // video overlays can retain stale geometry after fullscreen or occlusion changes.
-   // These GPU driver workarounds leave hardware decoding and GPU rendering enabled.
+   // Independent Windows video overlays can keep stale geometry after fullscreen or occlusion
+   // changes, so video stays in Chromium's compositor.
    app.commandLine.appendSwitch("disable_direct_composition_video_overlays", "1");
    app.commandLine.appendSwitch("disable_direct_composition_sw_video_overlays", "1");
 }
@@ -85,14 +83,11 @@ protocol.registerSchemesAsPrivileged([
    { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 async function start(): Promise<void> {
-   // The read is small, but starting it here overlaps it with app and window init; IPC
-   // handlers that answer from storage go live only after it resolves below.
+   // Start the read now so it overlaps app and window startup. Storage-backed IPC waits for it.
    const storage = new Storage(app.getPath("userData"));
    const storageReady = storage.load();
    const recent = new RecentFiles(app.getPath("userData"));
    const recentReady = recent.load();
-   // A launch argument is known before Electron initializes its window. Recovery
-   // becomes known after storage loads. Neither probe waits for renderer startup.
    const prefetchStartup = () => {
       const path = pendingFile || (storage.preferences.resume ? storage.session?.path : null);
       if (path && !isProjectPath(path)) void sourceProbe.prefetch(path).catch(() => undefined);
@@ -135,8 +130,7 @@ async function start(): Promise<void> {
       },
    });
    appWindow = window;
-   // The test harness maps an inactive window for compositing. Hiding it again
-   // stops Linux screenshot capture and OffscreenCanvas presentation under Xvfb.
+   // The test harness maps an inactive window for compositing. Hiding it again stops Linux screenshot capture and OffscreenCanvas presentation under Xvfb.
    const testing = !isPackagedApp() && process.env["ATTACUT_TESTING"] === "1" ? new IpcTestAdapter() : null;
    let onExportProgress: ((job: ExportJob) => void) | null = null;
    const exportsService = new ExportService(
@@ -176,10 +170,8 @@ async function start(): Promise<void> {
    }
    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
    window.webContents.on("will-navigate", (event) => event.preventDefault());
-   // Show once the renderer's first UI frame is on screen. ready-to-show is not enough: it
-   // fires while the page can still be an empty root element, which reads as a flash of
-   // blank window between the splash and the app. The timer only covers a renderer that
-   // never reports in.
+   // ready-to-show fires while the page is still an empty root, so show on the renderer's first
+   // UI frame instead. The timer covers a renderer that never reports in.
    let presented = false;
    const presentWindow = () => {
       if (presented) return;
@@ -194,7 +186,6 @@ async function start(): Promise<void> {
          }
       }
       registerWindowsIdentity();
-      // The launcher's native splash gives way to the app's own startup screen.
       releaseSplash();
    };
    ipcMain.on(IpcEvents.rendererReady, (event) => {
@@ -205,7 +196,7 @@ async function start(): Promise<void> {
    }, 2500);
    await storageReady;
    const previewFolder = resolve(app.getPath("userData"), "previews");
-   // Keep recent previews across sessions and sweep interrupted runs; preview writers wait for this below.
+   // Preview writers wait for this cleanup.
    const previewCleanup = Promise.all([prunePreviews(previewFolder), pruneWaveforms(resolve(app.getPath("userData"), "waveforms"), undefined, true)]).then(
       () => undefined
    );
@@ -224,7 +215,7 @@ async function start(): Promise<void> {
          if (!window.isDestroyed()) window.webContents.send(IpcEvents.sourceFile, status);
       },
    });
-   // Deny-by-default for renderer permissions; nothing in the app currently requests any.
+   // Renderer permissions are denied by default. Only fullscreen is allowed.
    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
       callback(contents === window.webContents && permission === "fullscreen")
    );
@@ -261,8 +252,7 @@ async function start(): Promise<void> {
       if (flushTimer) clearTimeout(flushTimer);
       flushTimer = null;
    };
-   // A save dialog can stay open as long as the user needs. The initial timer only
-   // guards delivery of the flush request; renderer loss is handled separately.
+   // A save dialog can stay open indefinitely, so the timer only guards delivery of the flush request.
    const failFlush = () => {
       disarmFlush();
       const reject = rejectFlush;
@@ -326,7 +316,6 @@ async function start(): Promise<void> {
          // The renderer may still ask about an unsaved project, so it stays visible until then.
          if (!(await flushRenderer())) return;
          if (exportsService.running) {
-            // Closing feels instant: the window fades to a spinner while the export stops.
             await fadeForExit(window);
             exportsService.cancel();
             await exportsService.waitForIdle();
@@ -353,10 +342,8 @@ async function start(): Promise<void> {
    // Linux uses the in-app menus; the native frame must not add a second menu bar.
    if (process.platform === "linux") window.removeMenu();
    recent.onChange((files) => {
-      // Rebuilding the application menu on Linux would re-add the native menu bar.
       if (process.platform !== "linux") installMenu(window, files, clearRecent);
       if (!window.isDestroyed()) window.webContents.send(IpcEvents.recentChanged);
-      // The Windows jump list and the macOS Dock menu follow the same history.
       if (process.platform !== "linux") {
          app.clearRecentDocuments();
          for (const file of [...files].reverse()) app.addRecentDocument(file.path);
@@ -398,10 +385,8 @@ async function start(): Promise<void> {
       return Math.round((done / job.items.reduce((sum, item) => sum + weight(item), 0)) * 100);
    };
    /**
-    * An explicit "Restart to update" is not an accidental quit: a running export finishes,
-    * with its progress in the update chip, instead of prompting to cancel it. Only unsaved
-    * project changes still ask. Teardown completes before quitAndInstall, so the silent
-    * installer never waits on, or has to kill, a process that is still shutting down.
+    * Restart to update waits for a running export instead of asking to cancel it. Teardown
+    * finishes before quitAndInstall, so the installer never waits on a shutting-down process.
     */
    const restartToUpdate = () => {
       const target = updates.readyUpdate;
@@ -440,15 +425,13 @@ async function start(): Promise<void> {
          confirmedClose = true;
          quittingForUpdate = true;
          handedOver = true;
-         // The editor state is saved. Closing ends the renderer, so teardown has no live page
-         // starting new preview or waveform work; window-all-closed leaves the quit to us.
+         // The editor state is saved. window-all-closed skips its quit while quittingForUpdate is set.
          window.close();
          await teardown(5_000);
          await writeInstallRecord(userData, { fromVersion: app.getVersion(), targetVersion: target.version });
          updateLog.info(`Handing over to the installer ${Date.now() - clicked}ms after Restart to update`);
          updates.install();
-         // quitAndInstall quits on the next tick. If it could not start the installer, still
-         // close: the install record makes the next launch report that the update did not apply.
+         // If the installer did not start, still quit. The install record makes the next launch report that the update did not apply.
          setTimeout(() => app.quit(), 10_000).unref();
       })()
          .catch(async (error: unknown) => {
@@ -510,11 +493,9 @@ async function start(): Promise<void> {
          else window.maximize();
       }
       if (value === "close") window.close();
-      // Fullscreen takes over the whole screen; the custom player controls stay in-window.
       if (value === "enterFullscreen") {
          if (!window.isFullScreen()) window.setFullScreen(true);
-         // Activate after the Windows fullscreen resize, so the shell treats this
-         // window as the foreground fullscreen app and lowers the taskbar.
+         // Focus after the Windows fullscreen resize, so the shell lowers the taskbar for this window.
          if (process.platform === "win32" && process.env["ATTACUT_HIDDEN"] !== "1") {
             window.moveTop();
             window.focus();
@@ -532,8 +513,7 @@ else
       sourceProbe.cancelPrefetch();
       console.error(error);
       appLog.crashed(`startup: ${errorText(error)}`);
-      // Hidden test windows cannot show this box sensibly: a native dialog from an
-      // invisible process dangles on the user's screen, so tests fail in the log only.
+      // A native dialog from a hidden test process would linger on screen, so tests fail through the log.
       if (process.env["ATTACUT_TESTING"] === "1") {
          app.exit(1);
          return;

@@ -1,10 +1,3 @@
-/**
- * Serializers shared by the separate and combined export paths. These two paths build the
- * same mux structures independently; keeping the text formats in one module is what stops
- * them from drifting into combined-mode-only corruption.
- */
-
-/** One ffconcat list; paths are escaped for the demuxer's single-quote format. */
 export function ffconcatList(paths: string[], durations: number[]): string {
    return `ffconcat version 1.0\n${paths
       .map((path, index) => `file '${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'\nduration ${durations[index]!}`)
@@ -14,6 +7,11 @@ export function ffconcatList(paths: string[], durations: number[]): string {
 /** Drop packets outside [start, end), in seconds on the stream's presentation clock. */
 export function dropOutside(start: number, end: number): string {
    return `noise=drop='lt(pts*tb,${start})+gte(pts*tb,${end})'`;
+}
+
+/** Keep the packet that crosses `start` and the one before it, which primes the decoder, for an edit list to trim. */
+export function dropBeforePreroll(start: number): string {
+   return `noise=drop='lte((pts+2*duration)*tb,${start})'`;
 }
 
 /** Disposition flags for one output stream; "0" tells ffmpeg to inherit nothing. */
@@ -38,7 +36,6 @@ export interface ChapterMark {
    tags?: Record<string, string>;
 }
 
-/** Serialize chapters into an FFMETADATA file body; times are seconds. */
 export function serializeChapters(chapters: ChapterMark[]): string {
    return `;FFMETADATA1\n${chapters
       .map(

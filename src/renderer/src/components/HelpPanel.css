@@ -2,7 +2,7 @@
    overflow: hidden;
 }
 
-/* The body scrolls instead of the dialog, so switching tabs can reset the scroll. */
+/* The body scrolls, not the dialog, so a tab switch can reset the scroll. */
 .help-modal .modal-body {
    overflow-y: auto;
 }

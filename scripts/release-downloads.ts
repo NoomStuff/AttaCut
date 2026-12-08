@@ -45,7 +45,6 @@ export function publishedName(version: string, source: string): string {
    return file.name;
 }
 
-/** Everything the release page carries: app downloads, updater feeds and the corresponding sources. */
 export function publishedAssets(version: string): string[] {
    return [...publishedDownloads(version).map((file) => file.name), ...feeds, sourcesPacket];
 }

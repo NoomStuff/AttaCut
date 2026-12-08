@@ -99,7 +99,6 @@ export async function provisionMedia({ quiet = false } = {}): Promise<MediaPaths
    return publish(await findBinaries(target), quiet);
 }
 
-/** Local test runners use the pinned build unless FFMPEG_PATH and FFPROBE_PATH already choose one. */
 export async function localMediaEnv(): Promise<Partial<MediaPaths>> {
    if (process.env["FFMPEG_PATH"] || process.env["FFPROBE_PATH"]) return {};
    if (!mediaArchives[`${process.platform}-${process.arch}`]) return {};

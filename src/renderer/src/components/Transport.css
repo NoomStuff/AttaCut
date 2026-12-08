@@ -173,8 +173,7 @@
    font-size: 11px;
 }
 
-/* Equal outer columns keep playback centered independently of the surrounding tools.
-   Compact windows move clip details above, with audio left and view tools right. */
+/* Equal outer columns keep playback centered. */
 @media (max-width: 1160px) {
    .transport {
       gap: 0 12px;
@@ -207,7 +206,6 @@
    }
 }
 
-/* Vertical, filling from the bottom, so it reads like a level meter above its button. */
 .volume-slider {
    position: relative;
    display: inline-flex;
@@ -341,8 +339,6 @@
       transition: none;
    }
 }
-/* Start and End group their label and value as one field. The outline only appears on
-   hover and focus so the row stays quiet while watching. */
 .clip-boundaries {
    gap: 6px;
 }

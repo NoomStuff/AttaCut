@@ -95,7 +95,7 @@ const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    reset: faTriangleExclamation,
 };
 
-/** A menu item's leading icon and label. Menu icons stay still; only toolbar icons animate. */
+/** Menu icons stay still; only toolbar icons animate. */
 function MenuLabel({ icon, children, className }: { icon: IconDefinition | undefined; children: ReactNode; className?: string }) {
    return (
       <span className="menu-label">
@@ -191,8 +191,7 @@ function NavDropdownItems({
    // Subscribed only while mounted, so closed menus never tick with the clock.
    useClock(clock);
    const root = useRef<HTMLDivElement>(null);
-   // Focus after presence mounts the items. A frame scheduled by the trigger can run
-   // before that mount, leaving keyboard users on the trigger with no selected item.
+   // A frame scheduled by the trigger can run before the items mount and leave focus on the trigger.
    useEffect(() => {
       if (closing) return;
       const items = root.current?.querySelectorAll<HTMLButtonElement>(topItems);
@@ -279,15 +278,12 @@ function RecentSubmenu({ recent, close }: { recent: RecentMenu; close: () => voi
          setOpen(false);
       }, ms);
    };
-   // Opening from the keyboard lands on the first entry, like any nested menu.
    const openWithFocus = () => {
       stay();
       setOpen(true);
       requestAnimationFrame(() => items()[0]?.focus());
    };
    useEffect(() => () => window.clearTimeout(closeTimer.current), []);
-   // Once the pointer leaves toward the flyout, it stays open while the pointer keeps heading
-   // for it, however slow or diagonal the path, and closes as soon as the pointer turns away.
    useEffect(() => {
       if (!open) return;
       const move = (event: PointerEvent) => {

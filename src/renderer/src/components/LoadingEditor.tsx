@@ -31,15 +31,15 @@ function Control({ icon, label, className = "" }: { icon: IconDefinition; label:
    );
 }
 
-/** Stands in for a time the loading editor can't know yet, at about the width of a real one. */
+/** Placeholder for a time not known yet, sized like a real one so the layout does not shift. */
 const unknownTime = "-:--.--";
 /** Opens shorter than this show no progress at all. */
 const slowOpenMs = 800;
 
 /**
- * The editor as it will look once the file opens, drawn with the real timeline and transport
- * styles so the swap to the live editor doesn't move anything. Only what is already known is
- * shown: a new video is one clip across all of it, and a restored session or project has its cuts.
+ * Draws the editor as it will look once the file opens, with the live timeline and transport
+ * styles so the swap does not shift anything. Shows only what is known: a new video is one clip
+ * across its full length, and a restored session or project has its cuts.
  */
 export function LoadingEditor({
    label,
@@ -70,7 +70,7 @@ export function LoadingEditor({
    const clips: Clip[] = whole ? [{ id: "whole", start: 0, end: 1, color: 0 }] : (cuts?.clips ?? []);
    const selectedId = whole ? "whole" : (cuts?.selectedId ?? null);
    const duration = opening?.duration ?? null;
-   // Older sessions didn't record the length. Their last cut is the best guess at the scale.
+   // Older sessions do not store the length, so their last cut sets the scale.
    const span = whole ? 1 : duration || Math.max(0, ...clips.map((clip) => clip.end)) || 1;
    const selected = clips.find((clip) => clip.id === selectedId);
    const index = selected ? clips.indexOf(selected) : -1;

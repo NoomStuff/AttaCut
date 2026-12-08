@@ -18,7 +18,7 @@ import type { WaveformChunk, WaveformResult, WaveformRange } from "./media/wavef
 import { join } from "node:path";
 import { detectBlack, detectSceneCuts, detectSilence } from "./media/scenes";
 
-/** The session's hold on a source's snapshot, shared with exports that still read it. */
+/** Keeps a source's snapshot alive while the session or an export still reads it. */
 class Protection {
    copying: AbortController | null = null;
    private leases = 1;
@@ -130,8 +130,7 @@ export class SourceSession {
       this.mediaPaths.set(source.id, source.path);
       await this.protect(source);
       this.watch(source);
-      // Warm what the first seek needs: the in-memory frame index for MP4-family sources,
-      // the first small packet window for everything else.
+      // Warm the first seek: a frame index for MP4-family sources, a small packet window for the rest.
       if ([".mp4", ".m4v", ".mov"].includes(source.extension.toLowerCase())) void sourceFrames(source, this.signal).catch(() => undefined);
       else void packetsAround(source, 0, this.signal, "seek").catch(() => undefined);
       return source;
@@ -271,8 +270,7 @@ export class SourceSession {
    cancelWaveform(requestId?: string): void {
       if (!requestId || requestId === this.waveRequest) this.wave.abort();
    }
-   /** The file a waveform should decode: the prepared preview when it carries exactly the
-       requested tracks (it is compact and indexed), otherwise the source itself. */
+   /** The prepared preview when it carries exactly the requested tracks (compact and indexed), otherwise the source. */
    waveformDecodePath(tracks: number[]): string | undefined {
       if (!this.previewAudio || !this.previewPath) return undefined;
       const wanted = [...tracks].sort((a, b) => a - b);

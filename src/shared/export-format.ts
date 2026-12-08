@@ -24,7 +24,6 @@ const audioCodecs: Record<Exclude<ExportContainer, ".mkv">, (codec: string) => b
 };
 const textSubtitles = new Set(["subrip", "ass", "ssa", "mov_text", "webvtt", "text"]);
 
-/** Normalize an output extension to the container family whose rules apply to it. */
 export function containerFamily(extension: string): ExportContainer {
    const value = extension.toLowerCase();
    if (value === ".m4v" || value === ".mp4") return ".mp4";
@@ -62,7 +61,6 @@ function audioName(codec: string): string {
    return codec.startsWith("pcm_") ? "PCM" : codec.toUpperCase();
 }
 
-/** Containers that can hold the primary video, in display order. */
 export function containerChoices(source: Pick<MediaSource, "streams" | "primaryVideoIndex">): ExportContainer[] {
    const video =
       source.primaryVideoIndex === undefined

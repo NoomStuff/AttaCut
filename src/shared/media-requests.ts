@@ -35,8 +35,7 @@ export const waveformRequestSchema = z.object({
    requestId: z.string().min(1).max(80),
    sourceId: z.string(),
    streamIndices: z.array(z.number().int()).min(1),
-   /** The media id to decode from: the source itself, or a prepared preview (compact and
-       indexed) for recordings the browser cannot play directly. */
+   /** A prepared preview (compact and indexed) to decode from, for recordings the browser cannot play directly. */
    decodeMediaId: z.string().optional(),
 });
 export type WaveformRequest = z.infer<typeof waveformRequestSchema>;

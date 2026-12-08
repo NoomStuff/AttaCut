@@ -51,12 +51,6 @@ const mergedNamePresets = [
    { value: "{source} ({duration})", label: "Duration" },
 ];
 
-// One naming pattern editor. The field edits the persisted pattern directly, the preset
-// picker covers the common shapes, and the token chips are always visible so building a
-// custom pattern never means hunting through a hidden panel. The example line uses the
-// open recording's real clips when there are any, and a fixed stand-in recording only
-// when there is nothing real to show. Patterns that would collide outputs, or name one
-// exactly like the source video, say so right here.
 function PatternEditor({
    label,
    ariaLabel,
@@ -79,9 +73,7 @@ function PatternEditor({
    clips: Clip[];
 }) {
    const input = useRef<HTMLInputElement>(null);
-   // The field is uncontrolled on purpose: React never rewrites it while the user works,
-   // so the browser's own undo stack covers typing, backspacing, and inserted tokens
-   // alike, across focus changes. Outside changes (presets, reloads) land when idle.
+   // Uncontrolled on purpose, so the browser's undo stack covers typing and inserted tokens.
    useEffect(() => {
       const element = input.current;
       if (element && document.activeElement !== element && element.value !== value) element.value = value;
@@ -93,8 +85,7 @@ function PatternEditor({
          return;
       }
       element.focus();
-      // Inserting through the editor command keeps the native undo stack, so Ctrl+Z
-      // removes an inserted token like any other typing.
+      // execCommand keeps the insert on the native undo stack, so Ctrl+Z removes it.
       const start = element.selectionStart ?? value.length;
       const end = element.selectionEnd ?? start;
       element.setSelectionRange(start, end);
@@ -144,8 +135,6 @@ function PatternEditor({
              ]
            : [{ source: "my-recording", index: 0, count: 1, start: 312.4, end: 498.8, total: 634.8, date }];
    const names = contexts.map((context) => applyNamePattern(value, context));
-   // A scheme that hands several clips one name, or reuses the source's own name, would
-   // collide at export; say so before the user ever opens the panel.
    const everyClipName =
       kind === "clips" && clips.length > 0
          ? clips.map((clip, index) =>
@@ -162,8 +151,7 @@ function PatternEditor({
          : [];
    const collision = duplicateNames(names).size > 0 || duplicateNames(everyClipName).size > 0;
    const overwritten = stem !== null && names.some((name) => name.toLowerCase() === stem.toLowerCase());
-   // Same levels as the export fields: a name that cannot be written or that collides will
-   // block export, so it reads as an error; a usable but surprising name is a warning.
+   // Errors block export. Warnings flag a name that works but surprises.
    const invalid = names.map((name) => filenameError(name)).find((message) => message !== null) ?? null;
    const error = invalid ?? (collision ? "This pattern gives several clips the same file name." : null);
    const warning =
@@ -234,7 +222,7 @@ export function SettingsPanel({
    clips: Clip[];
 }) {
    const [tab, setTab] = useState(initialTab);
-   // Tab switches report up so "open settings" lands on the tab that was last open.
+   // Reports the tab up, so reopening settings lands on the last tab used.
    const switchTab = (next: "general" | "editing" | "shortcuts") => {
       setTab(next);
       onTabChange(next);
@@ -245,7 +233,7 @@ export function SettingsPanel({
    const [conflict, setConflict] = useState("");
    const [captured, setCaptured] = useState("");
    const [confirmReset, setConfirmReset] = useState(false);
-   // Runs after the modal's dialog.focus(), so the search wins when the shortcuts tab opens.
+   // Runs after the modal focuses its dialog, so the search keeps focus.
    useEffect(() => {
       if (tab === "shortcuts") searchRef.current?.focus();
    }, [tab]);
@@ -263,7 +251,6 @@ export function SettingsPanel({
    const showHoldToSnap = ["Hold to snap", ...snapModifiers.map(({ label }) => label)].join(" ").toLowerCase().includes(needle);
    const matches = (id: CommandId) => {
       if (!needle) return true;
-      // A row being edited stays visible even when the query no longer matches it.
       if (recording?.id === id) return true;
       const bindings = bindingsFor(id, preferences.shortcuts);
       return [commandDefinitions[id].label, ...bindings, ...bindings.map((binding) => displayBinding(binding, mac))].join(" ").toLowerCase().includes(needle);
@@ -401,7 +388,7 @@ export function SettingsPanel({
                         <Toggle
                            icon={faForwardStep}
                            label="Play kept clips only"
-                           description="Skip deleted ranges when playing them in the editor."
+                           description="Skip deleted parts when playing in the editor."
                            checked={preferences.keptOnly}
                            onChange={(keptOnly) => onChange({ ...preferences, keptOnly })}
                         />
@@ -415,14 +402,14 @@ export function SettingsPanel({
                         <Toggle
                            icon={faHeadphones}
                            label="Audio scrubbing"
-                           description="Play a short audio burst at the playhead while scrubbing and stepping with playback paused."
+                           description="Play a short snippet of audio while you scrub or step through a paused video."
                            checked={preferences.audioScrub}
                            onChange={(audioScrub) => onChange({ ...preferences, audioScrub })}
                         />
                         <Toggle
                            icon={faWaveSquare}
                            label="Timeline waveform"
-                           description="Show the selected playback audio inside clips."
+                           description="Show the audio waveform of the playing track inside clips."
                            checked={preferences.waveform}
                            onChange={(waveform) => onChange({ ...preferences, waveform })}
                         />

@@ -21,7 +21,7 @@ export function usePersistence({
    editor: EditorState;
    restore: SavedSession | null;
    project: SavedSession["project"];
-   /** Read when a save happens, so the playhead and zoom never need a render of their own. */
+   /** Read at save time, so playhead and zoom changes don't re-render the editor. */
    view: () => SessionView | undefined;
    pendingProjectSave: RefObject<Promise<boolean> | null>;
    preferences: Preferences;

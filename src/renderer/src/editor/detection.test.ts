@@ -58,7 +58,6 @@ describe("removing detected ranges", () => {
       const kept = removeRanges(document, [{ start: 5, end: 9.98 }], 0.04);
       expect(bounds(kept)).toEqual([[0, 4]]);
       expect(kept.selectedId).toBe("a");
-      // Exactly one frame survives.
       expect(bounds(removeRanges(document, [{ start: 6, end: 9.96 }], 0.04))).toEqual([
          [0, 4],
          [9.96, 10],

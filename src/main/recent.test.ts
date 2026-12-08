@@ -50,7 +50,6 @@ describe("RecentFiles", () => {
       await recent.keep(session(join(directory, "a.mp4"), split));
       expect(recent.files.map((item) => item.name)).toEqual(["b.mp4", "a.mp4"]);
       expect(changes).toEqual([]);
-      // Opening it again moves it up and keeps the cuts.
       await recent.add(file(directory, "a.mp4"));
       const reloaded = new RecentFiles(directory);
       await reloaded.load();

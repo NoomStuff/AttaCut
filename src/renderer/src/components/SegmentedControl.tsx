@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
 import "./SegmentedControl.css";
 
-/** Shared sliding selection used by export mode and the detection panel. */
 export function SegmentedControl<T extends string>({
    label,
    options,

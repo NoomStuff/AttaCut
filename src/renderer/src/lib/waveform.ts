@@ -7,15 +7,13 @@ import { WaveformRenderer } from "./waveform-renderer";
 import { afterIdle } from "./prefetch";
 export type Waveform = WaveformRenderer;
 /**
- * Finished waveforms by file and track selection, so going back to a video shows its waveform
- * at once. Fine peaks take 3 bytes per bucket: the budget keeps a few hours of audio.
+ * Finished waveforms by file and track selection. Fine peaks take 3 bytes per bucket, so the budget keeps a few hours of audio.
  */
 const finished = new Map<string, { renderer: WaveformRenderer; buckets: number }>();
 const finishedBuckets = 16_000_000;
 function keepFinished(key: string, renderer: WaveformRenderer, buckets: number): void {
    finished.set(key, { renderer, buckets });
    let used = [...finished.values()].reduce((sum, entry) => sum + entry.buckets, 0);
-   // Most recently used last, so eviction takes the oldest. The newest always stays.
    for (const [old, entry] of finished) {
       if (used <= finishedBuckets || old === key) break;
       finished.delete(old);
@@ -28,12 +26,7 @@ function dropFinished(): void {
    finished.clear();
 }
 
-/**
- * Audio min/max peaks of the active source for the timeline waveform, following the
- * playback audio selection. Decoding waits for the preview's first frame and then runs in
- * the background, streaming peak ranges back as they are done. Finished waveforms stay in
- * memory across files, so switching back to a video or track selection shows it at once.
- */
+/** Min/max audio peaks for the timeline waveform. Decoding runs in the background and streams peak ranges as they finish. */
 export function useWaveform({
    source,
    enabled,
@@ -45,8 +38,7 @@ export function useWaveform({
    source: MediaSource | null;
    enabled: boolean;
    audioIndices: number[];
-   /** Media id to decode from: the source itself, or the prepared preview once a
-       recording that needs a transcode has swapped to it. Null holds the fetch. */
+   /** Media id to decode from: the source, or the prepared preview. Null holds the fetch until that preview is ready. */
    decodeMediaId: string | null;
    videoRef: RefObject<HTMLVideoElement | null>;
    seeker: PlaybackSeeker;
@@ -54,8 +46,7 @@ export function useWaveform({
    const [waveformState, setWaveformState] = useState<{ signature: string; value: Waveform } | null>(null);
    const tracks = [...audioIndices].sort((a, b) => a - b).join(",");
    const signature = source && tracks && source.duration > 0 ? `${source.id}:${tracks}:${decodeMediaId}` : null;
-   // The peaks don't depend on what they were decoded from, so a finished waveform answers its
-   // selection even while a new preview prepares, and when the same file opens again.
+   // Peaks do not depend on their decode source, so a finished waveform answers even while a new preview prepares.
    const selection = source && tracks ? JSON.stringify([source.path, source.size, source.modified, tracks]) : null;
    useEffect(() => {
       if (!enabled) dropFinished();
@@ -198,7 +189,6 @@ export function useWaveform({
          let done = 0;
          unsubscribe = window.desktop.onWaveformChunk((chunk) => {
             if (cancelled || chunk.sourceId !== source.id || chunk.requestId !== requestId) return;
-            // Never reveal gaps or mix chunks from an old track selection.
             if (
                chunk.rate !== rate ||
                chunk.peaks.length % 3 !== 0 ||

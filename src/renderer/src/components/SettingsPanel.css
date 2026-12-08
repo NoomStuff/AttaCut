@@ -77,7 +77,6 @@
    font-weight: 600;
 }
 
-/* Each group is one card; its rows split by hairlines instead of floating in whitespace. */
 .settings-group > :is(.setting-row, .toggle-row, .pattern-editor) {
    padding: 14px 16px;
    background: var(--card);
@@ -111,7 +110,6 @@
    min-width: 0;
 }
 
-/* The field, tokens and example line up under the label, past the row icon. */
 .pattern-editor > :not(.pattern-head) {
    margin-left: 34px;
 }
@@ -128,8 +126,6 @@
    font-size: 12px;
 }
 
-/* Same in-field indicator as the export panel: a danger triangle or warning circle inside
-   the box, with the reason on hover or focus. */
 .pattern-warning-icon {
    position: absolute;
    top: 50%;
@@ -336,7 +332,7 @@
    padding: 7px 11px;
    font-size: 12px;
 }
-/* The search takes focus when the tab opens, so only keyboard focus draws a ring on it. */
+/* The search takes focus on open, so the ring shows only for keyboard focus. */
 .shortcut-search:focus-visible {
    outline: none;
    box-shadow: none;

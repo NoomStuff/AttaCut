@@ -1,6 +1,5 @@
-// Native splash handover, shared line for line by AcroClip, AttaCut and Deduup apart from
-// the app block. The Windows product executable is the launcher from scripts/splash: it
-// shows the splash at once and starts this Electron runtime, renamed <Product>-app.exe.
+// Shared with AcroClip and Deduup. On Windows the product executable is the launcher from scripts/splash,
+// which shows the splash and starts this Electron runtime, renamed <Product>-app.exe.
 import type { BrowserWindow } from "electron";
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
@@ -8,16 +7,13 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-// App block: the only lines that differ between the apps.
 const product = "AttaCut";
 const signalVariable = "ATTACUT_SPLASH_SIGNAL";
 const accent = "#9bc9f0";
-// End of the app block.
 
 /**
- * Closing should feel instant. While work still finishes after the user chose to close,
- * the window's content fades to its background colour with a spinner. Returns a function
- * that brings the content back, for a close that was called off.
+ * Fades the window content to its background with a spinner while work finishes after a close.
+ * The returned function restores the content if the close is called off.
  */
 export async function fadeForExit(window: BrowserWindow): Promise<() => void> {
    if (window.isDestroyed() || !window.isVisible()) return () => undefined;
@@ -35,13 +31,13 @@ export async function fadeForExit(window: BrowserWindow): Promise<() => void> {
    };
 }
 
-/** The launcher beside this runtime, so relaunches and login starts show the splash too. */
+/** Relaunches and login starts use the launcher beside this runtime, so they show the splash too. */
 export function launcherPath(): string {
    const launcher = join(dirname(process.execPath), `${product}.exe`);
    return process.platform === "win32" && basename(process.execPath) === `${product}-app.exe` && existsSync(launcher) ? launcher : process.execPath;
 }
 
-/** Tells the launcher's splash that the app's own window can take over. */
+/** Writes the signal file that closes the launcher's splash. */
 export function releaseSplash(): void {
    const signal = process.env[signalVariable];
    if (!signal) return;
@@ -51,10 +47,9 @@ export function releaseSplash(): void {
 
 /**
  * Shows a progress splash while a Windows update installs, so the app never seems to vanish.
- * It runs from a temporary copy, because the installer replaces every file in the app
- * folder. It follows this runtime quitting and the installer running, and closes when the
- * updated app's launcher or window shows. The copy keeps its own name, so an installer
- * that stops the app by executable name leaves it alone.
+ * It runs from a temporary copy, because the installer replaces every file in the app folder.
+ * It closes when the updated app's launcher or window shows. The copy keeps its own name, so an
+ * installer that stops the app by executable name leaves it alone.
  */
 export function showUpdateSplash(installer: string | null): void {
    if (process.platform !== "win32") return;

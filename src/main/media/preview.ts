@@ -26,8 +26,8 @@ function previewToolVersion(): Promise<string> {
    return toolVersion;
 }
 
-/** Viewing-only video conversion shared by preview files and streams: HDR is tone mapped and
-    interlaced pictures are deinterlaced. The source and every export stay untouched. */
+/** Viewing-only conversion for previews and streams: HDR is tone mapped and interlaced video
+    is deinterlaced. The source and exports stay untouched. */
 export function previewVideoFilter(video: MediaStream, width: number): string {
    const primaries = ["", "unknown", "unspecified"].includes(video.colorPrimaries) ? "bt2020" : video.colorPrimaries;
    const space = ["", "unknown", "unspecified"].includes(video.colorSpace) ? "bt2020nc" : video.colorSpace;
@@ -44,10 +44,9 @@ export function releasePreview(path: string): void {
 }
 
 /**
- * Cache id stays stable across opens of the same unchanged file, so reopening a recording
- * reuses its preview instead of re-copying or re-encoding it. The key trusts the same
- * signals as assertSourceUnchanged: file identity plus size and mtime. File names are hashed
- * rather than embedded so odd characters never reach a URL or path.
+ * An unchanged file keeps its id, so reopening a recording reuses its preview. The key uses the
+ * signals assertSourceUnchanged checks: file identity, size and mtime. Names are hashed so odd
+ * characters never reach a URL or path.
  */
 function previewId(source: ProbedSource, audioKey: string, transcode: boolean, tool: string): string {
    return createHash("sha256")
@@ -55,7 +54,6 @@ function previewId(source: ProbedSource, audioKey: string, transcode: boolean, t
       .digest("hex");
 }
 
-/** Startup pruning: keep the newest previews across sessions and sweep interrupted runs. */
 export async function prunePreviews(folder: string, keep = 2, startup = true, byteLimit = previewByteLimit): Promise<void> {
    const entries = await readdir(folder).catch(() => [] as string[]);
    for (const name of entries.filter((name) => startup && name.startsWith("preparing-")))
@@ -123,16 +121,16 @@ async function preparePreviewFile(
          return { id, path };
       }
    } catch {
-      /* An interrupted or older cache is rebuilt below. */
+      /* An interrupted or outdated preview is rebuilt below. */
    }
    await prunePreviews(folder, 0, false);
-   // Count actual files too. A Windows decoder may briefly prevent eviction.
+   // Count real files too: a Windows decoder can briefly block eviction.
    const remaining = (await readdir(folder)).flatMap((name) =>
       name.endsWith(".mp4") ? [join(folder, name)] : name.startsWith("preparing-") ? [join(folder, name, "preview.mp4")] : []
    );
    const used = (await Promise.all(remaining.map(async (file) => (await stat(file).catch(() => null))?.size ?? 0))).reduce((sum, size) => sum + size, 0);
    const available = previewByteLimit - used;
-   if (available <= 0) throw new Error("The preview cache is full. Close this recording before preparing another preview.");
+   if (available <= 0) throw new Error("The preview storage is full. Close this recording before preparing another preview.");
    const temporary = await mkdtemp(join(folder, "preparing-"));
    const partial = join(temporary, "preview.mp4");
    const video = primaryVideo(source)!;
@@ -144,8 +142,8 @@ async function preparePreviewFile(
    // Preview audio is FLAC: it encodes several times faster than AAC and has no encoder
    // delay. Budget its lossless bitrate generously so the video share stays safe.
    const audioBitrate = audioIndices.length ? Math.max(1_200_000, ...selectedAudio.map((stream) => (stream.channels || 2) * 600_000)) : 0;
-   // Reserve container overhead and encoder bursts. CRF remains the quality target;
-   // VBV prevents a long recording from exhausting the budget at the end of encoding.
+   // Reserve room for container overhead and encoder bursts. CRF sets quality; maxrate and
+   // bufsize keep a long recording inside the budget.
    const videoBitrate = Math.floor(Math.min(8_000_000, (available * 8 * 0.85) / source.duration - audioBitrate));
    const previewWidth = videoBitrate < 500000 ? 640 : long ? 960 : 1280;
    const encode = [
@@ -200,10 +198,8 @@ async function preparePreviewFile(
          { ...options, priority: "background", duration: source.duration }
       );
    const runWithDecodeFallback = async (convertVideo: boolean) => {
-      if (convertVideo && videoBitrate < 100000)
-         throw new Error("This recording cannot fit a usable preview in the cache. The original can still be exported.");
-      // Some drivers advertise a decoder but lose the device partway through a proxy.
-      // Retry in software so preview availability does not depend on that driver.
+      if (convertVideo && videoBitrate < 100000) throw new Error("This recording cannot fit a usable preview in storage. The original can still be exported.");
+      // Some drivers advertise a decoder but lose the device mid-encode. Retry in software.
       const hardwareDecode = convertVideo && process.platform !== "linux";
       try {
          await run(convertVideo, hardwareDecode);
@@ -235,7 +231,7 @@ async function preparePreviewFile(
       options.signal?.throwIfAborted();
       const preview = await probeSource(partial, options.signal);
       if ((await stat(partial)).size >= available || preview.duration < source.duration - 0.25)
-         throw new Error("This preview exceeds the cache limit. The original can still be exported.");
+         throw new Error("This preview is larger than the storage limit. The original can still be exported.");
       await rename(partial, path);
       const info = await stat(path);
       await writeFile(`${path}.json.tmp`, JSON.stringify({ id, size: info.size, modified: info.mtimeMs, duration: preview.duration }));

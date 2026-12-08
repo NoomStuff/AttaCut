@@ -8,8 +8,7 @@ import { dirname, join } from "node:path";
 export async function windowsDevExecutable(root: string): Promise<string | undefined> {
    if (process.platform !== "win32") return undefined;
    const require = createRequire(import.meta.url);
-   // Load builder's resource editor without pulling its unrelated packaging declarations
-   // into the app's strict typecheck. Keep this adapter in sync with the pinned builder.
+   // Typed locally so builder's packaging declarations stay out of the strict typecheck. Keep this in sync with the pinned builder.
    const { editWindowsResources } = require("app-builder-lib/out/util/resEdit.js") as {
       editWindowsResources(options: {
          file: string;

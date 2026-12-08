@@ -26,8 +26,8 @@ export class WaveformPriority {
       const range = this.pending;
       if (!range) return;
       this.pending = null;
-      // The sequential decoder is already approaching this region. Starting a second
-      // decoder at the beginning would add work without making useful data arrive sooner.
+      // The sequential decoder is already near this region. A second decoder from the beginning
+      // would add work without delivering data sooner.
       if (range.from <= covered + 5 || this.signal.aborted) return;
       const controller = new AbortController();
       this.active = controller;

@@ -35,7 +35,6 @@ export interface MediaStream {
 }
 export interface MediaSource {
    primaryVideoIndex?: number;
-   /** Known primary-video extent, relative to the container origin. Omitted when the demuxer cannot report it. */
    videoInterval?: { start: number; end: number };
    id: string;
    path: string;
@@ -67,7 +66,6 @@ export interface FolderFile {
    path: string;
    name: string;
 }
-/** The videos next to one in its folder, sorted by name. `position` is 1-based, null when the file isn't listed. */
 export interface FolderNeighbors {
    previous: FolderFile | null;
    next: FolderFile | null;
@@ -79,7 +77,6 @@ export interface DetectedRange {
    start: number;
    end: number;
 }
-/** Background scans that find parts to remove rather than split points. */
 export type RangeDetection = { kind: "silence"; audioIndex: number; noise: number; minimum: number } | { kind: "black"; minimum: number };
 export function audioStreams(source: Pick<MediaSource, "streams">): MediaStream[] {
    return source.streams.filter((stream) => stream.type === "audio");
@@ -89,12 +86,10 @@ export function primaryVideo(source: Pick<MediaSource, "streams" | "primaryVideo
       ? source.streams.find((stream) => stream.type === "video" && !stream.attachedPicture)
       : source.streams.find((stream) => stream.index === source.primaryVideoIndex);
 }
-/** One bounded chunk of mono 16-bit PCM for scrub bursts. */
 export interface ScrubAudio {
    start: number;
    sampleRate: number;
    channels: number;
-   /** Interleaved 16-bit samples. */
    pcm: ArrayBuffer;
 }
 /** Timeline waveform resolution and the decimated levels built from it. The finest level

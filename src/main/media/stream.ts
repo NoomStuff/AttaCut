@@ -10,10 +10,9 @@ import { previewVideoFilter } from "./preview.ts";
 import { Fmp4Retimer } from "./fmp4-retime.ts";
 import { recordDiagnostic } from "../diagnostics";
 
-/** Streams encode in real time beside playback; this width keeps that cheap, like preview files. */
+/** Stream width stays small so real-time encoding keeps up with playback. */
 const streamWidth = 1280;
 
-/** The last frame at or before `time`: the picture a viewer expects to see there. */
 export function frameAtOrBefore(frames: ArrayLike<number>, time: number): number {
    let low = 0;
    let high = frames.length - 1;
@@ -26,8 +25,6 @@ export function frameAtOrBefore(frames: ArrayLike<number>, time: number): number
    return frames[low]!;
 }
 
-/** Audio for a stream starting at `start` (source timeline): every selected track is aligned
-    to that instant on absolute timestamps, mixed, and padded to the end of the recording. */
 function streamAudio(source: ProbedSource, tracks: number[], start: number): string[] {
    if (!tracks.length) return ["-an"];
    const selected = source.streams.filter((stream) => tracks.includes(stream.index));
@@ -45,8 +42,8 @@ function streamAudio(source: ProbedSource, tracks: number[], start: number): str
 }
 
 /**
- * Timestamps stay absolute (`-copyts`) and both tracks are trimmed on them, the same way
- * frame export finds a frame. A demuxer seek only gets close; the trim makes it exact.
+ * A demuxer seek lands only near its target, so both tracks are trimmed on absolute
+ * (`-copyts`) timestamps to start exactly on it.
  */
 export function streamArguments(source: ProbedSource, tracks: number[], videoStart: number, audioStart: number, seek: number): string[] {
    const video = primaryVideo(source)!;
@@ -121,7 +118,6 @@ interface Attempt {
    stderr: () => string;
 }
 
-/** Start FFmpeg and wait until it reports which frame it really started on. */
 function attempt(source: ProbedSource, args: string[], signal: AbortSignal): Promise<Attempt> {
    return new Promise((resolve, reject) => {
       const child = spawn(binaryPath("ffmpeg"), args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -177,9 +173,8 @@ function lastError(log: string): string {
 }
 
 /**
- * A playable fragmented MP4 of the source from `from` onward. FLAC carries the audio
- * because it has no encoder delay, so both tracks start exactly where they are placed.
- * The child pauses with the consumer, so only what is watched gets decoded.
+ * Audio is FLAC because it has no encoder delay, so both tracks start exactly where they
+ * are placed. The child pauses with the consumer, so only watched frames decode.
  */
 export async function streamPreview(source: ProbedSource, tracks: number[], from: number, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
    const frames = await frameTimesAround(source, Math.max(0, from), signal);
@@ -189,10 +184,9 @@ export async function streamPreview(source: ProbedSource, tracks: number[], from
    const audio = Math.min(Math.max(0, from), first);
    const started = performance.now();
    let run: Attempt | null = null;
-   // Demuxers without an index (MPEG-TS and program streams) can land a GOP or more past a
-   // seek. A late first frame retries from further back, ending with a read from the start.
-   // A millisecond past the keyframe lands on it in both indexed and MPEG-TS demuxers,
-   // so only the frames between it and `first` are decoded before the trim.
+   // Unindexed demuxers (MPEG-TS, program streams) can land a GOP late. A late first frame
+   // retries from further back, ending with a read from the start.
+   // The millisecond past the keyframe makes indexed and MPEG-TS demuxers land on it alike.
    const keyframe = await keyframeAtOrBefore(source, first, signal);
    const start = Math.min(first, audio);
    const seeks = [keyframe === null ? start - 0.25 : Math.min(start, keyframe + 0.001), start - 3, start - 15, 0];

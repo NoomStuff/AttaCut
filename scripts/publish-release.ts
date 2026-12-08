@@ -91,7 +91,6 @@ export async function publishRelease(candidate: Candidate, gh: Gh, directory = "
       "--title",
       `AttaCut ${tag.slice(1)}`,
       "--notes",
-      // The included commits, then where the bundled FFmpeg's sources are.
       [(await releaseNotes({ tag, commit: sha, api: async (path: string) => api(path) })) as string, sourceNote].filter(Boolean).join("\n\n"),
       ...(tag.includes("-") ? ["--prerelease"] : [])
    );

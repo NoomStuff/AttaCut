@@ -50,7 +50,6 @@ export class WaveformEncoder {
       this.squares = 0;
       this.filled = 0;
    }
-   /** Buckets completed but not yet taken. */
    buffered(): number {
       return (this.written - this.taken) / 3;
    }
@@ -60,12 +59,10 @@ export class WaveformEncoder {
       this.taken = this.written;
       return { offset, peaks };
    }
-   /** Release taken data between streamed chunks. */
    reset(): void {
       this.written = 0;
       this.taken = 0;
    }
-   /** Every bucket completed so far. */
    complete(): Uint8Array {
       return this.all.subarray(0, this.written);
    }

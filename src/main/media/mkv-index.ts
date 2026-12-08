@@ -101,7 +101,6 @@ class Scanner {
    }
 }
 
-/** Parse children of a master element body with the pure header reader. */
 function children(data: Buffer, start: number, end: number, visit: (element: EbmlElement) => void): void {
    let offset = start;
    while (offset < end) {
@@ -112,7 +111,6 @@ function children(data: Buffer, start: number, end: number, visit: (element: Ebm
    }
 }
 
-/** Video track numbers referenced by TrackType 1 entries. */
 function videoTracks(data: Buffer): number[] {
    const numbers: number[] = [];
    children(data, 0, data.length, (element) => {
@@ -128,7 +126,6 @@ function videoTracks(data: Buffer): number[] {
    return numbers;
 }
 
-/** Keyframe timestamps in seconds from a Cues body, filtered to one track. */
 function cueTimes(data: Buffer, scale: number, track: number): number[] {
    const times: number[] = [];
    children(data, 0, data.length, (element) => {
@@ -188,7 +185,6 @@ export async function indexedMkvKeyframes(source: ProbedSource, signal?: AbortSi
    const budget = { remaining: readLimit };
    try {
       const scanner = new Scanner(handle, budget);
-      // Walk top-level elements to the Segment; the EBML header and Void elements are skipped.
       let segmentStart = -1;
       let segmentEnd = source.size;
       scanner.position = 0;
@@ -255,7 +251,6 @@ export async function indexedMkvKeyframes(source: ProbedSource, signal?: AbortSi
             cues = cueTimes(body, scale, track);
             break;
          }
-         // Clusters are skipped by position alone, whatever their size.
          scanner.position = bodyEnd;
       }
       if (!cues) return null;

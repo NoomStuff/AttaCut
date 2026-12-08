@@ -68,7 +68,7 @@ export default function App() {
    const [job, setJob] = useState<ExportJob | null>(null);
    const [notifications, setNotifications] = useState<ExportJob[]>([]);
    const receiveJob = useCallback((updated: ExportJob, starting = false) => {
-      // Progress can finish before startExport returns. Do not put that finished job back into running state.
+      // Progress can finish before startExport returns, so a finished job must not go back to running.
       setJob((current) => (starting && current?.id === updated.id && !current.running ? current : updated));
       setNotifications((current) => {
          const existing = current.find((item) => item.id === updated.id);
@@ -79,7 +79,6 @@ export default function App() {
    const [fitToken, setFitToken] = useState(0);
    const [zoomRequest, setZoomRequest] = useState({ id: 0, direction: 0 });
    const [zoom, setZoom] = useState(100);
-   // Pans (preview) or zooms and pans (focus) the timeline onto a clip range.
    const [viewRequest, setViewRequest] = useState({ id: 0, start: 0, end: 0, zoom: false });
    const [dragStore] = useState(createDraftStore);
    const session = useEditorSession({
@@ -169,17 +168,11 @@ export default function App() {
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, preparing, videoRef, onError: showError });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showError });
    const { timelineDocument, trimming, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
-   // The player's media id: the source itself, or the prepared preview once a recording
-   // that needs a transcode swapped to it.
    const waveformMediaId = url.startsWith("media://source/") ? decodeURIComponent(new URL(url).pathname.slice(1)) : null;
-   // A preview preparation outranks the waveform: while one runs for this source, hold the
-   // decode instead of fighting the transcode for disk and CPU, then decode from the
-   // compact preview. If the preparation fails or never happens, the source itself is
-   // decoded in the background.
+   // Hold the waveform decode while a preview prepares, so it does not compete for disk and CPU. Then decode from the compact preview. A failed or skipped preparation decodes the source itself.
    const waveformDecodeId = source && (preparing ? null : waveformMediaId && waveformMediaId !== source.id ? waveformMediaId : source.id);
    const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, decodeMediaId: waveformDecodeId, videoRef, seeker });
    useAppearance(preferences);
-   // Panels open above the workspace; fullscreen video yields to all of them.
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
    const closePanel = () => setPanel((current) => (current === panel ? null : current));
    const openPanel = (next: EditorPanel) => {
@@ -218,8 +211,7 @@ export default function App() {
          checkForUpdates: updates.check,
       },
    });
-   // Panel dialogs guard themselves: the command handler checks the live dialog state, so the
-   // panel's exit fade never blocks shortcuts. Only the menu needs the React-side flag.
+   // The command handler checks live dialog state, so a panel's exit fade never blocks shortcuts. Only the menu needs the React-side flag.
    useCommands(
       commands,
       preferences.shortcuts,
@@ -311,7 +303,6 @@ export default function App() {
                         onTogglePlay={togglePlay}
                         onPlaying={(value) => {
                            setPlaying(value);
-                           // Real playback replaces any scrub burst still sounding.
                            if (value) {
                               scrubber.stop();
                            }

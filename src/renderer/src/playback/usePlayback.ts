@@ -63,7 +63,6 @@ export function usePlayback({
    // Read from a ref, so steps faster than a render, like a held key, each build on the last.
    const level = useRef({ volume: preferences.volume, muted });
    level.current = { volume: preferences.volume, muted };
-   /** Steps volume by 5% from a key or the wheel, and shows the new level over the video. */
    const stepVolume = (direction: -1 | 1) => {
       const next = steppedVolume(level.current, direction);
       if (!next) return;
@@ -72,7 +71,6 @@ export function usePlayback({
       setPreferences((current) => ({ ...current, volume: next.volume }));
       feedback.show({ kind: "volume", percent: next.muted ? 0 : Math.round(next.volume * 100) });
    };
-   // Each source/selection owns a small PCM working set. Old identities are cleared immediately.
    useEffect(() => {
       scrubber.configure(
          source && preferences.audioScrub && audioIndices.length > 0 ? (time) => window.desktop.scrubAudio(source.id, audioIndices, time) : null
@@ -115,9 +113,7 @@ export function usePlayback({
          scrubber.dispose();
       };
    }, [scrubber]);
-   // A converted preview streams by default: only the watched region is decoded and the
-   // first frame shows without waiting for a whole-file conversion. A source whose stream
-   // fails falls back to a prepared preview file.
+   // Converted previews stream by default, decoding only the watched region. A source whose stream fails falls back to a prepared file.
    const stream = useRef<PreviewStream | null>(null);
    const streamFailures = useRef(new Set<string>());
    // Retire a stream once the player moves away from it. A stream created during this
@@ -139,7 +135,6 @@ export function usePlayback({
       },
       []
    );
-   /** Stop streaming this source and switch to a prepared file. False when it was not streaming. */
    const abandonStream = (target: MediaSource, tracks: number[]): boolean => {
       if (!stream.current || playback.get().url !== stream.current.url) return false;
       streamFailures.current.add(target.id);

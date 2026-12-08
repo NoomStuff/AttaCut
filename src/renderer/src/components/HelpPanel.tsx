@@ -143,10 +143,10 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </p>
             <p>You will get a heads up when exporting showing how much time needs to be re-encoded to do that export so you know what you lose.</p>
             <p>
-               <strong>Force lossless export</strong>, under Advanced in the export dialog, does this for you at export time, without moving your clips. Each
-               export starts at the keyframe before the clip and ends at the next point that copies cleanly, so nothing you selected is lost. The dialog says
-               how much that adds, and the finished file is checked packet by packet against the original. If anything would need encoding, the export stops
-               instead.
+               <strong>Force lossless export</strong>, under Advanced in the export dialog, does this for you when you export, without moving your clips. Each
+               exported clip starts at the keyframe before your start and ends just after your end, so it can be a little longer than you marked, but nothing
+               you selected is cut off. The dialog shows how much extra that adds. AttaCut then checks the file against the original, and if a clip can't be
+               copied without encoding, the export stops and says why.
             </p>
          </>
       ),

@@ -123,7 +123,9 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                           : "This output format cannot preserve all source media."}
             </p>
             {confirmation.items.some(substantialEncoding) && (
-               <p>Part of the selected video will be re-encoded. This takes longer and may reduce quality. Snap the cuts to keyframes to avoid it.</p>
+               <p>
+                  Part of the video will be re-encoded, which takes longer and can lower its quality. Turn on Force lossless export under Advanced to avoid it.
+               </p>
             )}
             {[...new Set(confirmation.items.flatMap((item) => item.changes ?? []))].map((change) => (
                <p key={change}>{change}</p>
@@ -181,8 +183,6 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
    const problem = checked.find((item) => item.method === "unsupported");
    const encoded = checked.reduce((sum, item) => sum + item.encodedSeconds, 0);
    const encodedLabel = (seconds: number) => (seconds < 0.1 ? "less than 0.1 seconds" : `${seconds.toFixed(1)} seconds`);
-   // One clip spanning the whole source with every audio track kept is the original video,
-   // so say that instead of the generic lossless note.
    const unchangedVideo =
       !problem &&
       checked.length === 1 &&
@@ -190,8 +190,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
       Math.abs(checked[0].clip.start) < 0.001 &&
       Math.abs(checked[0].clip.end - source.duration) < 0.001 &&
       sourceAudio.every((stream) => audioTracks.includes(stream.index));
-   // Force lossless widens cuts to points that copy cleanly. Say how much that adds or drops,
-   // ignoring the sub-frame rounding every export does.
+   // Every export rounds cuts to frames, so only report widening larger than that.
    const frameRate = primaryVideo(source)?.frameRate ?? 0;
    const shift =
       lossless && !problem && checked.length
@@ -202,10 +201,11 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
          : null;
    const visibleShift = (value: number) => value > Math.max(0.005, frameRate > 0 ? 0.5 / frameRate : 0);
    const shiftParts = shift
-      ? [visibleShift(shift.added) ? `adds ${seconds(shift.added)}` : "", visibleShift(shift.dropped) ? `drops ${seconds(shift.dropped)}` : ""].filter(Boolean)
+      ? [visibleShift(shift.added) ? `adds ${seconds(shift.added)}` : "", visibleShift(shift.dropped) ? `leaves out ${seconds(shift.dropped)}` : ""].filter(
+           Boolean
+        )
       : [];
-   // With Force lossless nothing is re-encoded, so the add and drop take that sentence's place.
-   const shiftNote = shiftParts.length ? `Staying lossless ${shiftParts.join(" and ")} at your cuts.` : null;
+   const shiftNote = shiftParts.length ? `To avoid re-encoding, the export ${shiftParts.join(" and ")} around your cuts.` : null;
    const baseNote = problem
       ? problem.message
       : unchangedVideo
@@ -216,7 +216,6 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
             ? `${encoded < 0.1 ? "Less than 0.1 seconds" : `~${encodedLabel(encoded)}`} near your cuts may be re-encoded.`
             : "Exporting losslessly.";
    const changes = [...new Set(checked.flatMap((item) => item.changes ?? []))];
-   // What the export adds, drops or converts reads in yellow.
    const noteChanges = problem ? "" : [shiftNote ?? "", ...changes].filter(Boolean).join(" ");
    const exported = new Map(checked.map((item) => [item.clip.id, item.clip]));
    const keptOther = otherStreams.filter((stream) => !excludedStreams.includes(stream.index));
@@ -414,7 +413,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                <AdvancedSection open={advanced} summary={advancedSummary} onToggle={() => setAdvanced(!advanced)}>
                   <Toggle
                      label="Force lossless export"
-                     description="Never re-encode. Clips widen to the keyframes around them, and the result is checked against the source."
+                     description="Copy every frame as it is, with no quality loss. Clips may start a little earlier and end a little later than you marked."
                      checked={lossless}
                      disabled={starting}
                      onChange={setLossless}

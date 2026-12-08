@@ -29,7 +29,7 @@ export function recordDiagnostic(action: DiagnosticEvent["action"], elapsedMs: n
    recent.push({ action, elapsedMs: Math.round(elapsedMs), outcome, ...(stage ? { stage } : {}) });
    if (recent.length > 200) recent.splice(0, recent.length - 200);
 }
-/** Diagnostics must remain available after a source disappears, while still protecting its surviving hard links. */
+/** The recorded file identity still blocks hard links after the source is moved or deleted. */
 export async function protectDiagnosticDestination(destination: string, sources: Iterable<ProbedSource | null>): Promise<void> {
    const output = await statOrNull(destination);
    if (output && !output.isFile()) throw new Error("Choose a file for the diagnostic report.");
@@ -52,7 +52,7 @@ function summarizedAssessment(reports: CutReport[]) {
 export function recordAssessment(sourceId: string, reports: CutReport[]): void {
    assessment = { sourceId, items: summarizedAssessment(reports) };
 }
-/** Deliberately select fields. Raw requests, source paths, titles and diagnostic messages never enter this report. */
+/** Select fields deliberately: raw requests, paths, titles and messages must never enter this report. */
 export function diagnosticReport(version: string, tools: Record<string, string>, source: MediaSource | null, job: ExportJob | null) {
    return {
       version: 1,

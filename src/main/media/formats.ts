@@ -19,7 +19,7 @@ export const videoExtensions = [
    "asf",
    "ogv",
    "mxf",
-   // Camcorder, phone, TV-recorder and raw-stream containers; opening stays validated by ffprobe content.
+   // Broad list: ffprobe checks the content when a file opens.
    "3gp",
    "3g2",
    "f4v",
@@ -41,7 +41,6 @@ export const videoExtensions = [
    "h265",
    "265",
    "hevc",
-   // QuickTime's older extension, transport stream recorder variants, raw VP8/VP9/AV1 and NUT.
    "qt",
    "tp",
    "trp",
@@ -134,7 +133,6 @@ export function colorArguments(video: MediaStream): string[] {
    }
    return args;
 }
-/** True when the stream's field order marks it as interlaced (top or bottom field first). */
 function isInterlaced(video: MediaStream): boolean {
    return Boolean(video.fieldOrder) && !["unknown", "progressive"].includes(video.fieldOrder);
 }
@@ -148,9 +146,8 @@ export function aspectArguments(video: MediaStream): string[] {
    const numerator = Number(match[1]);
    const denominator = Number(match[2]);
    if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || numerator <= 0 || denominator <= 0) return [];
-   // -aspect rounds display ratios to small fractions, changing pixels on sizes
-   // such as 720x542. These header filters preserve the exact sample ratio and
-   // update copied sequence headers without encoding picture data.
+   // -aspect rounds display ratios to small fractions, changing pixels on sizes such as 720x542.
+   // These header filters keep the exact sample ratio without re-encoding pictures.
    if (!["h264", "hevc"].includes(video.codec)) return [];
    return ["-bsf:v:0", `${video.codec === "h264" ? "h264" : "hevc"}_metadata=sample_aspect_ratio=${numerator}/${denominator}`];
 }

@@ -136,8 +136,6 @@
    border-top: 1px solid color-mix(in srgb, var(--clip-color) 45%, transparent);
    border-bottom: 1px solid color-mix(in srgb, var(--clip-color) 45%, transparent);
 }
-/* End caps copy the timeline's trim handles at rest: full-colour blocks with the rounded
-   outer corner, and no grip line until a handle is grabbed. */
 .empty-clip::before,
 .empty-clip::after {
    content: "";

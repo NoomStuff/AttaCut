@@ -1,7 +1,6 @@
 import type { PlaybackController } from "./controller";
 import type { PlaybackSeeker } from "./seeker";
 
-/** Starts requested playback once the current media is ready. All play actions use this path. */
 export function connectPlayback(video: HTMLVideoElement, playback: PlaybackController, seeker: PlaybackSeeker, onFailure: () => void): () => void {
    let disposed = false;
    let starting = false;

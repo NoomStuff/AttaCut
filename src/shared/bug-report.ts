@@ -1,6 +1,5 @@
 const repositoryUrl = "https://github.com/NoomStuff/AttaCut";
 
-/** An error the renderer caught or failed to catch, forwarded to the app log. */
 export interface RendererError {
    kind: "error" | "rejection" | "react";
    message: string;
@@ -16,10 +15,7 @@ export interface BugReportContext {
    archive?: string;
 }
 
-/**
- * The new-issue page with the bug form chosen and the fields the app knows filled in.
- * Field ids match .github/ISSUE_TEMPLATE/bug-report.yml.
- */
+/** Field ids match .github/ISSUE_TEMPLATE/bug-report.yml. */
 export function bugReportUrl(context: BugReportContext): string {
    const url = new URL(`${repositoryUrl}/issues/new`);
    url.searchParams.set("template", "bug-report.yml");
@@ -48,7 +44,6 @@ export function describeSystem(input: { platform: string; release: string; arch:
    return `${input.platform} ${input.release} ${input.arch}`;
 }
 
-/** A dated, sortable archive name. */
 export function logArchiveName(at: Date): string {
    const pad = (value: number) => String(value).padStart(2, "0");
    return `AttaCut-logs-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.zip`;

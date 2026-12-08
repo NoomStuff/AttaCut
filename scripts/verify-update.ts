@@ -38,11 +38,9 @@ const same = (left: string, right: string) => canonical(left) === canonical(righ
 const watchedFragments = ["installer.exe", "uninstall", "\\~nsu", "elevate.exe"];
 
 /**
- * The in-app update path, end to end: install version N under a throwaway installer
- * identity, let that app find N+1 on a loopback feed and download it, press its own
- * "Restart to update" button, and require that no installer window appears, that N+1
- * relaunches by itself, and that user data survives. The old app runs the install, so this
- * checks the candidate's own updater against the candidate's own installer.
+ * Installs version N, lets it update to N+1 from a loopback feed, and presses its own
+ * "Restart to update" button. The old app runs the install, so this tests the candidate's
+ * updater against the candidate's own installer.
  */
 export async function verifyUpdate(): Promise<void> {
    if (process.platform !== "win32") return;
@@ -67,7 +65,6 @@ export async function verifyUpdate(): Promise<void> {
    const installRoot = realpathSync.native(await mkdtemp(join(temporary, "attacut-update-install-")));
    if (dirname(installRoot) !== temporary) throw new Error("Update test escaped the temporary directory.");
 
-   // Two copies of the exact candidate payload that differ only in their version.
    const installers: Record<string, string> = {};
    let feed = "";
    for (const version of [oldVersion, newVersion]) {
@@ -239,7 +236,6 @@ export async function verifyUpdate(): Promise<void> {
             }
             report["clickToExitMs"] = exited ? exited - clicked : null;
             if (!exited) failures.push(`${scope}: the app was still running 120s after Restart to update.`);
-            // The relaunch is the new runtime from the install folder with a visible window.
             let relaunched = 0;
             const relaunchDeadline = Date.now() + 240_000;
             while (!relaunched && Date.now() < relaunchDeadline) {
@@ -310,7 +306,6 @@ export async function verifyUpdate(): Promise<void> {
          await cp(samplesPath, join(results, `windows-${scope}.jsonl`));
          reports.push(report);
          console.log(`Update ${scope}: ${JSON.stringify(report)}`);
-         // Stop the relaunched app and leave nothing from this scope behind.
          execFileSync(
             "powershell",
             [

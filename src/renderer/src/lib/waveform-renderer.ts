@@ -44,7 +44,6 @@ export class WaveformRenderer {
    private send(message: WaveformMessage, transfer: Transferable[] = []): void {
       this.worker.postMessage(message, transfer);
    }
-   /** `instant` skips the reveal for peaks read from the cache. */
    append(offset: number, peaks: Uint8Array, { priority = false, instant = false } = {}): void {
       // IPC owns this view exclusively; move its storage rather than copying it again.
       this.send({ type: "peaks", offset, peaks, priority, instant }, [peaks.buffer as ArrayBuffer]);

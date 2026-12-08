@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { videoExtensions } from "./media/formats";
 import { projectExtensions } from "../shared/project";
 
-/** Resolve shell paths before handing them to the existing app instance. */
+/** Resolves shell arguments (file: URLs, relative paths) to an existing video or project. */
 export function fileArgument(args: string[], workingDirectory = process.cwd()): string | null {
    for (const arg of args) {
       if (arg.startsWith("-")) continue;

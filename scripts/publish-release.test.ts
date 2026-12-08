@@ -52,7 +52,6 @@ it.each(["valid", "retry draft", "corrupt upload", "wrong commit"])("publication
             return "{}";
          }
          if (path.endsWith("git/ref/heads/main")) return JSON.stringify({ object: { sha } });
-         // Release notes: the previous release and the commits since.
          if (path.endsWith("releases?per_page=100")) return JSON.stringify([{ tag_name: "v0.24.0", draft: false, prerelease: false }]);
          if (path.includes("/compare/v0.24.0..."))
             return JSON.stringify({ commits: [{ sha: "d".repeat(40), parents: [{}], commit: { message: "Fix the export\n\nBody." } }] });

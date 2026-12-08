@@ -10,7 +10,7 @@ import { faEraser, faScissors } from "@fortawesome/free-solid-svg-icons";
 import "./DetectionPanel.css";
 
 export type DetectionMode = "scenes" | "silence" | "black" | "chapters";
-/** A split point (`end` null) or a range to remove. Items are keyed by their start. */
+// Items are keyed by start, so starts must be unique.
 interface Found {
    start: number;
    end: number | null;
@@ -63,7 +63,7 @@ function runScan(source: MediaSource, request: Request, requestId: string): Prom
       case "chapters": {
          const chapters = [...source.chapters].sort((a, b) => a.start - b.start);
          const times = chapterSplitTimes(chapters, source.duration);
-         // Chapter marks are free times; split on the source frames nearest to them.
+         // Chapter marks are arbitrary times, so snap them to the nearest source frame.
          return window.desktop.frameTimes(source.id, times).then((resolved) => {
             const found: Found[] = [];
             for (const [index, start] of resolved.entries()) {
@@ -89,7 +89,6 @@ function runScan(source: MediaSource, request: Request, requestId: string): Prom
    }
 }
 
-/** Scene cuts, chapters, silence and black frames share one preview-then-apply flow. */
 export function DetectionPanel({
    source,
    document,
@@ -100,9 +99,7 @@ export function DetectionPanel({
 }: {
    source: MediaSource;
    document: EditDocument;
-   /** Shortest clip worth keeping: one source frame. */
    minimum: number;
-   /** The audio track silence detection reads, or null when the source has none. */
    audio: { index: number; label: string | null } | null;
    onApply: (document: EditDocument) => void;
    onClose: () => void;
@@ -115,7 +112,7 @@ export function DetectionPanel({
    const [blackLength, setBlackLength] = useState<(typeof blackLengthOptions)[number]["value"]>("0.5");
    const [results, setResults] = useState<Record<string, Scan>>({});
    const [excluded, setExcluded] = useState<Record<string, ReadonlySet<number>>>({});
-   // A primitive dependency: the parent passes a fresh audio object on every render.
+   // Depend on the index, not the audio object: the parent passes a new object on every render.
    const audioIndex = audio?.index;
    const request = useMemo((): Request => {
       if (mode === "silence" && audioIndex !== undefined)

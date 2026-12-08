@@ -7,8 +7,7 @@ import { Button, IconButton } from "./Controls";
 const shown: CommandId[] = ["add", "delete", "merge", "split", "undo", "redo", "frame", "export"];
 
 export function TopActions({ commands, clock }: { commands: Commands; clock: PlaybackClock }) {
-   // These buttons only change with command availability, so subscribe to that signature
-   // instead of every clock tick during playback.
+   // Re-renders only when command availability changes, not on every playback tick.
    useSyncExternalStore(clock.subscribe, () => shown.map((id) => (commands[id].enabled() ? 1 : 0)).join(""));
    return (
       <div className="top-actions">

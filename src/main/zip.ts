@@ -17,9 +17,8 @@ function dosTime(date: Date): { time: number; date: number } {
 }
 
 /**
- * Builds a deflated ZIP archive in memory. Log exports are a few megabytes, so this avoids a
- * dependency for a format every operating system opens natively. No ZIP64: entries and the
- * archive must stay under 4 GiB, which the callers' size caps guarantee.
+ * Builds the archive in memory, since log exports are a few megabytes. No ZIP64: entries and
+ * the archive must stay under 4 GiB, which the callers' size caps guarantee.
  */
 export function createZip(entries: ZipEntry[]): Buffer {
    const locals: Buffer[] = [];
@@ -31,7 +30,6 @@ export function createZip(entries: ZipEntry[]): Buffer {
       const name = Buffer.from(entry.name, "utf8");
       const raw = typeof entry.data === "string" ? Buffer.from(entry.data, "utf8") : entry.data;
       const compressed = deflateRawSync(raw, { level: 6 });
-      // Store incompressible data as-is.
       const deflated = compressed.length < raw.length;
       const body = deflated ? compressed : raw;
       const checksum = crc32(raw);
@@ -39,7 +37,7 @@ export function createZip(entries: ZipEntry[]): Buffer {
       if (raw.length >= 0xffffffff || offset >= 0xffffffff) throw new Error("The archive is too large.");
       const local = Buffer.alloc(30);
       local.writeUInt32LE(0x04034b50, 0);
-      local.writeUInt16LE(20, 4); // version needed
+      local.writeUInt16LE(20, 4);
       local.writeUInt16LE(0x0800, 6); // UTF-8 names
       local.writeUInt16LE(deflated ? 8 : 0, 8);
       local.writeUInt16LE(stamp.time, 10);
@@ -51,7 +49,7 @@ export function createZip(entries: ZipEntry[]): Buffer {
       local.writeUInt16LE(0, 28);
       const header = Buffer.alloc(46);
       header.writeUInt32LE(0x02014b50, 0);
-      header.writeUInt16LE(20, 4); // version made by
+      header.writeUInt16LE(20, 4);
       header.writeUInt16LE(20, 6);
       header.writeUInt16LE(0x0800, 8);
       header.writeUInt16LE(deflated ? 8 : 0, 10);

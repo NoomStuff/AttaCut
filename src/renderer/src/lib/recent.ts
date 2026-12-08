@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RecentEntry } from "../../../shared/recent";
 
-/** Recent files from the main process, which records an entry whenever a file opens. */
 export function useRecentFiles(): RecentEntry[] {
    const [recent, setRecent] = useState<RecentEntry[]>([]);
    useEffect(() => {

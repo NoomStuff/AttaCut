@@ -7,7 +7,6 @@ import { resolveBoundary } from "./navigation";
 import { useFrameBoundaries } from "./frameBoundaries";
 import type { EditorSession } from "./useEditorSession";
 
-/** Owns clip targeting and accepted edits, including frame resolution and trim gestures. */
 export function useEditorInteraction({
    session,
    snapping,
@@ -39,7 +38,7 @@ export function useEditorInteraction({
    const [priority] = useState(() => new ClipPriority());
    const pendingBoundary = useRef<number | null>(null);
    const editingTime = () => (pendingBoundary.current === clock.get() ? clock.get() : clock.getFrame());
-   // Time displays subscribe separately. The root only updates when the active clip changes.
+   // Time displays subscribe separately, so this root re-renders only when the active clip changes.
    useSyncExternalStore(clock.subscribe, () => priority.resolve(editor.document, editingTime())?.id ?? null);
    const [, refreshPriority] = useReducer((value: number) => value + 1, 0);
    const remember = (clip: ReturnType<typeof selectedClip>) => {
@@ -61,21 +60,17 @@ export function useEditorInteraction({
    const seek = (time: number, preservePriority = false, glide = false, side?: "start" | "end", hover?: number) => {
       if (!source) return;
       const target = clamp(time, 0, source.duration);
-      // `hover` is the unquantized pointer position. At frame level the quantized target can
-      // sit exactly on a join, where the hovered side is the only thing that says which clip
-      // the user is actually over.
+      // Target with the raw pointer time: a quantized frame can land on a join, where only the hovered side says which clip is under the pointer.
       if (!trimmingRef.current && !preservePriority) {
          priority.move(editor.document, clamp(hover ?? target, 0, source.duration));
          refreshPriority();
       }
       playback.previewEnd = null;
-      // With Keep playing on, a seek after playback ran out plays again, like a video site. Every
-      // other seek keeps the current state, so a pause the user made stays paused.
       const resume = preferences.keepPlaying && playback.reachedEnd && !trimmingRef.current && !!videoRef.current?.paused && target < source.duration - 0.05;
       playback.reachedEnd = false;
       if (resume) playback.request(true);
       seeker.seek(target, preferences.keepPlaying, glide, side ? (side === "end" ? -1 : 0) : undefined);
-      // Scrub bursts only belong to paused seeking; playing video provides its own audio.
+      // Playing video already has audio, so scrub bursts only run while paused.
       if (!resume && videoRef.current?.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
    };
    const alignResolvedBoundary = useCallback(
@@ -89,7 +84,7 @@ export function useEditorInteraction({
          if (actual === undefined || actual === requested || !videoRef.current?.paused || trimmingRef.current) return;
          const ending = documentRef.current.clips.some((clip) => clip.end === requested);
          const starting = documentRef.current.clips.some((clip) => clip.start === requested);
-         // Keep the timeline at the accepted cutoff. End previews still show the last kept frame.
+         // End previews still show the last kept frame, so the timeline stays at the accepted cutoff.
          seeker.seek(actual, playback.get().intent !== "paused", false, ending && !starting ? -1 : 0);
       },
       [clock, seeker, playback, videoRef, documentRef]

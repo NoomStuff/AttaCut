@@ -138,8 +138,6 @@ async function startDaemon(args: string[]): Promise<void> {
    throw new Error(`The dev app did not start. Last lines of ${logPath}:\n${tail}`);
 }
 
-// ---- Daemon -----------------------------------------------------------------
-
 interface Session {
    app: ElectronApplication | null;
    page: Page | null;
@@ -451,8 +449,6 @@ async function serve(file: string | undefined): Promise<void> {
    process.on("SIGINT", () => void shutdown());
    console.log(`Agent app ready on ${socketPath}`);
 }
-
-// ---- CLI --------------------------------------------------------------------
 
 const [command = "help", ...args] = process.argv.slice(2);
 if (command === "help" || command === "--help" || command === "-h") console.log(usage);

@@ -29,14 +29,13 @@ export function DropdownSelect({
    value: string[];
    onChange: (value: string[]) => void;
    multiple?: boolean;
-   /** With `multiple`: a plain click picks only that option and closes, while Shift-click or
-       right-click adds or removes it. Suits lists where one choice is the usual case. */
+   /** With `multiple`: a plain click picks only that option and closes. Shift-click or right-click adds or removes it. */
    soloClick?: boolean;
    required?: boolean;
    disabled?: boolean;
    placement?: "up" | "down";
    trigger: ReactNode;
-   /** Shows the standard hover tooltip; omit for selects whose trigger already explains itself. */
+   /** Omit for selects whose trigger already explains itself. */
    tooltip?: string;
    className?: string;
 }) {
@@ -45,10 +44,8 @@ export function DropdownSelect({
    const tooltipId = useId();
    const menuId = useId();
    const presence = useExitValue(open ? true : null, 120);
-   // Menus anchor to the trigger's left edge by default; when that would push them past
-   // the surrounding dialog or the window, they flip to the trigger's right edge instead.
-   // The dialog matters: a menu hanging off the settings modal reads as broken even when
-   // the window has room to spare.
+   // Flip to the trigger's right edge when the left-anchored menu would overflow the dialog or window.
+   // A menu past the dialog edge reads as broken even when the window has room.
    const [flipped, setFlipped] = useState(false);
    useLayoutEffect(() => {
       if (!open || !presence.mounted) return;
@@ -61,7 +58,6 @@ export function DropdownSelect({
    }, [open, presence.mounted]);
    useEffect(() => {
       if (!open) return;
-      // Presence mounts after open changes. Focus once the list actually exists.
       if (!presence.mounted || presence.closing) return;
       const option =
          root.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]') ??

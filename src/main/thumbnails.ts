@@ -12,11 +12,7 @@ const width = 1280;
 const diskLimit = 300;
 const memoryLimit = 16;
 
-/**
- * Stills that stand in for a video while it opens: its first frame, or the frame it was left
- * on, which is where it reopens. Keyed by path, size, modification time and playhead, so a
- * changed file or another position never shows the wrong picture.
- */
+/** Keyed by path, size, modification time and playhead, so a changed file never shows the wrong picture. */
 export class Thumbnails {
    private readonly folder: string;
    private readonly memory = new Map<string, string>();
@@ -35,7 +31,6 @@ export class Thumbnails {
       const data = await readFile(join(this.folder, `${key}.jpg`)).catch(() => null);
       return data ? this.remember(key, `data:image/jpeg;base64,${data.toString("base64")}`) : null;
    }
-   /** The stored first-frame still, or a new one decoded from the probed source. */
    async get(source: ProbedSource, priority: "interactive" | "background", signal?: AbortSignal): Promise<string | null> {
       const key = this.keyFor(source.path, source.size, source.modified, 0);
       const known = await this.cached(source.path);
@@ -46,7 +41,6 @@ export class Thumbnails {
       this.pending.set(key, work);
       return work;
    }
-   /** Makes the still a video reopens with when it was left at `time`. */
    async keep(source: ProbedSource, time: number): Promise<void> {
       const key = this.keyFor(source.path, source.size, source.modified, time);
       if (this.memory.has(key) || this.pending.has(key) || (await this.cached(source.path, time))) return;
@@ -54,7 +48,6 @@ export class Thumbnails {
       this.pending.set(key, work);
       await work;
    }
-   /** Keeps the newest stills on disk. */
    async prune(): Promise<void> {
       const names = await readdir(this.folder).catch(() => [] as string[]);
       if (names.length <= diskLimit) return;

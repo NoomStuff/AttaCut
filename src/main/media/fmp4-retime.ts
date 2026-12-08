@@ -50,7 +50,7 @@ export class Fmp4Retimer extends Transform {
    }
 
    override _flush(done: TransformCallback): void {
-      done(this.collecting || this.header.length || this.passing > 0 ? new Error("The preview stream ended inside a box.") : null);
+      done(this.collecting || this.header.length || this.passing > 0 ? new Error("The preview ended unexpectedly.") : null);
    }
 
    private consume(chunk: Buffer): void {
@@ -75,7 +75,6 @@ export class Fmp4Retimer extends Transform {
             }
             continue;
          }
-         // Gather enough bytes for a full box header, including a 64-bit size.
          const need = this.header.length >= 8 && this.header.readUInt32BE(0) === 1 ? 16 : 8;
          const take = Math.min(need - this.header.length, chunk.length - position);
          this.header = Buffer.concat([this.header, chunk.subarray(position, position + take)]);
@@ -84,11 +83,11 @@ export class Fmp4Retimer extends Transform {
          const small = this.header.readUInt32BE(0);
          const size = small === 1 ? Number(this.header.readBigUInt64BE(8)) : small;
          const type = boxType(this.header, 0);
-         if (small === 0 || size < this.header.length) throw new Error(`Unsupported ${type} box in the preview stream.`);
+         if (small === 0 || size < this.header.length) throw new Error("The preview has an unsupported section.");
          const header = this.header;
          this.header = Buffer.alloc(0);
          if (type === "moov" || type === "moof") {
-            if (size > 64 * 1024 * 1024) throw new Error("The preview stream has an oversized index.");
+            if (size > 64 * 1024 * 1024) throw new Error("The preview has an index that is too large.");
             this.collecting = { size, parts: [header], length: header.length };
          } else {
             this.push(header);
@@ -158,10 +157,10 @@ export class Fmp4Retimer extends Transform {
          track.offset = target - first;
       }
       const next = current + track.offset;
-      if (next < 0n) throw new Error("The preview stream starts before the recording.");
+      if (next < 0n) throw new Error("The preview starts before the recording.");
       if (wide) box.writeBigUInt64BE(next, tfdt + 4);
       else if (next <= 0xffffffffn) box.writeUInt32BE(Number(next), tfdt + 4);
-      else throw new Error("The preview stream needs 64-bit fragment times.");
+      else throw new Error("The preview has timestamps too large for its format.");
    }
 }
 

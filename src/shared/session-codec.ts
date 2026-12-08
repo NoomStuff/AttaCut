@@ -51,7 +51,6 @@ export function encodeSession(session: SessionInput): StoredSession {
    return { ...current, history: { version: 1, past: encode(past.toReversed()), future: encode(future) } };
 }
 
-/** Validated deltas reuse unchanged clips when reconstructing the editor's undo states. */
 export function decodeSession(session: StoredSession): SavedSession {
    const decode = (deltas: ClipDelta[]) => {
       let previous: SavedDocument = session;

@@ -16,10 +16,7 @@ export async function clearInstallRecord(directory: string): Promise<void> {
    await rm(join(directory, installRecordName), { force: true });
 }
 
-/**
- * Read once at launch and always cleared. A launch that still runs the version that
- * started the install means the installer did not apply the update.
- */
+/** A launch still on the version that started the install means the update did not apply. */
 export async function takeInstallOutcome(directory: string, currentVersion: string): Promise<{ applied: boolean; targetVersion: string } | null> {
    const path = join(directory, installRecordName);
    let text: string;

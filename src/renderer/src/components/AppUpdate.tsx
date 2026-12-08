@@ -3,8 +3,7 @@ import type { AvailableUpdate, UpdateStatus } from "../../../shared/types";
 import { errorText } from "../lib/errors";
 import { UpdateChip } from "./UpdateChip";
 
-/** Update availability, download events and actions have one owner. Availability comes from
-    App so the Help menu's "Check for updates" and the chip share one result. */
+/** Availability comes from App so the Help menu and the chip share one result. */
 export function AppUpdate({ update, onError }: { update: AvailableUpdate | null; onError: (message: string) => void }) {
    const [received, setStatus] = useState<UpdateStatus | null>(null);
    useEffect(() => window.desktop.onUpdateStatus(setStatus), []);

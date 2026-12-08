@@ -70,19 +70,17 @@ export function registerIpc({
 }): void {
    const frameOutputs = new Set<string>();
    const recoveredOutputs = new Set<string>();
-   // The final close snapshot outranks delayed autosaves. A cancelled close releases
-   // those saves again so the live edit remains recoverable.
+   // The final close snapshot outranks delayed autosaves. A cancelled close releases them again,
+   // so the live edit stays recoverable.
    let closingSnapshot: Promise<boolean> | null = null;
    let openSequence = 0;
    const getSource = (id: string) => sourceSession.get(id);
-   /** Resolve the source and refuse indices that are not among its audio streams. */
    const sourceWithAudio = (id: string, indices: number[]) => {
       const source = getSource(id);
       if (indices.some((index) => !source.streams.some((stream) => stream.type === "audio" && stream.index === index)))
          throw new Error("Audio track not found.");
       return source;
    };
-   /** Plans and frame outputs belong to the source they were made from. */
    const forgetSourceWork = () => {
       exportsService.cancelPlanning();
       frameOutputs.clear();
@@ -117,8 +115,7 @@ export function registerIpc({
    const remember = (path: string, source: MediaSource, kind: "video" | "project") => {
       void recent.add({ path: resolve(path), name: basename(path), directory: dirname(resolve(path)), duration: source.duration, kind }).catch(() => undefined);
    };
-   // One neighbor at a time, next first: stepping forward is the common direction, and the
-   // reads stay out of the way of seeks on the open video.
+   // Warm one neighbor at a time, next first, so these reads do not slow seeks on the open video.
    let warming = new AbortController();
    const warmNeighbors = (neighbors: FolderNeighbors) => {
       warming.abort();
@@ -332,8 +329,7 @@ export function registerIpc({
    handle("audio:cancel", () => sourceSession.cancelScrub());
    handle("waveform:start", (request) => {
       const source = sourceWithAudio(request.sourceId, request.streamIndices);
-      // Only decode from a prepared preview when it is the source's own id or one whose
-      // audio selection matches the request; anything else decodes from the source.
+      // Decode from a prepared preview only when it is the source or has the same audio tracks.
       let decodePath: string | undefined;
       if (request.decodeMediaId && request.decodeMediaId !== source.id) {
          const previewPath = sourceSession.mediaPaths.get(request.decodeMediaId);

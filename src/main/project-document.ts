@@ -8,7 +8,7 @@ import { protectSource, publishOutput } from "./media/publish";
 import { samePath } from "./files";
 import { withTemporaryOutput } from "./media/transaction";
 
-// Project files cross the disk boundary here. Renderer project helpers need no validators.
+// Project files are validated here, so renderer helpers skip validation.
 const projectShape = {
    format: z.literal("AttaCut"),
    relativeSource: z.string().min(1).nullable(),

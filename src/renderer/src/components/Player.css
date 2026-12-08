@@ -14,8 +14,6 @@
 .player-stage.pending {
    background: var(--surface-hover);
 }
-/* What the video shows, from its first-frame still to the video itself. Stepping through the
-   folder pushes it as one piece while the stage and its controls stay put. */
 .stage-frame {
    position: absolute;
    inset: 0;
@@ -49,7 +47,7 @@
    left: auto;
    right: 12px;
 }
-/* The stage clips what overflows it, so the tooltip sits beside the arrow, toward the video. */
+/* The stage clips overflow, so tooltips open toward the video. */
 .folder-steps .tooltip {
    top: 50%;
    left: calc(100% + 8px);
@@ -123,8 +121,7 @@
    opacity: 1;
    transition: none;
 }
-/* The compositor keeps video and controls together during entry. Return motion
-   runs in the windowed preview after native fullscreen has already been released. */
+/* Entry animates the whole stage, so video and controls stay together. Return runs in the windowed preview after native fullscreen is released. */
 .player-stage.fullscreen {
    position: fixed;
    inset: 0;
@@ -177,8 +174,7 @@
    visibility: hidden;
    pointer-events: none;
 }
-/* Controls float over the picture, so a tall scrim keeps them readable on bright footage. It
-   takes no clicks: the picture behind it still plays, pauses and holds for double speed. */
+/* A tall scrim keeps controls readable over bright footage. It takes no clicks, so the video behind still gets them. */
 .fullscreen-controls::before {
    content: "";
    position: absolute;
@@ -218,7 +214,7 @@
    border-radius: 2.5px;
 }
 .fullscreen-progress-track {
-   /* Opaque enough to hold the coding steady over bright video content. */
+   /* Opaque so the track stays readable over bright footage. */
    background: #10131ad9;
    box-shadow: 0 1px 3px #0007;
 }
@@ -233,8 +229,6 @@
 .fullscreen-progress-track .fullscreen-progress-segment {
    opacity: 0.35;
 }
-/* The played span re-draws the kept ranges at full strength and lifts the gaps a touch as
-   the playhead passes, so the bar still reads as one continuous position. */
 .fullscreen-progress-fill {
    background: #ffffff2b;
 }
@@ -266,8 +260,7 @@
    align-items: center;
    gap: 7px;
 }
-/* The overlay sits on the video regardless of theme, so its controls keep dark-surface
-   styling instead of the themed hover and muted colors. */
+/* The overlay sits on video in both themes, so its controls keep dark-surface colors. */
 .fullscreen-controls .icon-button {
    width: 34px;
    height: 34px;
@@ -313,14 +306,11 @@
 .fullscreen-time time:last-child {
    color: #a6adb8;
 }
-/* Buttons along the bottom open their tooltips upward, into the picture. */
 .fullscreen-controls .tooltip {
    top: auto;
    bottom: calc(100% + 10px);
 }
-/* What a click, key or wheel just did, over the video. Everything shares the play flash's
-   look: white on a dark disc or pill, so it reads over any picture in either theme. Skips sit
-   at the side they moved toward, volume and double speed along the top. */
+/* White on dark, so cues read over any picture in either theme. */
 .player-flash,
 .player-skip-mark,
 .player-pill {
@@ -358,8 +348,6 @@
       transform: scale(1.45);
    }
 }
-/* The mark pops in once per run of skips. Each skip nudges its arrows toward the move and
-   bumps the total, so a held key reads as one count climbing. */
 .player-skip {
    top: 50%;
    display: flex;
@@ -400,7 +388,6 @@
       0 0 12px #0009;
    animation: player-skip-bump 220ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
-/* Leaving, the mark grows and fades the way the play flash does. */
 .player-skip.closing .player-skip-mark {
    animation: player-skip-out 320ms ease-out forwards;
 }
@@ -462,7 +449,6 @@
       transform: translate(-50%, -4px) scale(0.97);
    }
 }
-/* The level slides along a short track, so each step shows how far it went, not just a number. */
 .player-level-track {
    position: relative;
    width: 72px;
@@ -483,7 +469,6 @@
    min-width: 4ch;
    text-align: right;
 }
-/* Holding runs two arrows in turn, like a fast-forward that stays on until release. */
 .player-boost {
    gap: 7px;
    font-size: 13px;
@@ -586,7 +571,6 @@
    .player-boost-arrows > svg {
       animation: none;
    }
-   /* Cues still appear and leave, just without moving. */
    .player-flash {
       animation: player-flash-still 520ms steps(1, end) both;
    }

@@ -1,8 +1,5 @@
-/* One-shot icon animations for the app's key buttons. Each animation is topical to what the
-   control does, plays once on hover, and is keyed on the svg's data-icon attribute. Moves stay
-   small and settle quickly: position nudges ease out, scale pops use a light spring. Hover is
-   the .icon-hover mark from useIconHover rather than :hover, so a brief pass still finishes the
-   animation instead of snapping it back mid-move. Menu items keep their icons still. */
+/* Animations are keyed on the svg's data-icon attribute. Hover uses the .icon-hover class from
+   useIconHover instead of :hover, so a brief pass still finishes its animation. */
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
    animation: icon-snip 400ms ease-out;

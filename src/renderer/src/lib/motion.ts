@@ -4,26 +4,21 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 export const pointerSmoothingMs = 20;
 
 interface SmoothOptions {
-   /** How long easing across a jump takes. */
    duration?: number;
-   /** Time constant in ms for continuous input; retargeting never restarts the frame loop. */
+   /** Time constant in ms for continuous input. Retargeting does not restart the loop. */
    follow?: number;
    /** Deltas smaller than this snap without animating, so continuous motion stays 1:1. */
    jump?: number;
    /** Return true to snap for this update, e.g. while the value is under pointer control. */
    snap?: () => boolean;
-   /** Checked when a retarget lands under the jump threshold: returning true tweens anyway,
-       for discrete navigation whose hops are legitimately short. */
+   /** Checked when a retarget lands under the jump threshold. True tweens anyway, for discrete navigation with short hops. */
    glide?: () => boolean;
    /** When the key changes, snap to the target instead of easing (e.g. a new drag session). */
    key?: string | number;
 }
 
 /**
- * Tweens discrete changes or follows continuous input with frame-rate-independent damping.
- * The loop self-schedules across frames and consumes its slot at tick entry, so a stale slot
- * id can never block a restart and the chain can never freeze mid-tween. Snap and key changes
- * hand control over immediately.
+ * Tweens discrete changes or follows continuous input with frame-rate-independent damping. Each tick clears its frame id first, so a stale id can never block a restart or freeze the chain mid-tween.
  */
 export function useSmoothValue(target: number, options: SmoothOptions = {}): number {
    const [, render] = useReducer((count: number) => count + 1, 0);
@@ -65,8 +60,7 @@ export function useSmoothValue(target: number, options: SmoothOptions = {}): num
    useEffect(() => {
       if (!run.current || frame.current) return;
       const tick = (now: number) => {
-         // Consume the slot before anything else: once this tick runs, its id is history and
-         // can never block the effect from scheduling a successor.
+         // Clear the frame id first, or a stale id would block the effect from scheduling a successor.
          frame.current = 0;
          const current = run.current;
          if (!current) return;
@@ -105,8 +99,7 @@ export function useSmoothValue(target: number, options: SmoothOptions = {}): num
 }
 
 /**
- * Keeps a value mounted for `ms` after it turns null so its exit animation can play.
- * While closing, `value` holds the last non-null value for rendering.
+ * Keeps a value mounted for `ms` after it turns null so its exit animation can play. While closing, `value` holds the last non-null value.
  */
 export function useExitValue<T>(value: T | null, ms = 140): { value: T | null; mounted: boolean; closing: boolean } {
    const [state, setState] = useState<{ value: T | null; mounted: boolean; closing: boolean }>({
@@ -141,10 +134,7 @@ export function pressRipple(button: HTMLButtonElement, x: number, y: number): vo
 }
 
 /**
- * Delegated press feedback: a soft circle expands from the click point on every button
- * except drag surfaces, which need their pointer events uninterrupted. Buttons also release
- * focus after pointer use, so playback shortcuts keep working after a click. Keyboard mode
- * itself lives in keyboardMode.ts.
+ * Delegated press feedback: a soft circle expands from the click point on every button except drag surfaces, whose pointer events must stay uninterrupted. Buttons release focus after pointer use, so playback shortcuts keep working after a click.
  */
 export function usePressFeedback(): void {
    useEffect(() => {
@@ -200,10 +190,7 @@ export function usePressFeedback(): void {
 const iconHover = "icon-hover";
 
 /**
- * Hover icon animations always play to completion. Hovering a button marks it, and the mark
- * outlasts the pointer until the icon's one-shot animation has finished, so leaving early never
- * snaps the icon back mid-move. While the mark stays, re-entering does not restart the
- * animation. Menu items are excluded: their icons stay still.
+ * Hover icon animations play to completion. The hover mark outlasts the pointer until the one-shot animation ends, so leaving early never snaps the icon back. Menu items are excluded: their icons stay still.
  */
 export function useIconHover(): void {
    useEffect(() => {

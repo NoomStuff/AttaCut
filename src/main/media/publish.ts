@@ -18,13 +18,11 @@ export interface FileTimes {
 export interface PublishOptions {
    /** Move a file this replaces to the Recycle Bin instead of discarding it. */
    trash?: boolean;
-   /** Copy these onto the published file. */
    times?: FileTimes;
    /** The source has a snapshot, so its original may be gone without changing the edit. */
    sourceMayBeMissing?: boolean;
 }
 
-/** How exports of `source` publish: replacements go to the trash and the source's dates carry over. */
 export function exportPublishOptions(source: ProbedSource): PublishOptions {
    return {
       trash: true,
@@ -58,7 +56,7 @@ function trashRefusal(message: string, permanent: boolean): Error {
    return Object.assign(new Error(message), { code: "ETRASH", permanent });
 }
 
-/** Why `path` cannot go to the trash, or null when it can. Unknown answers allow it, as before the check existed. */
+/** Why `path` cannot go to the trash, or null when it can. Unknown answers allow it. */
 export async function trashProblem(path: string): Promise<Error | null> {
    const name = `"${basename(path)}"`;
    if (!trash) return trashRefusal(`AttaCut couldn't move ${name} to the ${trashName}, so it was left unchanged. Export under a different name instead.`, true);
@@ -123,8 +121,7 @@ export async function publishOutput(
             throw new Error(`${original}. ${String(error)}`);
          });
       } else {
-         // Both paths are on the destination volume. Keep the old file until the new
-         // export has finished verification, then replace it in one filesystem operation.
+         // Same volume, so rename replaces the old file in one step, after the export is verified.
          await rename(temporary, destination);
       }
    } else await publishNew(temporary, destination);

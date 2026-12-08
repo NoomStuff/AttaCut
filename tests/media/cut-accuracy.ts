@@ -51,6 +51,17 @@ for (const [start, end] of [
    for (const stream of decoded.streams.filter((item) => item.codec_type === "audio")) {
       assert.ok(Number(stream.start_time) >= -0.002 && Number(stream.start_time) < 0.05, "Audio begins within one packet of video");
    }
+   if (source.extension === ".mp4")
+      for (const [index] of decoded.streams.filter((stream) => stream.codec_type === "audio").entries()) {
+         const packets = await runMedia("ffprobe", [
+            ...["-v", "error", "-ignore_editlist", "1", "-select_streams", `a:${index}`],
+            ...["-show_entries", "packet=duration_time", "-of", "csv=p=0", output],
+         ]);
+         const lengths = packets.split("\n").filter(Boolean).map(Number);
+         const stored = lengths.reduce((sum, length) => sum + length, 0);
+         // The edit list may trim a priming packet and the packets that cross either cut.
+         assert.ok(stored <= duration + 3 * Math.max(...lengths) + 0.001, `Audio track ${index} hides ${(stored - duration).toFixed(3)}s behind its edit list`);
+      }
    const expected = Math.round(duration * video.frameRate);
    assert.equal(
       Number(decoded.streams.find((stream) => stream.codec_type === "video")!.nb_read_frames),

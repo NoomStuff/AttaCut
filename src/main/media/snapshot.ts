@@ -10,7 +10,7 @@ import { removeTemporary } from "./publish.ts";
 
 export type Snapshot = SourceMedia & { kind: "link" | "clone" | "copy" };
 
-/** Space a background copy must leave free on the app's drive. */
+/** A background copy must leave the larger of 5 GiB or 10% of the drive free. */
 function copyReserve(total: number): number {
    return Math.max(5 * 1024 ** 3, total * 0.1);
 }
@@ -78,7 +78,6 @@ export class SnapshotStore {
       this.registry = join(this.folder, "volumes.json");
    }
 
-   /** A hard link or clone. Both are instant and use no extra space. */
    async instant(path: string, original: Stats): Promise<Snapshot | null> {
       await this.swept;
       const folder = await this.volumeFolder(path, original).catch(() => null);
@@ -102,8 +101,8 @@ export class SnapshotStore {
    }
 
    /**
-    * A full copy into app data, only when it leaves enough room on that drive. While `busy`
-    * reports playback or scrubbing, the copy slows down so it does not compete for a slow drive.
+    * A full copy, made only when it leaves room on that drive. The copy slows while `busy`
+    * reports playback or scrubbing, so it does not compete for a slow drive.
     */
    async copy(path: string, original: Stats, signal: AbortSignal, busy: () => boolean = () => false): Promise<Snapshot | null> {
       await this.swept;

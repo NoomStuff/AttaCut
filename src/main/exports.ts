@@ -33,7 +33,6 @@ import { appFailure } from "./failure";
 import { recordDiagnostic } from "./diagnostics";
 import { keepPrivate, log } from "./app-log";
 
-/** Everything about an export's output except its clips and destination. */
 interface OutputSettings {
    audioTracks: number[];
    excludedStreams: number[];
@@ -71,7 +70,6 @@ export class ExportService {
       this.inspectionController.abort();
       this.inspectionController = new AbortController();
    }
-   /** Drop every plan and cached analysis; they describe a source that is no longer open. */
    cancelPlanning(): void {
       this.cancelAnalysis();
       this.analysisController.abort();

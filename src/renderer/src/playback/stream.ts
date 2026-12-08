@@ -41,9 +41,7 @@ function concat(parts: Uint8Array[]): Uint8Array {
 }
 
 /**
- * Plays a source Chromium cannot open by feeding a MediaSource from `media://stream/`.
- * Only the region around the playhead is decoded: a seek outside the buffer restarts the
- * feed there, and the feed pauses once it is far enough ahead.
+ * Plays a source Chromium cannot open by feeding a MediaSource from `media://stream/`. Only the region near the playhead is decoded, so a seek outside the buffer restarts the feed there.
  */
 export class PreviewStream {
    readonly url: string;
@@ -88,7 +86,6 @@ export class PreviewStream {
       );
    }
 
-   /** Only the element currently showing this stream drives it. */
    private get active(): HTMLVideoElement | null {
       const video = this.video;
       return video && !this.disposed && video.currentSrc === this.url ? video : null;
@@ -101,8 +98,7 @@ export class PreviewStream {
       const range = rangeAt(video.buffered, time);
       const feed = this.feed;
       if (range) {
-         // Keep filling forward from the end of what is already here, unless the feed
-         // already extends this range or the range reaches the end of the recording.
+         // Fill forward from the buffered end, unless the feed already covers this range or reaches the recording's end.
          const extending = feed !== null && Math.abs(feed.end - range.end) <= 0.5;
          if (!extending && range.end < this.duration - 0.05) this.start(range.end);
       } else if (!feed || feed.done || time < feed.from - 0.0005 || time > feed.end + catchUpSeconds) this.start(time);
@@ -138,7 +134,7 @@ export class PreviewStream {
       const response = await fetch(`media://stream/${encodeURIComponent(this.sourceId)}?from=${feed.from.toFixed(6)}&tracks=${this.tracks.join(",")}`, {
          signal,
       });
-      if (!response.ok || !response.body) throw new Error((await response.text().catch(() => "")) || "The preview stream could not start.");
+      if (!response.ok || !response.body) throw new Error((await response.text().catch(() => "")) || "The video preview could not start.");
       const reader = response.body.getReader();
       signal.addEventListener("abort", () => void reader.cancel().catch(() => undefined), { once: true });
       let head: Uint8Array[] = [];
@@ -168,7 +164,6 @@ export class PreviewStream {
       }
    }
 
-   /** Resolves once the playhead is close enough to the feed's end to need more. */
    private async room(feed: NonNullable<PreviewStream["feed"]>): Promise<void> {
       for (;;) {
          const video = this.active;
