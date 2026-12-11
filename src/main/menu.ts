@@ -58,6 +58,7 @@ export function installMenu(window: BrowserWindow, recent: RecentFile[], onClear
             { type: "separator" },
             item("Fullscreen video", "fullscreen"),
             { type: "separator" },
+            item("Command palette", "palette"),
             item("Settings…", "options"),
             ...(!isPackagedApp() ? [{ type: "separator" as const }, { role: "toggleDevTools" as const }] : []),
          ],

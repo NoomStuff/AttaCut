@@ -16,7 +16,7 @@ import { errorText } from "../lib/errors";
 import { clamp } from "../../../shared/time";
 import { minimumSkip } from "../playback/feedback";
 
-export type EditorPanel = "export" | "frame" | "scenes" | "settings" | "shortcuts" | "help" | "about" | "report" | null;
+export type EditorPanel = "export" | "frame" | "scenes" | "settings" | "shortcuts" | "help" | "about" | "report" | "palette" | null;
 const releasesUrl = "https://github.com/NoomStuff/AttaCut/releases";
 interface EditorViewActions {
    openPanel: (panel: EditorPanel) => void;
@@ -27,6 +27,7 @@ interface EditorViewActions {
    zoom: (direction: -1 | 1) => void;
    confirmReset: () => void;
    openHelp: () => void;
+   openPalette: () => void;
    checkForUpdates: () => void;
 }
 
@@ -158,6 +159,7 @@ export function useEditorCommands({
       frameForward: { enabled: available, run: () => stepFrame(1) },
       mute: {
          enabled: available,
+         checked: () => muted || preferences.volume === 0,
          run: () => {
             setMuted(!muted && preferences.volume > 0);
             if (preferences.volume === 0) setPreferences({ ...preferences, volume: 0.7 });
@@ -167,6 +169,7 @@ export function useEditorCommands({
       volumeDown: { enabled: available, run: () => stepVolume(-1) },
       snap: {
          enabled: () => available() && (preferences.snapping || !readingKeys),
+         checked: () => preferences.snapping,
          run: () => setPreferences((current) => ({ ...current, snapping: !current.snapping })),
       },
       merge: resolvedCommand(() => {
@@ -346,6 +349,7 @@ export function useEditorCommands({
       options: { enabled: () => ready, run: () => view.openSettings("general") },
       settings: { enabled: () => ready, run: () => view.openSettings("editing") },
       shortcuts: { enabled: () => ready, run: () => view.openPanel("shortcuts") },
+      palette: { enabled: () => ready, run: view.openPalette },
       reveal: {
          enabled: () => !!source && !loading,
          label: () => (session.platform === "win32" ? "Show in Explorer" : session.platform === "darwin" ? "Show in Finder" : commandDefinitions.reveal.label),

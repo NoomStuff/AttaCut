@@ -23,6 +23,7 @@ import { MenuBar } from "./components/MenuBar";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { JobNotifications } from "./components/JobNotifications";
 import { EmptyState } from "./components/EmptyState";
+import { CommandPalette } from "./components/CommandPalette";
 import type { ExportDraft } from "./export/useExport";
 import type { HelpTab } from "./components/HelpPanel";
 import { prefetchModules } from "./lib/prefetch";
@@ -210,6 +211,8 @@ export default function App() {
             setHelpTab("intro");
             openPanel("help");
          },
+         // The palette is a top-layer dialog, so it opens over fullscreen video without leaving it.
+         openPalette: () => setPanel("palette"),
          checkForUpdates: updates.check,
       },
    });
@@ -412,6 +415,12 @@ export default function App() {
                   </div>
                )}
             </main>
+            {panel === "palette" && (
+               <CommandPalette
+                  recent={{ files: recent.filter((file) => file.path !== (project?.path ?? source?.path)), open: (path) => void openPath(path) }}
+                  onClose={closePanel}
+               />
+            )}
             <Suspense key={panel} fallback={null}>
                {panel === "scenes" && source && (
                   <DetectionPanel

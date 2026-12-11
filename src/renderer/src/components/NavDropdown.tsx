@@ -1,53 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import {
-   faArrowsLeftRightToLine,
-   faArrowsRotate,
-   faArrowUpFromBracket,
-   faArrowUpRightFromSquare,
-   faBroom,
-   faBug,
-   faCamera,
-   faCaretLeft,
-   faCaretRight,
-   faChevronLeft,
-   faChevronRight,
-   faCircleInfo,
-   faCircleHalfStroke,
-   faCirclePlay,
-   faCircleQuestion,
-   faClockRotateLeft,
-   faCrosshairs,
-   faExpand,
-   faFileCsv,
-   faFileLines,
-   faFilePen,
-   faFileZipper,
-   faFilm,
-   faFloppyDisk,
-   faFolderOpen,
-   faFolderTree,
-   faGear,
-   faKeyboard,
-   faLink,
-   faListOl,
-   faMagnifyingGlassMinus,
-   faMagnifyingGlassPlus,
-   faPlay,
-   faPlus,
-   faPowerOff,
-   faRectangleXmark,
-   faRotateLeft,
-   faRotateRight,
-   faScissors,
-   faTrashCan,
-   faTriangleExclamation,
-   faWandMagicSparkles,
-} from "@fortawesome/free-solid-svg-icons";
+import { faBroom, faChevronRight, faClockRotateLeft, faFileLines, faFilm } from "@fortawesome/free-solid-svg-icons";
+import { menuIcons } from "./commandIcons";
 import type { RecentEntry } from "../../../shared/recent";
 import type { Preferences } from "../../../shared/types";
-import { bindingsFor, commandDefinitions, displayBindings } from "../editor/commands";
+import { bindingsFor, commandDefinitions } from "../editor/commands";
+import { BindingKeys } from "./Controls";
 import type { CommandId, Commands } from "../editor/commands";
 import { type PlaybackClock, useClock } from "../playback/clock";
 import { useExitValue } from "../lib/motion";
@@ -57,47 +16,6 @@ export interface RecentMenu {
    open: (path: string) => void;
    clear: () => void;
 }
-const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
-   open: faFolderOpen,
-   previousFile: faChevronLeft,
-   nextFile: faChevronRight,
-   frame: faCamera,
-   export: faArrowUpFromBracket,
-   saveProject: faFloppyDisk,
-   saveProjectAs: faFilePen,
-   closeProject: faRectangleXmark,
-   reveal: faFolderTree,
-   quit: faPowerOff,
-   undo: faRotateLeft,
-   redo: faRotateRight,
-   split: faScissors,
-   merge: faLink,
-   autoDetectCuts: faWandMagicSparkles,
-   copyChapters: faListOl,
-   copyCsv: faFileCsv,
-   setStart: faCaretLeft,
-   setEnd: faCaretRight,
-   add: faPlus,
-   delete: faTrashCan,
-   invert: faCircleHalfStroke,
-   preview: faCirclePlay,
-   play: faPlay,
-   settings: faGear,
-   options: faGear,
-   zoomIn: faMagnifyingGlassPlus,
-   zoomOut: faMagnifyingGlassMinus,
-   fit: faArrowsLeftRightToLine,
-   focusClip: faCrosshairs,
-   fullscreen: faExpand,
-   help: faCircleQuestion,
-   shortcuts: faKeyboard,
-   about: faCircleInfo,
-   updates: faArrowsRotate,
-   releases: faArrowUpRightFromSquare,
-   reportBug: faBug,
-   exportLogs: faFileZipper,
-   reset: faTriangleExclamation,
-};
 
 /** Menu icons stay still; only toolbar icons animate. */
 function MenuLabel({ icon, children, className }: { icon: IconDefinition | undefined; children: ReactNode; className?: string }) {
@@ -262,7 +180,7 @@ function NavDropdownItems({
                         }}
                      >
                         <MenuLabel icon={menuIcons[id]}>{commands[id].label?.() ?? commandDefinitions[id].label}</MenuLabel>
-                        <kbd>{displayBindings(bindingsFor(id, shortcuts), mac)}</kbd>
+                        <BindingKeys bindings={bindingsFor(id, shortcuts)} mac={mac} />
                      </button>
                      {id === "open" && recent && <RecentSubmenu recent={recent} close={close} />}
                   </Fragment>

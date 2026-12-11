@@ -406,7 +406,14 @@ export function Player({
             if (endHold()) hold.current.swallowClick = true;
          }}
          onPointerCancel={endHold}
-         onPointerLeave={endHold}
+         onPointerLeave={() => {
+            endHold();
+            // A pointer leaving fullscreen has left the window, so nothing is waiting on the controls.
+            if (inFullscreen && playing) {
+               window.clearTimeout(idleTimer.current);
+               setControlsShown(false);
+            }
+         }}
          onDragStart={endHold}
          onWheel={wheelVolume}
          onClick={(event) => {

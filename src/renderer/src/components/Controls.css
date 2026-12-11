@@ -457,3 +457,16 @@
    text-decoration-thickness: 1px;
    text-underline-offset: 3px;
 }
+.binding-keys {
+   display: inline-flex;
+   flex-wrap: wrap;
+   justify-content: flex-end;
+   max-height: 1lh;
+   overflow: hidden;
+}
+.binding-keys > span {
+   white-space: pre;
+}
+.binding-keys > span + span::before {
+   content: " / ";
+}

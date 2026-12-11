@@ -17,6 +17,7 @@
 @import "./components/AudioPicker.css";
 @import "./components/DropdownSelect.css";
 @import "./components/IconAnimations.css";
+@import "./components/CommandPalette.css";
 
 :root {
    font-family:

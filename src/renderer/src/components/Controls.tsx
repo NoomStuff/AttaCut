@@ -1,4 +1,4 @@
-import { CommandContext, commandDefinitions, bindingsFor, displayBindings } from "../editor/commands";
+import { CommandContext, commandDefinitions, bindingsFor, displayBinding, displayBindings } from "../editor/commands";
 import type { CommandId } from "../editor/commands";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } from "react";
@@ -48,6 +48,17 @@ export function TooltipHost({ children }: { children: ReactNode }) {
    );
 }
 
+/** Every binding that fits on one line. A binding that would wrap is hidden instead. */
+export function BindingKeys({ bindings, mac }: { bindings: readonly string[]; mac: boolean }) {
+   if (!bindings.length) return null;
+   return (
+      <kbd className="binding-keys">
+         {bindings.map((binding) => (
+            <span key={binding}>{displayBinding(binding, mac)}</span>
+         ))}
+      </kbd>
+   );
+}
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    command?: CommandId | undefined;
    icon?: IconDefinition;

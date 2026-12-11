@@ -414,6 +414,8 @@
    right: 0;
    height: 22px;
    pointer-events: none;
+   /* Above the playhead head and the time chip, which would otherwise hide the ticks they cross. */
+   z-index: 8;
 }
 /* Keyframes use the usual editor glyph: a small diamond in their own row under the ruler marks. */
 .keyframe-tick {
@@ -444,7 +446,8 @@
    }
 }
 .keyframe-tick.leaving {
-   animation: keyframe-leave 160ms ease-in forwards;
+   animation: keyframe-leave 160ms ease-in both;
+   animation-delay: var(--pop-delay, 0ms);
 }
 @keyframes keyframe-leave {
    from {

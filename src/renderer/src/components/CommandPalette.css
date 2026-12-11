@@ -1,0 +1,138 @@
+.command-palette {
+   width: min(580px, calc(100vw - 60px));
+   margin: 14vh auto auto;
+   max-height: min(480px, calc(100vh - 14vh - 40px));
+   flex-direction: column;
+   overflow: hidden;
+}
+.command-palette[open] {
+   display: flex;
+}
+.palette-field {
+   flex: 0 0 auto;
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   padding: 0 18px;
+   border-bottom: 1px solid var(--line);
+   color: var(--faint);
+   font-size: 13px;
+}
+.palette-field input {
+   flex: 1;
+   min-height: 50px;
+   padding: 0;
+   font-size: 14px;
+   color: var(--text);
+   background: transparent;
+   border: 0;
+   border-radius: 0;
+}
+/* The search always holds focus, so the field ring would add nothing. */
+.command-palette .palette-field input:is(:hover, :focus, :focus-visible),
+:root[data-keyboard] .command-palette .palette-field input:focus-visible {
+   background: transparent;
+   box-shadow: none;
+   outline: none;
+}
+.palette-field input::placeholder {
+   color: var(--faint);
+}
+.palette-list {
+   flex: 1 1 auto;
+   min-height: 0;
+   padding: 6px;
+   overflow-y: auto;
+   overscroll-behavior: contain;
+   scroll-padding: 6px;
+}
+.palette-heading {
+   padding: 10px 10px 5px;
+   font-size: 11px;
+   font-weight: 600;
+   color: var(--faint);
+}
+[role="group"]:first-child > .palette-heading {
+   padding-top: 4px;
+}
+.palette-option {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-height: 34px;
+   padding: 0 10px;
+   border-radius: 6px;
+   font-size: 13px;
+   cursor: default;
+   transition: background-color 150ms ease-out;
+}
+/* Matches the app menus: the highlight lands at once and fades out behind. */
+.palette-option[aria-selected="true"] {
+   background: var(--surface-hover);
+   transition-duration: 0ms;
+}
+.palette-icon {
+   width: 14px;
+   flex-shrink: 0;
+   display: flex;
+   justify-content: center;
+   font-size: 12px;
+   color: var(--muted);
+}
+.palette-label {
+   flex: 1;
+   min-width: 0;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.palette-label mark {
+   background: none;
+   color: var(--accent);
+}
+.palette-state,
+.palette-detail {
+   flex-shrink: 0;
+   font-size: 11px;
+   color: var(--faint);
+}
+.palette-state.on {
+   color: var(--accent);
+}
+.palette-option > kbd {
+   flex-shrink: 1;
+   max-width: 150px;
+}
+.palette-empty {
+   margin: 0;
+   padding: 22px 18px;
+   font-size: 13px;
+   color: var(--muted);
+}
+.palette-empty strong {
+   color: var(--text);
+   font-weight: 500;
+}
+.palette-footer {
+   flex: 0 0 auto;
+   display: flex;
+   gap: 16px;
+   padding: 8px 18px;
+   border-top: 1px solid var(--line);
+   font-size: 11px;
+   color: var(--faint);
+}
+.palette-footer kbd {
+   display: inline-block;
+   min-width: 18px;
+   margin-right: 2px;
+   padding: 1px 4px;
+   border-radius: 4px;
+   background: var(--slot);
+   text-align: center;
+}
+@media (max-height: 420px) {
+   .palette-footer {
+      display: none;
+   }
+}

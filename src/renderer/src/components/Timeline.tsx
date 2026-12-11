@@ -53,6 +53,10 @@ interface Drag {
    side: "start" | "end";
    target: HTMLElement;
 }
+/** Keyframe ticks appear in a wave from the playhead at this many px per second, capped at the given spread. */
+const keyframeWaveSpeed = 3200;
+const keyframeWaveMs = 380;
+
 export function Timeline({
    document,
    duration,
@@ -133,21 +137,21 @@ export function Timeline({
    const [hoveredEdge, setHoveredEdge] = useState<{ id: string; side: "start" | "end" } | null>(null);
    const prevSnapping = useRef(snapping);
    const [pop, setPop] = useState<{ time: number; token: number } | null>(null);
-   const [tickExit, setTickExit] = useState(false);
+   const [tickExit, setTickExit] = useState<{ time: number } | null>(null);
    if (prevSnapping.current !== snapping) {
       prevSnapping.current = snapping;
       if (snapping) setPop((current) => ({ time: clock.get(), token: (current?.token ?? 0) + 1 }));
-      else setTickExit(true);
+      else setTickExit({ time: clock.get() });
    }
    useEffect(() => {
-      // Clear the pop after 800 ms, once the slowest tick has landed.
+      // Cleared once the furthest tick has landed.
       if (!pop) return;
-      const timer = window.setTimeout(() => setPop(null), 800);
+      const timer = window.setTimeout(() => setPop(null), keyframeWaveMs + 260);
       return () => window.clearTimeout(timer);
    }, [pop]);
    useEffect(() => {
       if (!tickExit) return;
-      const timer = window.setTimeout(() => setTickExit(false), 180);
+      const timer = window.setTimeout(() => setTickExit(null), keyframeWaveMs + 180);
       return () => window.clearTimeout(timer);
    }, [tickExit]);
    const draftRef = useRef<EditDocument | null>(null);
@@ -468,26 +472,35 @@ export function Timeline({
       () =>
          (snapping || tickExit) && (
             <div className="keyframe-ruler" aria-hidden="true">
-               {keyframeView.ticks.map((point) => {
-                  const delay = pop && pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - pop.time) * pxPerSecond) / 2400, 0.5) * 1000) : null;
-                  return (
-                     <i
-                        key={point}
-                        className={`keyframe-tick${pop ? " pop" : ""}${!snapping && tickExit ? " leaving" : ""}`}
-                        style={
-                           {
-                              left: `${Math.round((point - drawn.start) * pxPerSecond)}px`,
-                              opacity: keyframeView.opacity,
-                              "--kf-o": keyframeView.opacity,
-                              ...(delay !== null ? { "--pop-delay": `${delay}ms` } : {}),
-                           } as CSSProperties
-                        }
-                     />
-                  );
-               })}
+               {(() => {
+                  // The first and last frames are always keyframes in practice, so marking them says nothing.
+                  const edge = Math.max(frameStep, 0.0001);
+                  const ticks = keyframeView.ticks.filter((point) => point >= edge / 2 && point <= duration - edge * 1.5);
+                  const wave = (point: number, origin: number) =>
+                     pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - origin) * pxPerSecond) / keyframeWaveSpeed, keyframeWaveMs / 1000) * 1000) : 0;
+                  const leaving = !snapping && tickExit;
+                  // Both waves start at the playhead, so ticks leave in the order they arrived.
+                  return ticks.map((point) => {
+                     const delay = leaving ? wave(point, leaving.time) : pop ? wave(point, pop.time) : null;
+                     return (
+                        <i
+                           key={point}
+                           className={`keyframe-tick${pop ? " pop" : ""}${leaving ? " leaving" : ""}`}
+                           style={
+                              {
+                                 left: `${Math.round((point - drawn.start) * pxPerSecond)}px`,
+                                 opacity: keyframeView.opacity,
+                                 "--kf-o": keyframeView.opacity,
+                                 ...(delay !== null ? { "--pop-delay": `${delay}ms` } : {}),
+                              } as CSSProperties
+                           }
+                        />
+                     );
+                  });
+               })()}
             </div>
          ),
-      [snapping, tickExit, keyframeView, pop, pxPerSecond, drawn.start]
+      [snapping, tickExit, keyframeView, pop, pxPerSecond, drawn.start, frameStep, duration]
    );
    const track = useMemo(
       () => (

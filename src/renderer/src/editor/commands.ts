@@ -51,6 +51,7 @@ export const commandDefinitions = {
    fullscreen: { label: "Fullscreen video", bindings: ["F11"], group: "View" },
    options: { label: "Settings…", bindings: ["Mod+,"], group: "View" },
    settings: { label: "Settings…", bindings: [], group: "View" },
+   palette: { label: "Command palette", bindings: ["Mod+K", "Mod+Shift+P"], group: "View" },
    help: { label: "Help", bindings: ["F1"], group: "Help" },
    shortcuts: { label: "Keyboard shortcuts", bindings: ["/"], group: "Help" },
    releases: { label: "Releases page", bindings: [], group: "Help" },
@@ -66,6 +67,8 @@ export interface Command {
    /** A label that depends on the current document, for in-app menus. */
    label?: () => string;
    feedback?: () => CommandId;
+   /** Whether a toggle is on, for commands that switch a setting. */
+   checked?: () => boolean;
    enabled: () => boolean;
    run: () => void;
 }
@@ -137,6 +140,23 @@ export function bindingFromEvent(event: KeyboardEvent, mac: boolean): string {
    parts.push(key === " " ? "Space" : key.length === 1 ? key.toUpperCase() : key);
    return parts.join("+");
 }
+function flashPress(button: HTMLElement) {
+   if (!(button instanceof HTMLButtonElement) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+   const rect = button.getBoundingClientRect();
+   pressRipple(button, rect.width / 2, rect.height / 2);
+   button.classList.add("releasing");
+}
+/** Pulses the buttons for a command run without clicking them, so a shortcut or the palette shows what it pressed. */
+export function flashCommand(commands: Commands, id: CommandId): void {
+   const feedbackId = commands[id].feedback?.() ?? id;
+   document.querySelectorAll<HTMLElement>(`[data-command="${feedbackId}"]`).forEach((button) => {
+      button.classList.remove("shortcut-active");
+      void button.offsetWidth;
+      button.classList.add("shortcut-active");
+      flashPress(button);
+      window.setTimeout(() => button.classList.remove("shortcut-active"), 480);
+   });
+}
 export function useCommands(
    commands: Commands,
    overrides: Record<string, string[]>,
@@ -149,26 +169,14 @@ export function useCommands(
    const latest = useRef({ commands, overrides, mac, blocked, temporaryModifier, onShortcut });
    latest.current = { commands, overrides, mac, blocked, temporaryModifier, onShortcut };
    useEffect(() => {
-      const flashPress = (button: HTMLElement) => {
-         if (!(button instanceof HTMLButtonElement) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
-         const rect = button.getBoundingClientRect();
-         pressRipple(button, rect.width / 2, rect.height / 2);
-         button.classList.add("releasing");
-      };
       const execute = (id: string, resolved?: () => void) => {
          // A dialog's open attribute clears as soon as it dismisses, while its exit fade still renders.
          if (!isCommandId(id) || latest.current.blocked || document.querySelector('dialog[open], [data-editor-shortcuts="blocked"]')) return;
          const command = latest.current.commands[id];
          const action = resolved ?? (command.resolve ? command.resolve() : command.enabled() ? command.run : undefined);
          if (action) {
-            const feedbackId = command.feedback?.() ?? id;
-            document.querySelectorAll<HTMLElement>(`[data-command="${feedbackId}"]`).forEach((button) => {
-               button.classList.remove("shortcut-active");
-               void button.offsetWidth;
-               button.classList.add("shortcut-active");
-               flashPress(button);
-               window.setTimeout(() => button.classList.remove("shortcut-active"), 480);
-            });
+            // Read before running, since the action can change which button stands for it.
+            flashCommand(latest.current.commands, id);
             action();
          }
       };
