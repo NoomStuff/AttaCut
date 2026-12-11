@@ -270,150 +270,154 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                      { value: "separate", label: "Separate Clips" },
                   ]}
                />
-               <div className="export-card">
-                  <label className="field-label" htmlFor="destination">
-                     Save to
-                  </label>
-                  <OutputDirectoryField
-                     id="destination"
-                     className="folder-field"
-                     value={directory}
-                     disabled={starting}
-                     onChange={setDirectory}
-                     onError={(value) => setError(errorText(value))}
-                  />
-                  <div>
-                     {mode === "combined" && (
-                        <label className="field-label combined-name">
-                           Filename
-                           <div className="filename-field">
-                              <span className="export-name-input">
-                                 <input
-                                    aria-label="Combined filename"
-                                    aria-invalid={nameErrors.has("combined")}
-                                    value={name}
-                                    disabled={starting}
-                                    onBlur={() => normalizeName()}
-                                    onChange={(event) => setName(event.target.value)}
-                                 />
-                                 <ConflictIndicator
-                                    message={nameErrors.get("combined") ?? conflicts.get("combined") ?? nameWarnings.get("combined") ?? null}
-                                    tone={nameErrors.has("combined") || dangers.get("combined") ? "danger" : "warning"}
-                                 />
-                              </span>
-                              {formatPicker({ label: "Export format", value: container, trigger: combinedExtension, onChange: setContainer })}
-                           </div>
+               <div className="export-mode-body" key={mode}>
+                  <div className="export-card">
+                     <div className="export-section">
+                        <label className="field-label" htmlFor="destination">
+                           Save to
                         </label>
+                        <OutputDirectoryField
+                           id="destination"
+                           className="folder-field"
+                           value={directory}
+                           disabled={starting}
+                           onChange={setDirectory}
+                           onError={(value) => setError(errorText(value))}
+                        />
+                     </div>
+                     {mode === "combined" && (
+                        <div className="export-section">
+                           <label className="field-label combined-name">
+                              Filename
+                              <div className="filename-field">
+                                 <span className="export-name-input">
+                                    <input
+                                       aria-label="Combined filename"
+                                       aria-invalid={nameErrors.has("combined")}
+                                       value={name}
+                                       disabled={starting}
+                                       onBlur={() => normalizeName()}
+                                       onChange={(event) => setName(event.target.value)}
+                                    />
+                                    <ConflictIndicator
+                                       message={nameErrors.get("combined") ?? conflicts.get("combined") ?? nameWarnings.get("combined") ?? null}
+                                       tone={nameErrors.has("combined") || dangers.get("combined") ? "danger" : "warning"}
+                                    />
+                                 </span>
+                                 {formatPicker({ label: "Export format", value: container, trigger: combinedExtension, onChange: setContainer })}
+                              </div>
+                           </label>
+                        </div>
+                     )}
+                     {sourceAudio.length === 1 && (
+                        <Toggle
+                           label="Export audio"
+                           checked={audioTracks.length === 1}
+                           disabled={starting}
+                           onChange={(checked) => setAudioTracks(checked ? [sourceAudio[0]!.index] : [])}
+                        />
+                     )}
+                     {sourceAudio.length > 1 && (
+                        <div className="export-section">
+                           <div className="audio-export-field">
+                              <span className="field-label">Audio tracks</span>
+                              <DropdownSelect
+                                 label="Audio tracks to export"
+                                 options={sourceAudio.map((track, index) => ({ value: String(track.index), label: audioTrackLabel(track, index) }))}
+                                 value={audioTracks.map(String)}
+                                 multiple
+                                 disabled={starting}
+                                 onChange={(values) => setAudioTracks(values.map(Number))}
+                                 trigger={
+                                    audioTracks.length === sourceAudio.length
+                                       ? "All audio tracks"
+                                       : audioTracks.length === 1
+                                         ? audioTrackLabel(
+                                              sourceAudio.find((track) => track.index === audioTracks[0])!,
+                                              sourceAudio.findIndex((track) => track.index === audioTracks[0])
+                                           )
+                                         : `${audioTracks.length} audio tracks`
+                                 }
+                              />
+                           </div>
+                        </div>
                      )}
                   </div>
-                  {sourceAudio.length === 1 && (
-                     <Toggle
-                        label="Export audio"
-                        checked={audioTracks.length === 1}
-                        disabled={starting}
-                        onChange={(checked) => setAudioTracks(checked ? [sourceAudio[0]!.index] : [])}
-                     />
-                  )}
-                  {sourceAudio.length > 1 && (
-                     <div className="export-fields">
-                        <div className="audio-export-field">
-                           <span className="field-label">Audio tracks</span>
-                           <DropdownSelect
-                              label="Audio tracks to export"
-                              options={sourceAudio.map((track, index) => ({ value: String(track.index), label: audioTrackLabel(track, index) }))}
-                              value={audioTracks.map(String)}
-                              multiple
-                              disabled={starting}
-                              onChange={(values) => setAudioTracks(values.map(Number))}
-                              trigger={
-                                 audioTracks.length === sourceAudio.length
-                                    ? "All audio tracks"
-                                    : audioTracks.length === 1
-                                      ? audioTrackLabel(
-                                           sourceAudio.find((track) => track.index === audioTracks[0])!,
-                                           sourceAudio.findIndex((track) => track.index === audioTracks[0])
-                                        )
-                                      : `${audioTracks.length} audio tracks`
-                              }
-                           />
+                  {rows.length > 1 && (
+                     <div className="export-list">
+                        <div className="export-list-heading">
+                           <span>Clips</span>
+                           {mode === "separate" &&
+                              choices.length > 0 &&
+                              formatPicker({
+                                 label: "Format for all clips",
+                                 value: sharedContainer,
+                                 trigger: sharedContainer ? `All ${sharedContainer === "auto" ? source.exportExtension : sharedContainer}` : "Mixed",
+                                 onChange: setContainer,
+                              })}
+                           <span>Duration</span>
                         </div>
+                        {rows.map((row, index) => {
+                           // With Force lossless the exported range can be wider than the clip; show what exports.
+                           const range = mode === "separate" && lossless ? (exported.get(row.clip.id) ?? row.clip) : row.clip;
+                           const widened = Math.abs(range.end - range.start - (row.clip.end - row.clip.start)) > 0.0005;
+                           // A batch collision outranks a disk conflict: it must be fixed before
+                           // Export unlocks, while a replace can still be confirmed.
+                           const collides = mode === "separate" && row.included && collisions.has(normalizeFilename(row.name).toLowerCase());
+                           const conflict =
+                              nameErrors.get(row.clip.id) ??
+                              (collides
+                                 ? "Another clip exports to this name"
+                                 : mode === "separate" && row.included
+                                   ? (conflicts.get(row.clip.id) ?? nameWarnings.get(row.clip.id) ?? null)
+                                   : null);
+                           const tone = nameErrors.has(row.clip.id) || collides || dangers.get(row.clip.id) ? "danger" : "warning";
+                           return (
+                              <div key={row.clip.id} className="export-clip-entry" data-included={row.included}>
+                                 <div className="export-row">
+                                    <input
+                                       type="checkbox"
+                                       aria-label={`Export clip ${index + 1}`}
+                                       checked={row.included}
+                                       disabled={starting}
+                                       onChange={(event) => setIncluded(index, event.target.checked)}
+                                    />
+                                    <span className="color-dot" style={{ background: clipColor(row.clip.color) }} />
+                                    {mode === "combined" ? (
+                                       <span className="export-clip-name">Clip {index + 1}</span>
+                                    ) : (
+                                       <span className="export-row-name">
+                                          <span className="export-row-name-input">
+                                             <input
+                                                aria-label={`Clip ${index + 1} filename`}
+                                                aria-invalid={nameErrors.has(row.clip.id)}
+                                                value={row.name}
+                                                onBlur={() => normalizeName(index)}
+                                                disabled={starting}
+                                                onChange={(event) => setRowName(index, event.target.value)}
+                                             />
+                                             <ConflictIndicator message={conflict} tone={tone} />
+                                          </span>
+                                          {formatPicker({
+                                             label: `Clip ${index + 1} format`,
+                                             value: row.container,
+                                             trigger: extensionFor(row.clip, row.container),
+                                             onChange: (value) => setRowContainer(index, value),
+                                          })}
+                                       </span>
+                                    )}
+                                    <time data-widened={widened}>{formatTime(range.end - range.start)}</time>
+                                 </div>
+                              </div>
+                           );
+                        })}
                      </div>
                   )}
                </div>
-               {rows.length > 1 && (
-                  <div className="export-list">
-                     <div className="export-list-heading">
-                        <span>Clips</span>
-                        {mode === "separate" &&
-                           choices.length > 0 &&
-                           formatPicker({
-                              label: "Format for all clips",
-                              value: sharedContainer,
-                              trigger: sharedContainer ? `All ${sharedContainer === "auto" ? source.exportExtension : sharedContainer}` : "Mixed",
-                              onChange: setContainer,
-                           })}
-                        <span>Duration</span>
-                     </div>
-                     {rows.map((row, index) => {
-                        // With Force lossless the exported range can be wider than the clip; show what exports.
-                        const range = mode === "separate" && lossless ? (exported.get(row.clip.id) ?? row.clip) : row.clip;
-                        const widened = Math.abs(range.end - range.start - (row.clip.end - row.clip.start)) > 0.0005;
-                        // A batch collision outranks a disk conflict: it must be fixed before
-                        // Export unlocks, while a replace can still be confirmed.
-                        const collides = mode === "separate" && row.included && collisions.has(normalizeFilename(row.name).toLowerCase());
-                        const conflict =
-                           nameErrors.get(row.clip.id) ??
-                           (collides
-                              ? "Another clip exports to this name"
-                              : mode === "separate" && row.included
-                                ? (conflicts.get(row.clip.id) ?? nameWarnings.get(row.clip.id) ?? null)
-                                : null);
-                        const tone = nameErrors.has(row.clip.id) || collides || dangers.get(row.clip.id) ? "danger" : "warning";
-                        return (
-                           <div key={row.clip.id} className="export-clip-entry" data-included={row.included}>
-                              <div className="export-row">
-                                 <input
-                                    type="checkbox"
-                                    aria-label={`Export clip ${index + 1}`}
-                                    checked={row.included}
-                                    disabled={starting}
-                                    onChange={(event) => setIncluded(index, event.target.checked)}
-                                 />
-                                 <span className="color-dot" style={{ background: clipColor(row.clip.color) }} />
-                                 {mode === "combined" ? (
-                                    <span className="export-clip-name">Clip {index + 1}</span>
-                                 ) : (
-                                    <span className="export-row-name">
-                                       <span className="export-row-name-input">
-                                          <input
-                                             aria-label={`Clip ${index + 1} filename`}
-                                             aria-invalid={nameErrors.has(row.clip.id)}
-                                             value={row.name}
-                                             onBlur={() => normalizeName(index)}
-                                             disabled={starting}
-                                             onChange={(event) => setRowName(index, event.target.value)}
-                                          />
-                                          <ConflictIndicator message={conflict} tone={tone} />
-                                       </span>
-                                       {formatPicker({
-                                          label: `Clip ${index + 1} format`,
-                                          value: row.container,
-                                          trigger: extensionFor(row.clip, row.container),
-                                          onChange: (value) => setRowContainer(index, value),
-                                       })}
-                                    </span>
-                                 )}
-                                 <time data-widened={widened}>{formatTime(range.end - range.start)}</time>
-                              </div>
-                           </div>
-                        );
-                     })}
-                  </div>
-               )}
                <AdvancedSection open={advanced} summary={advancedSummary} onToggle={() => setAdvanced(!advanced)}>
                   <Toggle
                      label="Force lossless export"
-                     description="Copy every frame as it is, with no quality loss. Clips may start a little earlier and end a little later than you marked."
+                     description="Never encode frames again. Each clip grows to the nearest keyframes, so it can start and end a moment outside your cuts."
                      checked={lossless}
                      disabled={starting}
                      onChange={setLossless}
@@ -421,7 +425,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                   {mode === "combined" && !singleTarget && (
                      <Toggle
                         label="Chapter for each clip"
-                        description="Replaces the source chapters."
+                        description="Marks where each clip starts in the video. The original video's chapters are left out."
                         checked={clipChapters}
                         disabled={starting}
                         onChange={setClipChapters}
@@ -429,7 +433,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                   )}
                   {otherStreams.length > 0 && (
                      <div className="export-advanced-field">
-                        <span className="field-label">Other tracks</span>
+                        <span className="field-label">Subtitles and other tracks</span>
                         <DropdownSelect
                            label="Other tracks to export"
                            options={otherStreams.map((stream, index) => ({ value: String(stream.index), label: streamLabel(stream, index) }))}

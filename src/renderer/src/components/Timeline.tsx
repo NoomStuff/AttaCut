@@ -464,6 +464,31 @@ export function Timeline({
          </div>
       );
    }, [pxPerSecond, rulerStep, minorStep, minorOpacity, minorLabelOpacity, drawn.start, drawn.length, chipHalf, leftStop, rightStop]);
+   const keyframeLayer = useMemo(
+      () =>
+         (snapping || tickExit) && (
+            <div className="keyframe-ruler" aria-hidden="true">
+               {keyframeView.ticks.map((point) => {
+                  const delay = pop && pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - pop.time) * pxPerSecond) / 2400, 0.5) * 1000) : null;
+                  return (
+                     <i
+                        key={point}
+                        className={`keyframe-tick${pop ? " pop" : ""}${!snapping && tickExit ? " leaving" : ""}`}
+                        style={
+                           {
+                              left: `${Math.round((point - drawn.start) * pxPerSecond)}px`,
+                              opacity: keyframeView.opacity,
+                              "--kf-o": keyframeView.opacity,
+                              ...(delay !== null ? { "--pop-delay": `${delay}ms` } : {}),
+                           } as CSSProperties
+                        }
+                     />
+                  );
+               })}
+            </div>
+         ),
+      [snapping, tickExit, keyframeView, pop, pxPerSecond, drawn.start]
+   );
    const track = useMemo(
       () => (
          <div className="timeline-track">
@@ -537,27 +562,6 @@ export function Timeline({
                      <span className="clip-number" aria-hidden="true">
                         {String(index + 1).padStart(2, "0")}
                      </span>
-                     {(snapping || tickExit) &&
-                        keyframeView.ticks
-                           .filter((point) => point > start && point < end)
-                           .map((point) => {
-                              const delay = pop && pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - pop.time) * pxPerSecond) / 2400, 0.5) * 1000) : null;
-                              return (
-                                 <i
-                                    key={point}
-                                    data-time={point}
-                                    className={`keyframe-tick${pop ? " pop" : ""}${!snapping && tickExit ? " leaving" : ""}`}
-                                    style={
-                                       {
-                                          left: `${((point - start) / (end - start)) * 100}%`,
-                                          opacity: keyframeView.opacity,
-                                          "--kf-o": keyframeView.opacity,
-                                          ...(delay !== null ? { "--pop-delay": `${delay}ms` } : {}),
-                                       } as CSSProperties
-                                    }
-                                 />
-                              );
-                           })}
                      {(["start", "end"] as const).map((side) => (
                         <button
                            key={side}
@@ -639,9 +643,6 @@ export function Timeline({
          presence,
          hoveredEdge,
          snapping,
-         keyframeView,
-         pop,
-         tickExit,
          pxPerSecond,
          drawn.start,
          drawn.length,
@@ -734,6 +735,7 @@ export function Timeline({
             }}
          >
             {ruler}
+            {keyframeLayer}
             {track}
             <TimelinePlayhead
                clock={clock}

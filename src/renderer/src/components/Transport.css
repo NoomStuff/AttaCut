@@ -377,6 +377,9 @@
    /* The wrapper draws the focus ring. */
    box-shadow: none;
 }
+:root .time-field input:focus-visible {
+   outline: none;
+}
 .clip-duration {
    margin-left: 4px;
    gap: 5px;

@@ -7,8 +7,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import type { CSSProperties, RefObject, WheelEvent as ReactWheelEvent } from "react";
 import type { Clip, MediaSource } from "../../../shared/types";
 import type { PlaybackClock } from "../playback/clock";
-import { useClock, useFrameTime } from "../playback/clock";
-import { insideClip } from "../editor/model";
+import { useClock } from "../playback/clock";
 import { clipColor } from "../editor/colors";
 import { selectNativeAudio } from "../playback/audio";
 import type { PlaybackController, PlaybackState } from "../playback/controller";
@@ -73,12 +72,12 @@ export function Player({
    onFullscreenReturnEnd,
    onSetFullscreen,
    onTogglePlay,
-   trimming,
    feedback,
    onStepVolume,
    poster,
    step,
    folder,
+   onContextMenu,
 }: {
    source: MediaSource;
    state: PlaybackState;
@@ -104,13 +103,13 @@ export function Player({
    onFullscreenReturnEnd: () => void;
    onSetFullscreen: (value: boolean) => void;
    onTogglePlay: () => void;
-   trimming: boolean;
    feedback: PlayerFeedback;
    onStepVolume: (direction: -1 | 1) => void;
    /** A still of the first frame that covers the stage until the video shows one. */
    poster: string | null;
    step: StageStep | null;
    folder: FolderNeighbors | null;
+   onContextMenu: (at: { x: number; y: number }) => void;
 }) {
    const { url, intent, phase, showWait: waitForPlay } = state;
    const preparing = phase === "preparing";
@@ -424,6 +423,12 @@ export function Player({
          onDoubleClick={() => {
             if (press.current.paired) onSetFullscreen(!inFullscreen);
          }}
+         onContextMenu={(event) => {
+            if (event.target instanceof Element && event.target.closest(".fullscreen-bar")) return;
+            event.preventDefault();
+            endHold();
+            onContextMenu({ x: event.clientX, y: event.clientY });
+         }}
       >
          <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
          <div ref={stageFrame} className="stage-frame">
@@ -579,7 +584,6 @@ export function Player({
                </div>
             </div>
          )}
-         <ExcludedHint clock={clock} clips={clips} duration={source.duration} trimming={trimming} />
       </div>
    );
 }
@@ -675,10 +679,4 @@ function FullscreenProgress({ clock, duration, clips, onSeek }: { clock: Playbac
          <i className="fullscreen-progress-knob" style={{ left: `${fraction * 100}%` }} />
       </div>
    );
-}
-function ExcludedHint({ clock, clips, duration, trimming }: { clock: PlaybackClock; clips: Clip[]; duration: number; trimming: boolean }) {
-   const time = useFrameTime(clock);
-   const included = insideClip(clips, time, duration);
-   // A handle drag pins the playhead to a boundary, so the hint stays hidden while trimming.
-   return <div className={`player-excluded ${included || trimming ? "hidden" : ""}`}>Not included in export</div>;
 }

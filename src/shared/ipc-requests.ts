@@ -86,6 +86,7 @@ export const ipcRequestSchemas = {
    "export:recovered": z.void(),
    "output:open": z.string(),
    "output:reveal": z.string(),
+   "source:reveal": z.void(),
    "open:external": z.string(),
    "notices:open": z.void(),
    "diagnostics:export": z.void(),

@@ -447,6 +447,11 @@ export function registerIpc({
          throw new Error("Output not found.");
       shell.showItemInFolder(path);
    });
+   handle("source:reveal", () => {
+      const current = sourceSession.current;
+      if (!current) throw new Error("No video is open.");
+      shell.showItemInFolder(current.path);
+   });
    // The renderer only ever opens links to project-owned sites; the allowlist keeps a
    // compromised page from reaching shell.openExternal with arbitrary targets.
    const externalHosts = new Set(["github.com", "noomstuff.com"]);

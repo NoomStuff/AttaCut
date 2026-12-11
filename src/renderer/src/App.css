@@ -114,6 +114,9 @@
    transform-origin: 12px top;
    animation: dropdown-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+.dropdown:focus {
+   outline: none;
+}
 .dropdown.closing {
    animation: dropdown-out 110ms ease-in both;
    pointer-events: none;
@@ -430,4 +433,12 @@
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
+}
+.video-menu {
+   position: fixed;
+   z-index: 30;
+}
+.video-menu > .dropdown {
+   position: static;
+   min-width: 230px;
 }

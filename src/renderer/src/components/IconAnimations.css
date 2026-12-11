@@ -1,8 +1,13 @@
 /* Animations are keyed on the svg's data-icon attribute. Hover uses the .icon-hover class from
-   useIconHover instead of :hover, so a brief pass still finishes its animation. */
+   useIconHover instead of :hover, so a brief pass still finishes its animation.
+   Every icon uses the same curve and starts from its resting pose, so none jumps on the first frame.
+   Durations differ with how far each icon moves, so they all travel at a similar speed. */
+:root {
+   --icon-ease: cubic-bezier(0.35, 0, 0.25, 1);
+}
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
-   animation: icon-snip 400ms ease-out;
+   animation: icon-snip 400ms var(--icon-ease);
 }
 @keyframes icon-snip {
    0% {
@@ -20,19 +25,22 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="plus"] {
-   animation: icon-plus 320ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-plus 320ms var(--icon-ease);
 }
 @keyframes icon-plus {
-   from {
-      transform: scale(0.55) rotate(-45deg);
+   0% {
+      transform: none;
    }
-   to {
-      transform: scale(1) rotate(0);
+   50% {
+      transform: rotate(60deg) scale(1.18);
+   }
+   100% {
+      transform: rotate(90deg);
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="trash"] {
-   animation: icon-toss 380ms ease-out;
+   animation: icon-toss 380ms var(--icon-ease);
    transform-origin: 50% 85%;
 }
 @keyframes icon-toss {
@@ -48,7 +56,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="trash"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="rotate-left"] {
-   animation: icon-undo 360ms cubic-bezier(0.3, 1.2, 0.4, 1);
+   animation: icon-undo 360ms var(--icon-ease);
 }
 @keyframes icon-undo {
    0% {
@@ -63,7 +71,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="rotate-left"
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="rotate-right"] {
-   animation: icon-redo 360ms cubic-bezier(0.3, 1.2, 0.4, 1);
+   animation: icon-redo 360ms var(--icon-ease);
 }
 @keyframes icon-redo {
    0% {
@@ -78,7 +86,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="rotate-right
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="camera"] {
-   animation: icon-shutter 360ms ease-out;
+   animation: icon-shutter 360ms var(--icon-ease);
 }
 @keyframes icon-shutter {
    0% {
@@ -100,7 +108,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="camera"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="arrow-up-from-bracket"] {
-   animation: icon-launch 480ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-launch 480ms var(--icon-ease);
 }
 @keyframes icon-launch {
    0% {
@@ -122,52 +130,58 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="arrow-up-fro
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="arrow-right"] {
-   animation: icon-nudge-right 320ms ease-out;
+   animation: icon-nudge-right 320ms var(--icon-ease);
 }
 @keyframes icon-nudge-right {
    0% {
-      transform: translateX(0);
+      transform: none;
    }
    45% {
-      transform: translateX(2.5px);
+      transform: translateX(2.5px) scale(1.08, 0.94);
    }
    100% {
-      transform: translateX(0);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="play"] {
-   animation: icon-play 240ms ease-out;
+   animation: icon-play 240ms var(--icon-ease);
 }
 @keyframes icon-play {
    0% {
-      transform: scale(1, 1);
+      transform: none;
    }
    35% {
-      transform: scale(1.2, 0.8);
+      transform: scale(1.18, 0.84);
+   }
+   70% {
+      transform: scale(0.96, 1.04);
    }
    100% {
-      transform: scale(1, 1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="pause"] {
-   animation: icon-pause 240ms ease-out;
+   animation: icon-pause 240ms var(--icon-ease);
 }
 @keyframes icon-pause {
    0% {
-      transform: scale(1, 1);
+      transform: none;
    }
    35% {
-      transform: scale(0.8, 1.2);
+      transform: scale(0.84, 1.18);
+   }
+   70% {
+      transform: scale(1.04, 0.96);
    }
    100% {
-      transform: scale(1, 1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="backward-step"] {
-   animation: icon-step-back 360ms cubic-bezier(0.2, 0.8, 0.3, 1);
+   animation: icon-step-back 360ms var(--icon-ease);
 }
 @keyframes icon-step-back {
    0% {
@@ -185,7 +199,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="backward-ste
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="forward-step"] {
-   animation: icon-step-forward 360ms cubic-bezier(0.2, 0.8, 0.3, 1);
+   animation: icon-step-forward 360ms var(--icon-ease);
 }
 @keyframes icon-step-forward {
    0% {
@@ -204,7 +218,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="forward-step
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) :is([data-icon="volume-high"], [data-icon="volume-low"], [data-icon="volume-off"]),
 .volume-state-changed :is([data-icon="volume-high"], [data-icon="volume-low"], [data-icon="volume-off"]) {
-   animation: icon-wave 400ms ease-out;
+   animation: icon-wave 400ms var(--icon-ease);
 }
 @keyframes icon-wave {
    0% {
@@ -223,7 +237,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) :is([data-icon="volume-h
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="volume-xmark"],
 .volume-state-changed [data-icon="volume-xmark"] {
-   animation: icon-rattle 340ms ease-out;
+   animation: icon-rattle 340ms var(--icon-ease);
 }
 @keyframes icon-rattle {
    0%,
@@ -239,7 +253,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="volume-xmark
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="headphones"] {
-   animation: icon-listen 380ms cubic-bezier(0.3, 1.2, 0.4, 1);
+   animation: icon-listen 380ms var(--icon-ease);
    transform-origin: 50% 85%;
 }
 @keyframes icon-listen {
@@ -255,70 +269,79 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="headphones"]
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="magnet"] {
-   animation: icon-attract 360ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-attract 360ms var(--icon-ease);
 }
 @keyframes icon-attract {
    0% {
-      transform: translateY(0);
+      transform: none;
    }
    40% {
-      transform: translateY(2px);
+      transform: translateY(2px) scale(1.08, 0.92);
    }
    75% {
-      transform: translateY(-1px);
+      transform: translateY(-1px) scale(0.97, 1.03);
    }
    100% {
-      transform: translateY(0);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="magnifying-glass-plus"] {
-   animation: icon-zoom-in 320ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-zoom-in 320ms var(--icon-ease);
 }
 @keyframes icon-zoom-in {
    0% {
-      transform: scale(0.8);
+      transform: none;
    }
-   60% {
-      transform: scale(1.12);
+   30% {
+      transform: scale(0.88);
+   }
+   65% {
+      transform: scale(1.14);
    }
    100% {
-      transform: scale(1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="magnifying-glass-minus"] {
-   animation: icon-zoom-out 320ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-zoom-out 320ms var(--icon-ease);
 }
 @keyframes icon-zoom-out {
    0% {
-      transform: scale(1.15);
+      transform: none;
    }
-   60% {
-      transform: scale(0.92);
+   30% {
+      transform: scale(1.1);
+   }
+   65% {
+      transform: scale(0.9);
    }
    100% {
-      transform: scale(1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="expand"] {
-   animation: icon-expand 320ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-expand 320ms var(--icon-ease);
 }
 @keyframes icon-expand {
    0% {
-      transform: scale(0.78);
+      transform: none;
    }
-   60% {
-      transform: scale(1.12);
+   30% {
+      transform: scale(0.86);
+   }
+   65% {
+      transform: scale(1.14);
    }
    100% {
-      transform: scale(1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="sliders"] {
-   animation: icon-adjust 380ms ease-out;
+   animation: icon-adjust 380ms var(--icon-ease);
 }
 @keyframes icon-adjust {
    0% {
@@ -336,37 +359,37 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="sliders"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="chevron-left"] {
-   animation: icon-chevron-left 300ms ease-out;
+   animation: icon-chevron-left 300ms var(--icon-ease);
 }
 @keyframes icon-chevron-left {
    0% {
-      transform: translateX(0);
+      transform: none;
    }
    45% {
-      transform: translateX(-2px);
+      transform: translateX(-2px) scale(1.08, 0.94);
    }
    100% {
-      transform: translateX(0);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="chevron-right"] {
-   animation: icon-chevron-right 300ms ease-out;
+   animation: icon-chevron-right 300ms var(--icon-ease);
 }
 @keyframes icon-chevron-right {
    0% {
-      transform: translateX(0);
+      transform: none;
    }
    45% {
-      transform: translateX(2px);
+      transform: translateX(2px) scale(1.08, 0.94);
    }
    100% {
-      transform: translateX(0);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="folder-open"] {
-   animation: icon-unfolder 380ms ease-out;
+   animation: icon-unfolder 380ms var(--icon-ease);
    transform-origin: 12% 88%;
 }
 @keyframes icon-unfolder {
@@ -382,22 +405,25 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="folder-open"
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="check"] {
-   animation: icon-check 300ms cubic-bezier(0.3, 1.4, 0.4, 1);
+   animation: icon-check 300ms var(--icon-ease);
 }
 @keyframes icon-check {
    0% {
-      transform: scale(0.55);
+      transform: none;
    }
-   60% {
-      transform: scale(1.2);
+   30% {
+      transform: scale(0.82);
+   }
+   65% {
+      transform: scale(1.16);
    }
    100% {
-      transform: scale(1);
+      transform: none;
    }
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="xmark"] {
-   animation: icon-turn-x 320ms cubic-bezier(0.3, 1.2, 0.4, 1);
+   animation: icon-turn-x 320ms var(--icon-ease);
 }
 @keyframes icon-turn-x {
    from {
@@ -409,7 +435,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="xmark"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="circle-exclamation"] {
-   animation: icon-alert 380ms ease-out;
+   animation: icon-alert 380ms var(--icon-ease);
 }
 @keyframes icon-alert {
    0%,
@@ -425,7 +451,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="circle-excla
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="minus"] {
-   animation: icon-shrink 300ms ease-out;
+   animation: icon-shrink 300ms var(--icon-ease);
 }
 @keyframes icon-shrink {
    0% {
@@ -440,7 +466,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="minus"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="square"] {
-   animation: icon-grow-square 300ms cubic-bezier(0.3, 1.3, 0.4, 1);
+   animation: icon-grow-square 300ms var(--icon-ease);
 }
 @keyframes icon-grow-square {
    0% {
@@ -455,5 +481,16 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="square"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="link"] {
-   animation: icon-attract 360ms ease-out;
+   animation: icon-link 360ms var(--icon-ease);
+}
+@keyframes icon-link {
+   0% {
+      transform: none;
+   }
+   45% {
+      transform: rotate(-16deg) scale(1.06);
+   }
+   100% {
+      transform: none;
+   }
 }

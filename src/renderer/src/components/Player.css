@@ -465,9 +465,11 @@
    transform-origin: left;
    transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+/* Fixed width with tabular digits, so reaching 100% doesn't widen the pill. */
 .player-level-value {
-   min-width: 4ch;
+   width: 4.5ch;
    text-align: right;
+   font-variant-numeric: tabular-nums;
 }
 .player-boost {
    gap: 7px;
@@ -492,27 +494,6 @@
    40% {
       opacity: 1;
    }
-}
-.player-excluded {
-   position: absolute;
-   left: 16px;
-   top: 16px;
-   color: #d2d6dc;
-   background: #17191ccc;
-   border: 1px solid #ffffff15;
-   padding: 6px 10px;
-   border-radius: 5px;
-   font-size: 11px;
-   pointer-events: none;
-   transition:
-      opacity 170ms ease-out,
-      transform 170ms ease-out,
-      visibility 170ms;
-}
-.player-excluded.hidden {
-   opacity: 0;
-   transform: translateY(-5px);
-   visibility: hidden;
 }
 .preview-loading .spinner {
    width: 24px;

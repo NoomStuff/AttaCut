@@ -1,7 +1,7 @@
 import { useContext, useRef, useState } from "react";
-import { navigateTabs } from "../lib/tabs";
 import type { ReactNode } from "react";
 import { Modal } from "./Controls";
+import { TabList } from "./TabList";
 import { CommandContext, bindingsFor, displayBindings } from "../editor/commands";
 import type { CommandId } from "../editor/commands";
 
@@ -15,15 +15,17 @@ function Shortcut({ command }: { command: CommandId }) {
 
 function HoldSnapHint() {
    const modifier = useContext(CommandContext)?.holdToSnap ?? "Alt";
+   return modifier === "none" ? <>the Hold to snap key in Settings</> : <kbd>{modifier === "Control" ? "Ctrl" : modifier}</kbd>;
+}
+
+/** A term and its explanation, with the shortcut on the right. */
+function Row({ term, command, children }: { term: string; command?: CommandId; children: ReactNode }) {
    return (
-      <>
-         {modifier !== "none" && (
-            <>
-               <kbd>{modifier === "Control" ? "Ctrl" : modifier}</kbd>
-            </>
-         )}
-         {modifier === "none" && <>the Hold Snap modifier in Settings</>}
-      </>
+      <div className="help-row">
+         <dt>{term}</dt>
+         <dd>{children}</dd>
+         <span className="help-key">{command && <Shortcut command={command} />}</span>
+      </div>
    );
 }
 
@@ -40,7 +42,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
                You mark ranges to keep them. Most of the video can be copied straight over into your new file, so exports are fast and the result looks like
                what you previewed.
             </p>
-            <p>Feel free to read other tabs if you want to learn more or are stuck.</p>
+            <p>Feel free to read the other tabs if you want to learn more or are stuck.</p>
          </>
       ),
    },
@@ -52,7 +54,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <p>You generally work like this.</p>
             <ol>
                <li>
-                  Open a recording: Drag and drop the file onto the window, or use Import. The arrows at the sides of the video, or{" "}
+                  Open a recording: drag the file onto the window, or press <Shortcut command="open" />. The arrows at the sides of the video, or{" "}
                   <Shortcut command="previousFile" /> and <Shortcut command="nextFile" />, step to the other videos in its folder.
                </li>
                <li>
@@ -63,21 +65,17 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </ol>
             <h3>Good to know</h3>
             <ul>
+               <li>Your latest recording and its cuts are remembered, so restarting AttaCut restores your edit. Recent files keep their cuts too.</li>
                <li>
-                  Your latest recording and its cuts are remembered, so restarting AttaCut restores your edit. The "Pick up where you left off" setting turns
-                  that off. Recent files keep their cuts too, and a video you step to joins them once you edit it.
+                  Save project (<Shortcut command="saveProject" />) keeps an edit in an .attacut file. It points to the original video, so keep that too.
                </li>
                <li>
-                  Use Save project or <Shortcut command="saveProject" /> to keep an edit in an .attacut file. Open that file to reopen the video and clips.
-                  Systems that limit extensions to three characters can use .atc instead. Project files reference the original video, so keep it too.
+                  Play runs through the whole recording. The "Play kept clips only" setting skips the gaps, and <Shortcut command="preview" /> plays only the
+                  current clip.
                </li>
+               <li>Hold the video to watch at 2× until you let go. Scroll over it to change the volume, or right-click it for more actions.</li>
                <li>
-                  Play normally runs through the whole recording. The "Play kept clips only" setting skips the gaps, so playback shows only what will be
-                  exported. You can also use <Shortcut command="preview" /> to preview only the current clip.
-               </li>
-               <li>Hold the video to watch at 2× until you let go. Scrolling over it changes the volume.</li>
-               <li>
-                  Most actions have a keyboard shortcut and you can rebind all of them. Press <Shortcut command="shortcuts" /> to open the list.
+                  Most actions have a shortcut, and you can rebind all of them. Press <Shortcut command="shortcuts" /> to see the list.
                </li>
             </ul>
          </>
@@ -89,32 +87,28 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
       body: (
          <>
             <p>A clip is a range that will be in the export. A gap is the space between clips, and everything inside a gap is left out of the export.</p>
-            <p>A new video starts as one clip covering the whole recording. By trimming, splitting, and deleting, you can choose what to keep.</p>
+            <p>A new video starts as one clip covering the whole recording. By trimming, splitting and deleting, you choose what to keep.</p>
             <h3>Your toolbox</h3>
-            <ul>
-               <li>
-                  <strong>Trim:</strong> Drag a clip handle on the timeline, type a Start or End time, or press <Shortcut command="setStart" /> /{" "}
-                  <Shortcut command="setEnd" /> to trim left or right from the playhead.
-               </li>
-               <li>
-                  <strong>Split:</strong> <Shortcut command="split" /> cuts a clip in two at the playhead, so a middle section can be removed.
-               </li>
-               <li>
-                  <strong>Delete:</strong> Removes the highlighted clip, its range becomes a gap.
-               </li>
-               <li>
-                  <strong>Add:</strong> Turns a whole gap at the playhead back into a clip.
-               </li>
-               <li>
-                  <strong>Merge:</strong> <Shortcut command="merge" /> joins two adjacent clips back together. Put the playhead on their shared cut first.
-               </li>
-               <li>
-                  <strong>Invert:</strong> Invert clips in the Edit menu turns every gap into a clip and every clip into a gap.
-               </li>
-               <li>
-                  <strong>Toggle:</strong> <Shortcut command="toggleClip" /> removes a clip, or adds one if the playhead is in a gap.
-               </li>
-            </ul>
+            <dl className="help-list">
+               <Row term="Trim">
+                  Drag a clip handle on the timeline, or press <Shortcut command="setStart" /> / <Shortcut command="setEnd" /> to trim left or right from the
+                  playhead.
+               </Row>
+               <Row term="Split" command="split">
+                  Cuts a clip in two at the playhead, so a middle section can be removed.
+               </Row>
+               <Row term="Delete" command="delete">
+                  Removes the highlighted clip. Its range becomes a gap.
+               </Row>
+               <Row term="Add">Turns the whole gap at the playhead back into a clip.</Row>
+               <Row term="Merge" command="merge">
+                  Joins two neighbouring clips back together. Put the playhead on their shared cut first.
+               </Row>
+               <Row term="Toggle" command="toggleClip">
+                  Removes the clip at the playhead, or adds one if it's in a gap.
+               </Row>
+               <Row term="Invert">Turns every gap into a clip and every clip into a gap. You'll find it in the Edit menu.</Row>
+            </dl>
          </>
       ),
    },
@@ -129,25 +123,20 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </p>
             <h3>Why this matters</h3>
             <p>
-               When copying the data from the original file, we can only cleanly start at a keyframe. Meaning some of those frames near the edges of a cut may
-               have to be encoded again, losing a little bit of quality, though most of the clip can be copied losslessly.
+               An export can only copy the original data cleanly from a keyframe. So the few frames between your cut and the next keyframe may have to be
+               encoded again, losing a little quality. The rest of the clip is copied losslessly.
             </p>
             <h3>If you want lossless cuts</h3>
             <p>
-               To avoid encoding frames again near the edges of your cuts, turn on <strong>Keyframe Snapping</strong> with the magnet icon, by pressing
-               <Shortcut command="snap" />, or holding <HoldSnapHint />.
+               Turn on <strong>keyframe snapping</strong> with the magnet button, by pressing <Shortcut command="snap" />, or by holding <HoldSnapHint />.
+               Keyframes then show as red ticks above the timeline, and handles and splits snap to them. You get fewer places to cut, but keep the original
+               quality.
             </p>
             <p>
-               This shows keyframe positions, and handles and splits will then be snapped to them. That gives you fewer places to cut, but can preserve the
-               original quality if that is what you're looking for.
+               <strong>Force lossless export</strong>, under Advanced in the export dialog, does this at export time without moving your clips. Each clip starts
+               at the keyframe before your start, so it can run a little longer than you marked, but nothing you selected is cut off.
             </p>
-            <p>You will get a heads up when exporting showing how much time needs to be re-encoded to do that export so you know what you lose.</p>
-            <p>
-               <strong>Force lossless export</strong>, under Advanced in the export dialog, does this for you when you export, without moving your clips. Each
-               exported clip starts at the keyframe before your start and ends just after your end, so it can be a little longer than you marked, but nothing
-               you selected is cut off. The dialog shows how much extra that adds. AttaCut then checks the file against the original, and if a clip can't be
-               copied without encoding, the export stops and says why.
-            </p>
+            <p>Either way, the export dialog tells you how much would be encoded again before you start.</p>
          </>
       ),
    },
@@ -158,28 +147,19 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
          <>
             <h3>Saving your clips</h3>
             <p>
-               Choose the clips you want to save, their filenames, and an output folder. Separate Clips saves each selected clip as its own file. Single Video
-               joins them into one file in their original order, leaving out the gaps.
+               Pick a folder and a filename. <strong>Separate Clips</strong> saves each clip as its own file. <strong>Single Video</strong> joins them into one
+               file in order, leaving out the gaps.
             </p>
             <p>
-               Choose which audio tracks to keep in the export dialog. The file type picker at the end of each filename changes the format, for example to MP4
-               for a recording made as MKV. Changing it copies the video and sound as they are. With several clips, the picker above the list sets them all.
+               The picker at the end of a filename changes the format, for example to MP4 for an MKV recording. The video and sound are copied as they are. You
+               can also choose which audio tracks to keep.
             </p>
-            <h3>Advanced options</h3>
+            <h3>Advanced</h3>
+            <p>Force a lossless export, add a chapter for each clip to a single video, or leave out subtitles and other extra tracks.</p>
+            <h3>When AttaCut asks first</h3>
             <p>
-               Advanced can force a lossless export, add a chapter for each clip to a single video, and turn off subtitles or other extra tracks. When Advanced
-               is closed, its header still lists the options that are on.
-            </p>
-            <h3>When encoding needs your approval</h3>
-            <p>Small sections near a cut may need encoding again for an accurate cut.</p>
-            <p>
-               If a cut needs a large section encoded again, export asks you to confirm the quality change. If a format can't keep your chosen cut or some of
-               the original video's content, the export dialog explains why and what you can do.
-            </p>
-            <h3>Replacing files</h3>
-            <p>
-               If a filename already exists in the output folder, AttaCut asks before replacing it. Saving over the video you opened also requires you to check
-               that you understand it replaces the original. This cannot be undone. The exported video opens when it's ready.
+               If a cut needs a large section encoded again, you confirm the quality change first. Replacing an existing file also asks, and replacing the video
+               you opened can't be undone.
             </p>
          </>
       ),
@@ -191,22 +171,15 @@ export function HelpPanel({ initialTab = "intro", onClose }: { initialTab?: Help
    const body = useRef<HTMLDivElement>(null);
    return (
       <Modal title="Help" onClose={onClose} className="panel-modal help-modal">
-         <div className="modal-tabs" role="tablist" onKeyDown={navigateTabs}>
-            {topics.map((topic) => (
-               <button
-                  key={topic.id}
-                  role="tab"
-                  aria-selected={tab === topic.id}
-                  tabIndex={tab === topic.id ? 0 : -1}
-                  onClick={() => {
-                     setTab(topic.id);
-                     body.current?.scrollTo(0, 0);
-                  }}
-               >
-                  {topic.label}
-               </button>
-            ))}
-         </div>
+         <TabList
+            label="Help topics"
+            tabs={topics}
+            value={tab}
+            onChange={(next) => {
+               setTab(next);
+               body.current?.scrollTo(0, 0);
+            }}
+         />
          <div className="modal-body help-body" key={tab} ref={body}>
             {topics.find((topic) => topic.id === tab)!.body}
          </div>

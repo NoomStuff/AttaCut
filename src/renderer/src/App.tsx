@@ -18,6 +18,7 @@ import { Transport } from "./components/Transport";
 import { LoadingEditor } from "./components/LoadingEditor";
 import { TopActions } from "./components/TopActions";
 import { Titlebar } from "./components/Titlebar";
+import { VideoMenu } from "./components/VideoMenu";
 import { MenuBar } from "./components/MenuBar";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { JobNotifications } from "./components/JobNotifications";
@@ -62,6 +63,7 @@ export default function App() {
    const [helpTab, setHelpTab] = useState<HelpTab>("intro");
    const [exportHelp, setExportHelp] = useState(false);
    const [menu, setMenu] = useState<string | null>(null);
+   const [videoMenuAt, setVideoMenuAt] = useState<{ x: number; y: number } | null>(null);
    const [confirmReset, setConfirmReset] = useState(false);
    const [error, setError] = useState<EditorNotice | null>(null);
    const showError = useCallback((message: string | null) => setError(message === null ? null : { text: message, tone: "error" }), []);
@@ -167,7 +169,7 @@ export default function App() {
    }, [ready, loading, preparing]);
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, preparing, videoRef, onError: showError });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showError });
-   const { timelineDocument, trimming, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
+   const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
    const waveformMediaId = url.startsWith("media://source/") ? decodeURIComponent(new URL(url).pathname.slice(1)) : null;
    // Hold the waveform decode while a preview prepares, so it does not compete for disk and CPU. Then decode from the compact preview. A failed or skipped preparation decodes the source itself.
    const waveformDecodeId = source && (preparing ? null : waveformMediaId && waveformMediaId !== source.id ? waveformMediaId : source.id);
@@ -264,6 +266,14 @@ export default function App() {
                />
                <TopActions commands={commands} clock={clock} />
             </header>
+            <VideoMenu
+               at={menu === "video" ? videoMenuAt : null}
+               commands={commands}
+               clock={clock}
+               shortcuts={preferences.shortcuts}
+               mac={mac}
+               close={() => setMenu(null)}
+            />
             <NoticeBanner
                notice={error}
                onDismiss={() => setError(null)}
@@ -320,12 +330,15 @@ export default function App() {
                            }
                            void preparePreview(source, audioIndices, true, requested);
                         }}
-                        trimming={trimming}
                         feedback={feedback}
                         onStepVolume={stepVolume}
                         poster={session.poster}
                         step={session.step}
                         folder={session.folder}
+                        onContextMenu={(at) => {
+                           setVideoMenuAt(at);
+                           setMenu("video");
+                        }}
                      />
                   ) : (
                      <EmptyState onImport={() => void choose()} loading={loading} mac={mac} recent={recent} onOpenRecent={(path) => void openPath(path)} />

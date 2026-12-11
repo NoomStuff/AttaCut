@@ -78,6 +78,7 @@ const api: DesktopApi = {
    retryExport: (id) => invoke("export:retry", id),
    takeRecoveredExports: () => invoke("export:recovered"),
    revealOutput: (path) => invoke("output:reveal", path),
+   revealSource: () => invoke("source:reveal"),
    openOutput: (path) => invoke("output:open", path),
    openExternal: (url) => invoke("open:external", url),
    openNotices: () => invoke("notices:open"),

@@ -27,12 +27,14 @@ import {
    faFilm,
    faFloppyDisk,
    faFolderOpen,
+   faFolderTree,
    faGear,
    faKeyboard,
    faLink,
    faListOl,
    faMagnifyingGlassMinus,
    faMagnifyingGlassPlus,
+   faPlay,
    faPlus,
    faPowerOff,
    faRectangleXmark,
@@ -64,6 +66,7 @@ const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    saveProject: faFloppyDisk,
    saveProjectAs: faFilePen,
    closeProject: faRectangleXmark,
+   reveal: faFolderTree,
    quit: faPowerOff,
    undo: faRotateLeft,
    redo: faRotateRight,
@@ -78,6 +81,7 @@ const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    delete: faTrashCan,
    invert: faCircleHalfStroke,
    preview: faCirclePlay,
+   play: faPlay,
    settings: faGear,
    options: faGear,
    zoomIn: faMagnifyingGlassPlus,
@@ -202,8 +206,18 @@ function NavDropdownItems({
          ref={root}
          className={`dropdown${closing ? " closing" : ""}`}
          role="menu"
+         tabIndex={-1}
          inert={closing}
          onBlur={(event) => {
+            // An item that turns disabled, like Trim right when playback reaches the end, drops focus to nothing.
+            // The menu keeps it then. Outside clicks close it through the pointer listener.
+            if (!event.relatedTarget) {
+               const menu = event.currentTarget;
+               requestAnimationFrame(() => {
+                  if (menu.isConnected && (document.activeElement === document.body || document.activeElement === null)) menu.focus();
+               });
+               return;
+            }
             if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) close();
          }}
          onKeyDown={(event) => {

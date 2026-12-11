@@ -407,29 +407,26 @@
 .timeline-time time:last-child {
    color: var(--muted);
 }
-.keyframe-tick {
-   z-index: 2;
+.keyframe-ruler {
    position: absolute;
-   width: 2px;
-   margin-left: -1px;
-   height: 8px;
-   top: calc(50% - 4px);
-   background: inherit;
+   top: 0;
+   left: 0;
+   right: 0;
+   height: 22px;
    pointer-events: none;
-   transform-origin: center bottom;
+}
+/* Keyframes use the usual editor glyph: a small diamond in their own row under the ruler marks. */
+.keyframe-tick {
+   position: absolute;
+   bottom: 1px;
+   width: 5px;
+   height: 5px;
+   margin-left: -2.5px;
+   border-radius: 1px;
+   background: color-mix(in srgb, var(--danger) 85%, var(--surface));
+   transform: rotate(45deg);
+   pointer-events: none;
    transition: opacity 160ms ease-out;
-}
-.keyframe-tick::before {
-   content: "";
-   position: absolute;
-   inset: -2px;
-   background: inherit;
-}
-.keyframe-tick::after {
-   content: "";
-   position: absolute;
-   inset: 0;
-   background: color-mix(in srgb, var(--text) 45%, transparent);
 }
 /* The end frames resolve --kf-o so the pop settles on the density opacity without a jump. */
 .keyframe-tick.pop {
@@ -439,7 +436,7 @@
 @keyframes keyframe-pop {
    0% {
       opacity: 0;
-      scale: 0.5 0.6;
+      scale: 0.4;
    }
    100% {
       opacity: var(--kf-o, 1);
@@ -456,7 +453,7 @@
    }
    to {
       opacity: 0;
-      scale: 0.5 0.6;
+      scale: 0.4;
    }
 }
 .timeline-pan-arrow {

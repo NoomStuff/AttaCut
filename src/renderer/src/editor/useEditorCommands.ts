@@ -213,7 +213,7 @@ export function useEditorCommands({
             view.openPanel("export");
          },
       },
-      play: { enabled: available, run: togglePlay },
+      play: { enabled: available, label: () => (playback.get().intent === "paused" ? "Play" : "Pause"), run: togglePlay },
       // Fullscreen stays usable while a handle is held. Only a load disables it.
       fullscreen: { enabled: () => !!source && !loading, run: view.toggleFullscreen },
       frame: {
@@ -346,6 +346,13 @@ export function useEditorCommands({
       options: { enabled: () => ready, run: () => view.openSettings("general") },
       settings: { enabled: () => ready, run: () => view.openSettings("editing") },
       shortcuts: { enabled: () => ready, run: () => view.openPanel("shortcuts") },
+      reveal: {
+         enabled: () => !!source && !loading,
+         label: () => (session.platform === "win32" ? "Show in Explorer" : session.platform === "darwin" ? "Show in Finder" : commandDefinitions.reveal.label),
+         run: () => {
+            void window.desktop.revealSource().catch((value: unknown) => showError(errorText(value)));
+         },
+      },
       closeProject: {
          enabled: () => (!!source || loading) && !savingProject,
          run: () => {

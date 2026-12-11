@@ -14,7 +14,6 @@ test("time fields keep readable precision and align to source frames without ano
    await expect(page.locator(".time-feedback")).toHaveCount(0);
    await expect(page.locator(".timeline-time time").first()).toHaveText("0:01.23");
    const before = await handle.getAttribute("aria-valuenow");
-   await expect(page.locator(".player-excluded")).toHaveClass(/hidden/);
    await expect(page.getByRole("button", { name: "Add clip in gap", exact: true })).toBeEnabled();
    await field.click();
    await expect(field).toHaveValue("0:01.23");

@@ -7,10 +7,11 @@ import type * as Electron from "electron";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer as createHttpServer, request as httpRequest, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { format as formatText } from "node:util";
 import type { ViteDevServer } from "vite";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -19,6 +20,8 @@ const logPath = join(sessionDir, "daemon.log");
 // Unix socket paths are limited to 108 bytes, so the socket lives in the temp dir, one per checkout.
 const socketPath = join(tmpdir(), `attacut-agent-${createHash("sha1").update(root).digest("hex").slice(0, 10)}.sock`);
 const privateDisplay = process.platform === "linux";
+// Windows runs the session on its own desktop, so no window or console it starts can appear on yours.
+const windowsDesktop = process.platform === "win32" ? "attacut-agent" : null;
 const idleLimitMs = 30 * 60_000;
 
 const usage = `Usage: bun run app <command> [args]
@@ -118,16 +121,34 @@ async function startDaemon(args: string[]): Promise<void> {
    build();
    const serve = [process.execPath, join(root, "scripts", "agent-app.ts"), "serve", ...(file ? [file] : [])];
    const command = privateDisplay ? [process.execPath, join(root, "scripts", "private-desktop.ts"), ...serve] : serve;
-   const log = openSync(logPath, "w");
    const [executable, ...rest] = command;
    if (!executable) throw new Error("No executable.");
-   const daemon = spawn(executable, rest, { cwd: root, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
-   closeSync(log);
-   let exited = false;
-   daemon.on("exit", () => (exited = true));
-   daemon.unref();
+   let alive: () => boolean;
+   if (windowsDesktop) {
+      writeFileSync(logPath, "");
+      const { openDesktop, spawnOnDesktop } = await import("./windows-desktop");
+      // The handle only has to outlive this command. The daemon holds the desktop open after that.
+      openDesktop(windowsDesktop);
+      const pid = spawnOnDesktop(windowsDesktop, executable, rest, root, { ...process.env, ATTACUT_AGENT_LOG: logPath });
+      alive = () => {
+         try {
+            process.kill(pid, 0);
+            return true;
+         } catch {
+            return false;
+         }
+      };
+   } else {
+      const log = openSync(logPath, "w");
+      const daemon = spawn(executable, rest, { cwd: root, detached: true, stdio: ["ignore", log, log] });
+      closeSync(log);
+      let exited = false;
+      daemon.on("exit", () => (exited = true));
+      daemon.unref();
+      alive = () => !exited;
+   }
    const deadline = Date.now() + 120_000;
-   while (Date.now() < deadline && !exited) {
+   while (Date.now() < deadline && alive()) {
       if (await isRunning()) {
          console.log((await send({ command: "status", args: [] })).output);
          return;
@@ -392,7 +413,21 @@ async function handle(session: Session, { command, args }: Request): Promise<str
    }
 }
 
+/** A daemon started on its own desktop has no output handles, so it writes its log itself. */
+function logToFile(path: string): void {
+   for (const stream of [process.stdout, process.stderr]) {
+      stream.write = ((chunk: string | Uint8Array) => {
+         appendFileSync(path, chunk);
+         return true;
+      }) as typeof stream.write;
+   }
+   for (const method of ["log", "info", "warn", "error"] as const)
+      console[method] = (...values: unknown[]) => appendFileSync(path, `${formatText(...(values as [unknown]))}\n`);
+}
+
 async function serve(file: string | undefined): Promise<void> {
+   const logFile = process.env["ATTACUT_AGENT_LOG"];
+   if (logFile) logToFile(logFile);
    const { server, url } = await startRenderer();
    const session: Session = { app: null, page: null, server, url, profile: join(sessionDir, "profile"), logs: [], read: 0, shots: 0 };
    mkdirSync(session.profile, { recursive: true });

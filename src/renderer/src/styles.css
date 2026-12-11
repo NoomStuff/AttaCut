@@ -77,11 +77,11 @@
    --clip-3: #e7be87;
    --clip-4: #de9994;
 }
-/* Light mode uses a cool gray sheet with white cards. Accents are deepened to carry white text. The preview stage stays dark in both themes, since video and player controls are built for a dark surface. */
+/* Light mode uses a cool gray sheet with white cards. Accents are deepened to carry white text. The preview stage is a gray a step darker than the sheet, so letterboxing reads as part of the page. Player overlays carry their own dark backing. */
 :root[data-theme="light"] {
    color-scheme: light;
    --background: #e8ebef;
-   --preview-background: #1d2025;
+   --preview-background: #dce0e5;
    --surface: #f3f5f7;
    /* Nearly opaque: a lighter glass picks up the video behind it as a pastel wash. */
    --panel-background: color-mix(in srgb, var(--surface) 97%, transparent);

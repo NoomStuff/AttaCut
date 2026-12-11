@@ -8,21 +8,63 @@
 }
 
 .help-body {
-   max-width: 580px;
    font-size: 13px;
-   line-height: 1.6;
-}
-
-.help-body p {
-   margin: 0 0 13px;
+   line-height: 1.5;
 }
 
 .help-body h3 {
-   margin: 20px 0 9px;
+   margin: 22px 0 8px;
    color: var(--muted);
-   font-size: 11px;
+   font-size: 12px;
    font-weight: 600;
-   letter-spacing: 0.04em;
+}
+
+.help-list {
+   margin: 0;
+   border-radius: var(--radius-popover);
+   background: var(--control-background, var(--surface-raised));
+}
+
+.help-row {
+   display: grid;
+   grid-template-columns: 112px 1fr auto;
+   align-items: baseline;
+   gap: 14px;
+   padding: 11px 14px;
+}
+
+.help-row + .help-row {
+   box-shadow: inset 0 1px 0 var(--line);
+}
+
+.help-row dt {
+   font-weight: 600;
+}
+
+.help-row dd {
+   margin: 0;
+   color: var(--muted);
+}
+
+.help-key {
+   white-space: nowrap;
+}
+
+.help-body kbd {
+   display: inline-block;
+   padding: 1px 6px;
+   border: 1px solid var(--line);
+   border-radius: 4px;
+   background: var(--surface-raised);
+   font-size: 11px;
+   line-height: 1.5;
+   color: var(--text);
+}
+
+.help-body > p,
+.help-body > ol,
+.help-body > ul {
+   max-width: 620px;
 }
 
 .help-body ol,
@@ -33,24 +75,21 @@
 
 .help-body li {
    margin-bottom: 7px;
-   line-height: 1.55;
 }
 
 .help-body li::marker {
    color: var(--faint);
 }
 
-.help-body kbd {
-   display: inline-block;
-   padding: 1px 6px;
-   border: 1px solid var(--line);
-   border-radius: 4px;
-   background: var(--surface-raised);
-   font-size: 10px;
-   color: var(--text);
+.help-body > p {
+   margin: 0 0 13px;
 }
 
 .help-body strong {
    color: var(--text);
    font-weight: 600;
+}
+
+.help-body > h3:first-child {
+   margin-top: 0;
 }

@@ -102,6 +102,8 @@ export interface DesktopApi {
    /** Exports an earlier crash interrupted while replacing a file, reported once. */
    takeRecoveredExports(): Promise<RecoveredExport[]>;
    revealOutput(path: string): Promise<void>;
+   /** Shows the open video in the system file manager. */
+   revealSource(): Promise<void>;
    openOutput(path: string): Promise<void>;
    openExternal(url: string): Promise<void>;
    openNotices(): Promise<void>;

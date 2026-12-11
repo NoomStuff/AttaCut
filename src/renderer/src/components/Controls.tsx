@@ -62,6 +62,9 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
    const tooltipId = useId();
    const action = command && context ? context.commands[command] : null;
    if (command && context) shortcut ??= displayBindings(bindingsFor(command, context.overrides).slice(0, 1), context.mac);
+   // A single-key shortcut found in the label is underlined there instead of shown as a key cap.
+   const found = shortcut?.length === 1 && typeof children === "string" ? children.toUpperCase().indexOf(shortcut.toUpperCase()) : -1;
+   const mnemonic = found >= 0 ? found : undefined;
    const button = (
       <button
          aria-label={typeof children === "string" ? children : undefined}
@@ -73,8 +76,8 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
          className={`button ${variant} ${active ? "active" : ""} ${className}`}
       >
          {icon && <FontAwesomeIcon icon={icon} />}
-         <span>{children}</span>
-         {shortcut && <kbd>{shortcut}</kbd>}
+         <span>{mnemonic === undefined ? children : <MnemonicLabel label={children as string} at={mnemonic} />}</span>
+         {shortcut && mnemonic === undefined && <kbd>{shortcut}</kbd>}
       </button>
    );
    if (!command || !context || children === undefined || !tooltip) return button;
@@ -87,6 +90,15 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
             {binding && <kbd>{binding}</kbd>}
          </span>
       </TooltipHost>
+   );
+}
+function MnemonicLabel({ label, at }: { label: string; at: number }) {
+   return (
+      <>
+         {label.slice(0, at)}
+         <u className="mnemonic">{label[at]}</u>
+         {label.slice(at + 1)}
+      </>
    );
 }
 interface IconButtonProps extends Omit<ButtonProps, "icon"> {
@@ -179,8 +191,12 @@ export function Modal({
       </dialog>
    );
 }
-/** Thumb travel in px. Keep in sync with translateX in Controls.css. */
+/** Thumb travel in px, and how much a pressed thumb widens. Keep in sync with Controls.css. */
 const switchTravel = 16;
+const thumbStretch = 4;
+/** A drag past either end moves the thumb this much slower, up to the limit. */
+const overshootRate = 0.25;
+const overshootLimit = 3;
 
 export function Toggle({
    label,
@@ -202,19 +218,24 @@ export function Toggle({
    const drag = useRef<{ pointer: number; startX: number; from: number; position: number; moved: boolean } | null>(null);
    // The click that follows a drag release would flip the switch a second time.
    const swallowClick = useRef(false);
+   const travel = switchTravel - thumbStretch;
    const place = (position: number) => {
       const element = row.current;
       if (!element) return;
+      const progress = Math.min(1, Math.max(0, position / travel));
       element.dataset["dragging"] = "";
-      element.dataset["intent"] = position > switchTravel / 2 ? "on" : "off";
+      element.dataset["intent"] = progress > 0.5 ? "on" : "off";
       element.style.setProperty("--thumb-x", `${position}px`);
+      element.style.setProperty("--switch-progress", `${Math.round(progress * 100)}%`);
    };
    const release = () => {
       const element = row.current;
       if (element) {
          delete element.dataset["dragging"];
          delete element.dataset["intent"];
+         delete element.dataset["pressed"];
          element.style.removeProperty("--thumb-x");
+         element.style.removeProperty("--switch-progress");
       }
       drag.current = null;
    };
@@ -240,7 +261,8 @@ export function Toggle({
                if (disabled || event.button !== 0) return;
                swallowClick.current = false;
                event.currentTarget.setPointerCapture(event.pointerId);
-               const from = checked ? switchTravel : 0;
+               if (row.current) row.current.dataset["pressed"] = "";
+               const from = checked ? travel : 0;
                drag.current = { pointer: event.pointerId, startX: event.clientX, from, position: from, moved: false };
             }}
             onPointerMove={(event) => {
@@ -249,7 +271,10 @@ export function Toggle({
                const offset = event.clientX - current.startX;
                if (!current.moved && Math.abs(offset) < 3) return;
                current.moved = true;
-               current.position = Math.min(switchTravel, Math.max(0, current.from + offset));
+               const raw = current.from + offset;
+               const past = raw < 0 ? raw : raw > travel ? raw - travel : 0;
+               const overshoot = Math.sign(past) * Math.min(overshootLimit, Math.abs(past) * overshootRate);
+               current.position = Math.min(travel, Math.max(0, raw)) + overshoot;
                place(current.position);
             }}
             onPointerUp={(event) => {
@@ -259,7 +284,7 @@ export function Toggle({
                if (!current.moved) return;
                swallowClick.current = true;
                // Deferred so the click after the drag is ignored first.
-               const next = current.position > switchTravel / 2;
+               const next = current.position > travel / 2;
                window.setTimeout(() => {
                   swallowClick.current = false;
                   if (next !== checked) onChange(next);

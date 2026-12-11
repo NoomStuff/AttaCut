@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { navigateTabs } from "../lib/tabs";
 import {
    faMoon,
    faSun,
@@ -10,16 +9,16 @@ import {
    faTriangleExclamation,
    faCircleExclamation,
    faPalette,
-   faDroplet,
+   faCircleHalfStroke,
    faClockRotateLeft,
-   faArrowsRotate,
+   faCloudArrowDown,
    faPlay,
-   faForwardStep,
-   faScissors,
+   faBolt,
+   faForward,
    faHeadphones,
    faWaveSquare,
-   faTag,
-   faFilm,
+   faFilePen,
+   faFileVideo,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -30,6 +29,12 @@ import { commandDefinitions, bindingsFor, displayBinding, bindingFromEvent } fro
 import type { CommandId } from "../editor/commands";
 import { Button, Modal, Toggle } from "./Controls";
 import { DropdownSelect } from "./DropdownSelect";
+import { TabList } from "./TabList";
+const settingsTabs = [
+   { id: "general", label: "General" },
+   { id: "editing", label: "Editing" },
+   { id: "shortcuts", label: "Keyboard shortcuts" },
+] as const;
 const snapModifiers = [
    { value: "Alt", label: "Alt" },
    { value: "Shift", label: "Shift" },
@@ -281,40 +286,22 @@ export function SettingsPanel({
    return (
       <>
          <Modal title="Settings" onClose={onClose} className="panel-modal settings-modal">
-            <div className="modal-tabs" role="tablist" onKeyDown={navigateTabs}>
-               <button
-                  role="tab"
-                  aria-selected={tab === "general"}
-                  tabIndex={tab === "general" ? 0 : -1}
-                  onClick={() => {
-                     switchTab("general");
-                     setRecording(null);
-                  }}
-               >
-                  General
-               </button>
-               <button
-                  role="tab"
-                  aria-selected={tab === "editing"}
-                  tabIndex={tab === "editing" ? 0 : -1}
-                  onClick={() => {
-                     switchTab("editing");
-                     setRecording(null);
-                  }}
-               >
-                  Editing
-               </button>
-               <button role="tab" aria-selected={tab === "shortcuts"} tabIndex={tab === "shortcuts" ? 0 : -1} onClick={() => switchTab("shortcuts")}>
-                  Keyboard shortcuts
-               </button>
-            </div>
+            <TabList
+               label="Settings sections"
+               tabs={settingsTabs}
+               value={tab}
+               onChange={(next) => {
+                  switchTab(next);
+                  setRecording(null);
+               }}
+            />
             <div className="modal-body" key={tab}>
                {tab === "general" ? (
                   <>
                      <section className="settings-group" aria-labelledby="settings-appearance">
                         <h3 id="settings-appearance">Appearance</h3>
                         <div className="setting-row">
-                           <FontAwesomeIcon className="row-icon" icon={faPalette} />
+                           <FontAwesomeIcon className="row-icon" icon={faCircleHalfStroke} />
                            <div>
                               Theme<small>System follows your device's appearance.</small>
                            </div>
@@ -336,7 +323,7 @@ export function SettingsPanel({
                            </div>
                         </div>
                         <div className="setting-row">
-                           <FontAwesomeIcon className="row-icon" icon={faDroplet} />
+                           <FontAwesomeIcon className="row-icon" icon={faPalette} />
                            <div>
                               Accent colour<small>Used for buttons, active controls, and focus.</small>
                            </div>
@@ -366,14 +353,14 @@ export function SettingsPanel({
                            onChange={(resume) => onChange({ ...preferences, resume })}
                         />
                         <Toggle
-                           icon={faArrowsRotate}
+                           icon={faCloudArrowDown}
                            label="Check for updates"
                            description="Look for new AttaCut releases while the app starts. You can check anytime from the Help menu."
                            checked={preferences.updateCheck}
                            onChange={(updateCheck) => onChange({ ...preferences, updateCheck })}
                         />
                         <Toggle
-                           icon={faPlay}
+                           icon={faBolt}
                            label="Autoplay opened videos"
                            description="Automatically start playback when a video loads."
                            checked={preferences.autoPlay}
@@ -386,14 +373,14 @@ export function SettingsPanel({
                      <section className="settings-group" aria-labelledby="settings-playback">
                         <h3 id="settings-playback">Playback</h3>
                         <Toggle
-                           icon={faForwardStep}
+                           icon={faForward}
                            label="Play kept clips only"
                            description="Skip deleted parts when playing in the editor."
                            checked={preferences.keptOnly}
                            onChange={(keptOnly) => onChange({ ...preferences, keptOnly })}
                         />
                         <Toggle
-                           icon={faScissors}
+                           icon={faPlay}
                            label="Keep playing while editing"
                            description="Don't stop playing after seeking, trimming or splitting."
                            checked={preferences.keepPlaying}
@@ -417,8 +404,8 @@ export function SettingsPanel({
                      <section className="settings-group" aria-labelledby="settings-export">
                         <h3 id="settings-export">Export</h3>
                         <PatternEditor
-                           icon={faTag}
-                           label="Clip names"
+                           icon={faFilePen}
+                           label="Clip naming scheme"
                            ariaLabel="Clip name pattern"
                            value={preferences.clipNamePattern}
                            onChange={(value) => onChange({ ...preferences, clipNamePattern: value })}
@@ -428,9 +415,9 @@ export function SettingsPanel({
                            clips={clips}
                         />
                         <PatternEditor
-                           icon={faFilm}
-                           label="Merged video name"
-                           ariaLabel="Merged video name pattern"
+                           icon={faFileVideo}
+                           label="Single video naming scheme"
+                           ariaLabel="Single video name pattern"
                            value={preferences.combinedNamePattern}
                            onChange={(value) => onChange({ ...preferences, combinedNamePattern: value })}
                            presets={mergedNamePresets}

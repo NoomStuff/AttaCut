@@ -190,7 +190,7 @@ export function usePressFeedback(): void {
 const iconHover = "icon-hover";
 
 /**
- * Hover icon animations play to completion. The hover mark outlasts the pointer until the one-shot animation ends, so leaving early never snaps the icon back. Menu items are excluded: their icons stay still.
+ * Hover icon animations play to completion. The hover mark outlasts the pointer until the one-shot animation ends, so leaving early never snaps the icon back. Menu items, list options and tabs are excluded: their icons stay still.
  */
 export function useIconHover(): void {
    useEffect(() => {
@@ -211,7 +211,7 @@ export function useIconHover(): void {
       };
       const over = (event: PointerEvent) => {
          const button = buttonOf(event.target);
-         if (!button || button.getAttribute("role") === "menuitem") return;
+         if (!button || button.matches('[role^="menuitem"], [role="option"], [role="tab"]')) return;
          button.classList.add(iconHover);
       };
       const out = (event: PointerEvent) => {

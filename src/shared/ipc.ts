@@ -56,6 +56,7 @@ interface IpcResponses {
    "export:recovered": Result<"takeRecoveredExports">;
    "output:open": void;
    "output:reveal": void;
+   "source:reveal": void;
    "open:external": void;
    "notices:open": void;
    "diagnostics:export": boolean;
