@@ -103,11 +103,9 @@ export async function verifyInstaller(): Promise<void> {
          ...process.env,
          ATTACUT_TEST_OUTPUT: testOutput,
          ATTACUT_EXECUTABLE: join(install, "AttaCut-app.exe"),
-         FFMPEG_PATH: join(install, "resources/media/ffmpeg.exe"),
-         FFPROBE_PATH: join(install, "resources/media/ffprobe.exe"),
+         ATTACUT_MEDIA_PATH: join(install, "resources/media/attacut-media.exe"),
       };
-      // A fresh package job has not run the full media suite yet. Build the
-      // editor fixtures with the installed binaries before its playback tests.
+      // Packages ship only the engine, so fixtures come from the job's ffmpeg test tools.
       execFileSync(process.execPath, ["tests/create-fixtures.ts"], { stdio: "inherit", windowsHide: true, env: installedEnvironment });
       execFileSync(
          process.execPath,

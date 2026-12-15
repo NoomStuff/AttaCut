@@ -281,6 +281,8 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
          assert.ok(source.streams[0]!.masterDisplay);
       }
       if (fixture.name === "h264-interlaced") assert.equal(source.streams[0]!.fieldOrder, "tt", "interlaced fixture field order");
+      // An encoder without high bit depth quietly converts to 8-bit, which would skip what these fixtures test.
+      if (/10bit|hlg|hdr10/.test(fixture.name)) assert.match(source.streams[0]!.pixelFormat ?? "", /10/, "high bit depth fixture");
       const original = await frames(path);
       let detail = "";
       for (const [start, end] of [

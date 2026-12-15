@@ -37,7 +37,11 @@ typedef struct {
    bool failed;
 } WaveSegment;
 
-static uint8_t level(double value) { return (uint8_t)lrint(sqrt(fmin(fabs(value), 1)) * 255); }
+/** Square-root scale so quiet audio stays visible. Anything under one 16-bit step is codec noise and draws as silence. */
+static uint8_t level(double value) {
+   double magnitude = fmin(fabs(value), 1);
+   return magnitude < 1.0 / 32768 ? 0 : (uint8_t)lrint(sqrt(magnitude) * 255);
+}
 
 /** Collects samples into consecutive buckets and sends them in batches. Buckets no sample reached stay silent. */
 typedef struct {

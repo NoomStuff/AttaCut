@@ -111,8 +111,26 @@ extract x264 "x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz"
 (cd "$build/x264" && ./configure --prefix="$prefix" --enable-static --enable-pic --disable-cli ${host:+--host=$host --cross-prefix=$host-} && make -j"$jobs" && make install)
 
 extract x265 x265_4.2.tar.gz
-cmake -S "$build/x265/source" -B "$build/x265/out" "${cmake_common[@]}" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF
+# One library with 8, 10 and 12-bit encoders, so HDR and 10-bit cuts can be encoded at their own depth.
+x265=(-S "$build/x265/source" "${cmake_common[@]}" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF)
+cmake "${x265[@]}" -B "$build/x265/out12" -DHIGH_BIT_DEPTH=ON -DMAIN12=ON -DEXPORT_C_API=OFF
+cmake --build "$build/x265/out12" -j"$jobs"
+cmake "${x265[@]}" -B "$build/x265/out10" -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF
+cmake --build "$build/x265/out10" -j"$jobs"
+mkdir -p "$build/x265/out"
+cp "$build/x265/out10/libx265.a" "$build/x265/out/libx265_main10.a"
+cp "$build/x265/out12/libx265.a" "$build/x265/out/libx265_main12.a"
+cmake "${x265[@]}" -B "$build/x265/out" -DEXTRA_LIB="x265_main10.a;x265_main12.a" -DEXTRA_LINK_FLAGS=-L. -DLINKED_10BIT=ON -DLINKED_12BIT=ON
 cmake --build "$build/x265/out" -j"$jobs"
+(
+   cd "$build/x265/out"
+   mv libx265.a libx265_main.a
+   if [[ "$target" == mac-* ]]; then
+      libtool -static -o libx265.a libx265_main.a libx265_main10.a libx265_main12.a
+   else
+      printf 'CREATE libx265.a\nADDLIB libx265_main.a\nADDLIB libx265_main10.a\nADDLIB libx265_main12.a\nSAVE\nEND\n' | "${AR:-ar}" -M
+   fi
+)
 cmake --install "$build/x265/out"
 # x265 is C++. Static linking needs the C++ runtime that its pkg-config entry omits on some hosts.
 grep -q -- "$cxxlib" "$prefix/lib/pkgconfig/x265.pc" || sed -i.bak "s#^Libs.private:.*#& $cxxlib#" "$prefix/lib/pkgconfig/x265.pc"
