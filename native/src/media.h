@@ -13,6 +13,8 @@ AVFormatContext *open_source(Request *request, const char *path);
 AVFormatContext *open_source_quiet(Request *request, const char *path, int *error);
 /** The main picture: the first video stream that is not cover art, or -1. */
 int primary_video_index(const AVFormatContext *format);
+/** Seeks so the next packet read is the stream's first. Returns true when it rewound by bytes. */
+bool seek_start(AVFormatContext *format, int index);
 /** Opens a decoder for a stream. `threads` 0 lets libav choose. */
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error);
 /** Seconds for a timestamp in a stream's time base. */
@@ -33,6 +35,12 @@ void table_free(PacketTable *table);
 void table_push(PacketTable *table, int64_t pts, int64_t dts, int64_t duration, bool key);
 /** Sorts by presentation time and drops duplicate timestamps. */
 void table_sort(PacketTable *table);
+void table_sort_values(int64_t *values, size_t count);
+/**
+ * Every frame of the `ordinal`th Matroska video track from block headers, without reading payloads. Decode times are
+ * synthesized from `delay` reorder frames. False for laced or malformed files, which need a full demux.
+ */
+bool mkv_frames(const char *path, int ordinal, int delay, int64_t frame_duration, PacketTable *out);
 
 typedef struct SourceIndex {
    char *path;

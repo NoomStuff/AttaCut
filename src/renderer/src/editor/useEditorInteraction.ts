@@ -18,7 +18,7 @@ export function useEditorInteraction({
    keyframes: number[];
    onError: (message: string) => void;
 }) {
-   const { source, editor, documentRef, dispatch, preferences } = session;
+   const { source, editor, store, dispatch, preferences } = session;
    const { clock, seeker, scrubber, playback, video, muted } = session.player;
    const showError = onError;
    const [trimAnimating, setTrimAnimating] = useState(false);
@@ -82,12 +82,12 @@ export function useEditorInteraction({
             refreshPriority();
          }
          if (actual === undefined || actual === requested || !video.paused || trimmingRef.current) return;
-         const ending = documentRef.current.clips.some((clip) => clip.end === requested);
-         const starting = documentRef.current.clips.some((clip) => clip.start === requested);
+         const ending = store.get().document.clips.some((clip) => clip.end === requested);
+         const starting = store.get().document.clips.some((clip) => clip.start === requested);
          // End previews still show the last kept frame, so the timeline stays at the accepted cutoff.
          seeker.seek(actual, playback.get().intent !== "paused", false, ending && !starting ? -1 : 0);
       },
-      [clock, seeker, playback, video, documentRef]
+      [clock, seeker, playback, video, store]
    );
    useFrameBoundaries(source, editor.document, dispatch, showError, alignResolvedBoundary);
    const frameStep = 1 / ((source && primaryVideo(source)?.frameRate) || 100);

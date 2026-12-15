@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut.ts";
+import { secondsAt } from "../../src/shared/media.ts";
 import { runMedia } from "../media-cli.ts";
 import { frameHashes, ssimScore } from "./compare.ts";
 
@@ -29,7 +30,7 @@ for (const [start, end] of [
    const output = resolve(`work/media-test/${prefix}-${start}-${end}${source.extension}`);
    await rm(output, { force: true });
    const started = Date.now();
-   await exportCut(source, analysis, output);
+   await exportCuts(source, [analysis], output);
    const decoded: {
       format: { duration: string };
       streams: { codec_type: string; nb_read_frames: string; duration: string; start_time: string }[];
@@ -98,8 +99,8 @@ for (const [start, end] of [
    assert.equal(results.length, originals.length);
    let identical = 0;
    for (const span of analysis.spans.filter((span) => !span.encode)) {
-      const first = Math.round((span.start - analysis.clip.start) * video.frameRate);
-      const last = Math.round((span.end - analysis.clip.start) * video.frameRate);
+      const first = Math.round((secondsAt(source.clock, span.start) - analysis.clip.start) * video.frameRate);
+      const last = Math.round((secondsAt(source.clock, span.end) - analysis.clip.start) * video.frameRate);
       for (let frame = first; frame < last; frame++) {
          assert.equal(results[frame], originals[frame], `Copied frame ${frame} changed or moved`);
          identical++;
@@ -124,7 +125,7 @@ for (const [start, end] of [
       });
       assert.ok(score > 0.95, `Boundary frame at ${offset}s does not match its source frame: SSIM ${score}`);
    }
-   await assert.rejects(() => exportCut(source, analysis, output), "A repeated export must refuse to overwrite an existing file");
+   await assert.rejects(() => exportCuts(source, [analysis], output), "A repeated export must refuse to overwrite an existing file");
    console.log(
       `${expected} frames; ${identical} copied frames are pixel-identical; ${decoded.streams.length - 1} audio tracks; ${(Date.now() - started) / 1000}s including verification`
    );

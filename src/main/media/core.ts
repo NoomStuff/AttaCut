@@ -69,6 +69,11 @@ export class MediaCore {
       this.lowPriority = !!options.lowPriority;
    }
 
+   /** Starts the engine ahead of its first call, so opening a file never waits for process startup. */
+   warm(): void {
+      this.start();
+   }
+
    private start(): ChildProcessByStdio<Writable, Socket, Socket> {
       if (this.child) return this.child;
       const child = spawn(corePath(), [], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }) as unknown as ChildProcessByStdio<Writable, Socket, Socket>;

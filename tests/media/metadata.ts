@@ -3,8 +3,9 @@ import { mkdir, writeFile, readFile, rm, stat, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
-import { verifyOutputStructure } from "../../src/main/media/verify.ts";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut.ts";
+import { verifyCut } from "../../src/main/media/verify.ts";
+import { mediaCore } from "../../src/main/media/core.ts";
 const folder = resolve("work/details");
 await mkdir(folder, { recursive: true });
 await writeFile(join(folder, "captions.srt"), "1\n00:00:00,500 --> 00:00:03,000\nAcross the start\n\n2\n00:00:07,000 --> 00:00:09,500\nAcross the end\n");
@@ -71,7 +72,7 @@ const analysis = await analyzeCut(source, { id: "x", color: 0, start: 1.25, end:
 assert.notEqual(analysis.method, "unsupported", analysis.message);
 const output = join(folder, "trimmed.mkv");
 await rm(output, { force: true });
-await exportCut(source, analysis, output);
+await exportCuts(source, [analysis], output);
 const result = await probeSource(output);
 assert.deepEqual(result.streams.find((stream) => stream.type === "video")?.disposition, source.streams.find((stream) => stream.type === "video")?.disposition);
 assert.equal(result.streams.filter((stream) => stream.type === "audio").length, 4);
@@ -102,17 +103,7 @@ await runMedia("ffmpeg", [
    "mimetype=text/plain",
    alteredOutput,
 ]);
-await assert.rejects(
-   verifyOutputStructure(
-      source,
-      alteredOutput,
-      source.streams.filter((stream) => stream.type === "audio").map((stream) => stream.index),
-      result.duration,
-      undefined,
-      analysis.clip.start
-   ),
-   /changed an attachment/
-);
+await assert.rejects(verifyCut(mediaCore, source, [analysis], alteredOutput, {}), /changed an attachment/);
 assert.equal(result.chapters[0]!.start, 0);
 assert.ok(Math.abs(result.chapters[1]!.end - (analysis.clip.end - analysis.clip.start)) < 0.002);
 const subtitles = await runMedia("ffmpeg", ["-v", "error", "-i", output, "-map", "0:s:0", "-c:s", "srt", "-f", "srt", "-"]);
@@ -183,7 +174,7 @@ const delayedSource = await probeSource(delayedPath);
 const delayedCut = await analyzeCut(delayedSource, { id: "delay", color: 0, start: 1.25, end: 8.75 });
 const delayedOutput = join(folder, "delayed-cut.mkv");
 await rm(delayedOutput, { force: true });
-await exportCut(delayedSource, delayedCut, delayedOutput);
+await exportCuts(delayedSource, [delayedCut], delayedOutput);
 async function audioStart(path: string): Promise<number> {
    const data: { streams: { start_time: string }[] } = JSON.parse(
       await runMedia("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time", "-of", "json", path])
@@ -219,7 +210,7 @@ for (const [input, extension, codec] of [["h264.mp4", ".mp4", "mov_text"]] as co
    const cut = await analyzeCut(media, { id: "captions", color: 0, start: 1.25, end: 8.75 });
    const target = join(folder, `captions-cut${extension}`);
    await rm(target, { force: true });
-   await exportCut(media, cut, target);
+   await exportCuts(media, [cut], target);
    const captions = await runMedia("ffmpeg", ["-v", "error", "-i", target, "-map", "0:s:0", "-c:s", "srt", "-f", "srt", "-"]);
    assert.match(captions, /Across the start/);
    assert.match(captions, /Across the end/);
@@ -236,7 +227,7 @@ const rotationSource = await probeSource(rotated);
 const rotationCut = await analyzeCut(rotationSource, { id: "r", color: 0, start: 1.25, end: 8.75 });
 const rotationOutput = join(folder, "rotated-cut.mov");
 await rm(rotationOutput, { force: true });
-await exportCut(rotationSource, rotationCut, rotationOutput);
+await exportCuts(rotationSource, [rotationCut], rotationOutput);
 assert.equal((await probeSource(rotationOutput)).streams[0]!.rotation, rotationSource.streams[0]!.rotation);
 const tagged = join(folder, "tagged.mov");
 await rm(tagged, { force: true });
@@ -262,7 +253,7 @@ const taggedSource = await probeSource(tagged);
 for (const extension of [".mov"]) {
    const target = join(folder, `tagged-cut${extension}`);
    await rm(target, { force: true });
-   await exportCut(taggedSource, await analyzeCut(taggedSource, { id: "t", color: 0, start: 1.25, end: 6.5 }, undefined, { extension }), target);
+   await exportCuts(taggedSource, [await analyzeCut(taggedSource, { id: "t", color: 0, start: 1.25, end: 6.5 }, undefined, { extension })], target);
    const tags = (await probeSource(target)).formatTags ?? {};
    assert.equal(tags["com.apple.quicktime.make"], "Apple", `${extension} keeps reverse-DNS tags`);
    assert.match(tags["creation_time"] ?? "", /^2024-01-02T03:04:05/, `${extension} keeps the recording date`);

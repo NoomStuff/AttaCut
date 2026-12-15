@@ -6,6 +6,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { SourceSession } from "./source-session.ts";
 import { SourceProbe } from "./source-probe";
 import { pruneWaveforms } from "./media/waveform.ts";
+import { mediaCore } from "./media/core.ts";
 import { ExportService } from "./exports.ts";
 import { Storage } from "./storage.ts";
 import { isProjectPath } from "../shared/project";
@@ -90,6 +91,7 @@ async function start(): Promise<void> {
       const path = pendingFile || (storage.preferences.resume ? storage.session?.path : null);
       if (path && !isProjectPath(path)) void sourceProbe.prefetch(path).catch(() => undefined);
    };
+   mediaCore.warm();
    if (pendingFile) prefetchStartup();
    else void storageReady.then(prefetchStartup).catch(() => undefined);
    await app.whenReady();

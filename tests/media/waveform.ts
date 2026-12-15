@@ -3,14 +3,15 @@ import { mkdtemp } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { preparePreview } from "../../src/main/media/preview.ts";
-import { decodeWaveform } from "../../src/main/media/waveform-decode.ts";
+import { extractWaveform } from "../../src/main/media/waveform.ts";
+import { mediaCore } from "../../src/main/media/core.ts";
 import type { ProbedSource } from "../../src/main/media/probe.ts";
 import { SourceSession } from "../../src/main/source-session.ts";
 import { extractScrubPcm } from "../../src/main/media/scrub-audio.ts";
 
 const folder = await mkdtemp(resolve("work/waveform-media-"));
-const path = join(folder, "tracks.mkv");
+// MOV keeps sample-exact timestamps. Matroska rounds them to milliseconds, which moves a seek by up to half a bucket.
+const path = join(folder, "tracks.mov");
 await runMedia("ffmpeg", [
    ...ffmpegBase,
    "-f",
@@ -48,28 +49,46 @@ await runMedia("ffmpeg", [
    path,
 ]);
 const source = await probeSource(path);
-async function peaksOf(source: ProbedSource, tracks: number[], decodePath?: string) {
-   const chunks: Uint8Array[] = [];
+let caches = 0;
+/** The whole waveform through a fresh cache folder, so every call decodes. */
+async function peaksOf(source: ProbedSource, tracks: number[]) {
+   const peaks = new Uint8Array(Math.ceil(source.duration * 1000) * 3);
    let done = 0;
-   const result = await decodeWaveform(
+   const result = await extractWaveform(
       source,
       tracks,
       undefined,
-      async (chunk) => {
-         assert.equal(chunk.offset, done);
-         done += chunk.peaks.length / 3;
-         chunks.push(chunk.peaks.slice());
+      (chunk) => {
+         if (!chunk.priority) {
+            assert.equal(chunk.offset, done);
+            done += chunk.peaks.length / 3;
+         }
+         peaks.set(chunk.peaks, chunk.offset * 3);
       },
-      decodePath ? { decodePath } : {}
+      join(folder, `cache-${caches++}`)
    );
    assert.ok(result);
    assert.equal(result.buckets, Math.ceil(source.duration * result.rate));
-   const peaks = new Uint8Array(done * 3);
-   let at = 0;
-   for (const chunk of chunks) {
-      peaks.set(chunk, at);
-      at += chunk.length;
-   }
+   assert.equal(done, result.buckets);
+   return peaks;
+}
+/** Peaks for one-millisecond buckets [first, last), the part of a waveform one engine worker seeks to and decodes. */
+async function rangePeaks(source: ProbedSource, tracks: number[], first: number, last: number) {
+   const peaks = new Uint8Array((last - first) * 3);
+   let offset = first;
+   const result = await mediaCore.call<{ buckets: number }>(
+      "waveform",
+      { path: source.path, tracks, rate: 1000, first, last },
+      {
+         onChunk: ({ meta, data }) => {
+            assert.equal((meta as { offset: number }).offset, offset, "Range peaks retain their source position");
+            peaks.set(data, (offset - first) * 3);
+            offset += data.length / 3;
+         },
+      }
+   );
+   assert.equal(result.buckets, last - first);
+   assert.equal(offset, last);
    return peaks;
 }
 const silence = await peaksOf(source, [1]);
@@ -91,30 +110,8 @@ assert.ok(
 assert.ok(delayed[1500 * 3 + 2]! > 40);
 const mixed = await peaksOf(source, [1, 2]);
 assert.ok(mixed[2500 * 3 + 2]! < tone[2500 * 3 + 2]! && mixed[2500 * 3 + 2]! > 70);
-const preview = await preparePreview(source, join(folder, "previews"), [1, 2], false, {});
-const originalMix = await peaksOf(source, [1, 2]);
-const previewMix = await peaksOf(source, [1, 2], preview.path);
-assert.ok(
-   previewMix.subarray(0, 900 * 3).every((value) => value === 0),
-   "An aligned preview retains burst timing"
-);
 const averageCore = (peaks: Uint8Array) =>
    Array.from({ length: 100 }, (_, index) => peaks[(2400 + index) * 3 + 2]!).reduce((sum, value) => sum + value, 0) / 100;
-assert.ok(
-   Math.abs(averageCore(originalMix) - averageCore(previewMix)) < 5,
-   `The preview maps its single mixed audio stream, ${averageCore(originalMix)} vs ${averageCore(previewMix)}`
-);
-const delayedPreview = await preparePreview(source, join(folder, "previews"), [3], false, {});
-const previewDelay = await peaksOf(source, [3], delayedPreview.path);
-assert.ok(
-   previewDelay.subarray(0, 900 * 3).every((value) => value === 0),
-   "A single delayed preview retains its offset"
-);
-const session = new SourceSession(join(folder, "previews"));
-const active = await session.open(path);
-await session.prepare(active.id, [2, 3], false);
-const alignedPreview = session.waveformDecodePath([2, 3]);
-assert.ok(alignedPreview, "Aligned mixes can reuse the compact preview");
 const originalDelayedMix = await peaksOf(source, [2, 3]);
 for (const [tracks, reference] of [
    [[2], tone],
@@ -125,26 +122,12 @@ for (const [tracks, reference] of [
       { from: 0.5, to: 1.5 },
       { from: 2.25, to: 2.75 },
    ]) {
-      const chunks: Uint8Array[] = [];
-      let offset = Math.round(range.from * 1000);
-      const result = await decodeWaveform(
-         source,
-         [...tracks],
-         undefined,
-         async (chunk) => {
-            assert.equal(chunk.offset, offset, "Priority peaks retain their source position");
-            offset += chunk.peaks.length / 3;
-            chunks.push(chunk.peaks.slice());
-         },
-         { range }
-      );
-      assert.ok(result);
-      const region = Buffer.concat(chunks);
-      assert.equal(result.buckets, Math.round((range.to - range.from) * 1000));
+      const from = Math.round(range.from * 1000);
+      const to = Math.round(range.to * 1000);
+      const region = await rangePeaks(source, [...tracks], from, to);
       // Seeking restarts the resampler. Its initial settling samples do not describe
       // the interior, which must agree with the full timestamp-aligned scan.
-      const from = Math.round(range.from * 1000);
-      const expected = reference.subarray((from + 10) * 3, (offset - 10) * 3);
+      const expected = reference.subarray((from + 10) * 3, (to - 10) * 3);
       const actual = region.subarray(10 * 3, region.length - 10 * 3);
       assert.equal(actual.length, expected.length);
       const errors = Array.from(actual, (value, i) => Math.abs(value - expected[i]!));
@@ -152,16 +135,20 @@ for (const [tracks, reference] of [
       // few display levels. Timing and overall energy must remain consistent.
       assert.ok(
          Math.max(...errors) <= 6 && errors.reduce((a, b) => a + b, 0) / errors.length < 1,
-         `Priority interiors match full scan: tracks ${tracks}, range ${JSON.stringify(range)}, max ${Math.max(...errors)}`
+         `Range interiors match full scan: tracks ${tracks}, range ${JSON.stringify(range)}, max ${Math.max(...errors)}`
       );
    }
 }
-const preparedDelayedMix = await peaksOf(source, [2, 3], alignedPreview);
 assert.ok(
-   preparedDelayedMix.subarray(0, 900 * 3).every((value) => value === 0),
+   originalDelayedMix.subarray(0, 900 * 3).every((value) => value === 0),
    "Mixing does not move delayed audio to zero"
 );
-assert.ok(Math.abs(averageCore(originalDelayedMix) - averageCore(preparedDelayedMix)) < 5, "Preview and waveform have the same delayed mix gain");
+const session = new SourceSession(join(folder, "session-waveforms"));
+const active = await session.open(path);
+const sessionMix = new Uint8Array(originalDelayedMix.length);
+const sessionResult = await session.startWaveform(active.id, "mix", [2, 3], (chunk) => sessionMix.set(chunk.peaks, chunk.offset * 3));
+assert.equal(sessionResult?.buckets, originalDelayedMix.length / 3);
+assert.ok(Math.abs(averageCore(originalDelayedMix) - averageCore(sessionMix)) < 5, "The session waveform has the same delayed mix gain");
 for (const tracks of [[3], [1, 3]]) {
    const pcm = await extractScrubPcm(source, tracks);
    assert.ok(pcm);
@@ -183,7 +170,7 @@ for (const tracks of [[3], [1, 3]]) {
 }
 session.dispose();
 
-// Cold scrub reads and priority waveform reads must agree with the full scan,
+// Cold scrub reads and range waveform reads must agree with the full scan,
 // including codec delay and recordings whose container starts at a nonzero timestamp.
 for (const codec of ["aac", "libopus"]) {
    const burstPath = join(folder, `bursts-${codec}.mkv`);
@@ -225,28 +212,16 @@ for (const codec of ["aac", "libopus"]) {
       const waveformOnset = start + firstBucket / 1000;
       assert.ok(Math.abs(waveformOnset - (start + 0.25)) < 0.004, `${codec} waveform retains the burst's source time`);
       assert.ok(Math.abs(waveformOnset - scrubOnset) < 0.004, `${codec} scrub and waveform onsets agree across cold chunk boundaries`);
-      const region: Uint8Array[] = [];
-      await decodeWaveform(
-         burstSource,
-         [1],
-         undefined,
-         async (chunk) => {
-            region.push(chunk.peaks.slice());
-         },
-         { range: { from: start, to: start + 1 } }
-      );
-      const priority = Buffer.concat(region);
+      const priority = await rangePeaks(burstSource, [1], start * 1000, (start + 1) * 1000);
       const priorityOnset = Array.from({ length: priority.length / 3 }, (_, i) => priority[i * 3 + 2]!).findIndex((value) => value > 40);
-      assert.ok(priorityOnset >= 0 && Math.abs(priorityOnset - firstBucket) <= 3, `${codec} priority and full scan burst positions agree`);
+      assert.ok(priorityOnset >= 0 && Math.abs(priorityOnset - firstBucket) <= 3, `${codec} range and full scan burst positions agree`);
    }
 }
 const controller = new AbortController();
 await assert.rejects(
-   decodeWaveform(source, [2], controller.signal, async () => {
-      controller.abort();
-   }),
-   /Cancelled/
+   extractWaveform(source, [2], controller.signal, () => controller.abort(), join(folder, "cancelled")),
+   /Cancel|abort/i
 );
 console.log(
-   "Waveform media checks passed: silence, sample-trimmed end, burst timing, delayed track, mix, prepared preview, cold scrub and priority alignment, cancellation."
+   "Waveform media checks passed: silence, sample-trimmed end, burst timing, delayed track, mix, session waveform, cold scrub and range alignment, cancellation."
 );

@@ -139,13 +139,18 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
    // higher-depth RGB cannot use this encoder without losing precision.
    if (video.codec === "h264" && video.pixelFormat.startsWith("gbr") && !rgbH264) return null;
    const pixelFormat = rgbH264 ? "rgb24" : video.pixelFormat;
-   const simple = (name: string, extra: Partial<EncoderConfig> = {}): EncoderConfig => ({ name, pixelFormat, qscale: 2, maxBFrames: 0, ...extra });
+   // These encoders count time in frames, and MPEG-1/2 accept only their standard rates.
+   const clock = video.frameRate > 0 ? { timeBase: frameClock(video.frameRate) } : {};
+   const simple = (name: string, extra: Partial<EncoderConfig> = {}): EncoderConfig => ({ name, pixelFormat, qscale: 2, maxBFrames: 0, ...clock, ...extra });
+   // A decoder sizes its reorder buffer from the first parameter sets it reads. Without extradata those are the
+   // encoder's, so encoded frames declare the source's B-frame delay or the copied frames after them come out of order.
+   const delay = Math.min(video.videoDelay ?? 0, 2);
    switch (video.codec) {
       case "h264":
          return {
             name: rgbH264 ? "libx264rgb" : "libx264",
             pixelFormat,
-            maxBFrames: 0,
+            maxBFrames: delay,
             options: {
                preset: "fast",
                crf: "17",
@@ -187,7 +192,8 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
       case "av1":
          return { name: "libaom-av1", pixelFormat, options: { "cpu-used": "8", crf: "18", b: "0", "row-mt": "1", "lag-in-frames": "0" } };
       case "mpeg4":
-         return simple("mpeg4", video.frameRate > 0 ? { timeBase: frameClock(video.frameRate) } : {});
+         // The decoder also keeps the first VOL header it reads, the source's.
+         return simple("mpeg4", { maxBFrames: delay });
       case "mpeg2video":
          return simple("mpeg2video", isInterlaced(video) ? { interlacedDct: true } : {});
       case "mpeg1video":
@@ -198,7 +204,7 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
       case "msmpeg4v3":
          return simple(video.codec === "msmpeg4v3" ? "msmpeg4" : "msmpeg4v2");
       case "h263":
-         return { name: "h263", pixelFormat, qscale: 2 };
+         return { name: "h263", pixelFormat, qscale: 2, ...clock };
       case "ffv1":
          return { name: "ffv1", pixelFormat, options: { level: "3" } };
       default:

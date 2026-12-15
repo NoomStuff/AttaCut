@@ -201,7 +201,7 @@ export interface FrameIndex {
 }
 const indexes = new WeakMap<ProbedSource, Promise<FrameIndex>>();
 /**
- * The engine reads MP4 sample tables directly and scans packets for other containers,
+ * The engine reads MP4 sample tables and Matroska block headers directly and scans packets for other containers,
  * so a missing index is never a reason to fall back to estimates.
  */
 export function frameIndex(source: ProbedSource, signal?: AbortSignal): Promise<FrameIndex> {

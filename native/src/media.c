@@ -59,6 +59,16 @@ int primary_video_index(const AVFormatContext *format) {
    return -1;
 }
 
+bool seek_start(AVFormatContext *format, int index) {
+   const AVStream *stream = format->streams[index];
+   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   bool bytes = !(format->iformat->flags & AVFMT_NO_BYTE_SEEK);
+   /* Transport streams land late on timestamp seeks. ASF lands late when asked for a positive start, and drops a packet after a byte seek. */
+   if (bytes && (format->iformat->flags & AVFMT_TS_DISCONT) && av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE) >= 0) return true;
+   if (avformat_seek_file(format, index, INT64_MIN, FFMIN(start, 0), start, 0) >= 0 || !bytes) return false;
+   return av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE) >= 0;
+}
+
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error) {
    const AVCodec *codec = avcodec_find_decoder(stream->codecpar->codec_id);
    if (!codec) {
@@ -121,6 +131,13 @@ static int compare_rows(const void *a, const void *b) {
    const Row *x = a, *y = b;
    return x->pts < y->pts ? -1 : x->pts > y->pts;
 }
+
+static int compare_values(const void *a, const void *b) {
+   int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+   return (x > y) - (x < y);
+}
+
+void table_sort_values(int64_t *values, size_t count) { qsort(values, count, sizeof *values, compare_values); }
 
 void table_sort(PacketTable *table) {
    bool ordered = true;

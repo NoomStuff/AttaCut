@@ -59,14 +59,16 @@ export function keepsStream(stream: Pick<MediaStream, "index" | "type">, intent:
  * before every frame shown after it, so nothing kept depends on a dropped frame. These fall
  * after each reference frame, a few frames apart, and on every frame without reordering.
  */
-export function cleanEnds(packets: readonly Pick<PacketPoint, "pts" | "dts">[]): number[] {
+export function cleanEnds(packets: readonly Pick<PacketPoint, "pts" | "dts" | "key">[]): number[] {
    const sorted = [...packets].sort((a, b) => a.pts - b.pts);
    const laterDts = new Array<number>(sorted.length + 1).fill(Number.POSITIVE_INFINITY);
    for (let index = sorted.length - 1; index >= 0; index--) laterDts[index] = Math.min(laterDts[index + 1]!, sorted[index]!.dts);
    const ends: number[] = [];
    let earlierDts = Number.NEGATIVE_INFINITY;
    for (const [index, packet] of sorted.entries()) {
-      if (index > 0 && earlierDts < laterDts[index]!) ends.push(packet.pts);
+      // A window opens on a keyframe with its leading pictures, so frames shown before it and left out decode before it.
+      const opening = index === 0 && packet.key && packet.dts === laterDts[0];
+      if ((index > 0 || opening) && earlierDts < laterDts[index]!) ends.push(packet.pts);
       earlierDts = Math.max(earlierDts, packet.dts);
    }
    return ends;
@@ -323,6 +325,9 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
       path: readPath(source),
       output,
       video: video.index,
+      videos: of("video")
+         .filter((stream) => stream.index !== video.index && !stream.attachedPicture)
+         .map((stream) => stream.index),
       videoOptions: { encoder: encoderConfig(video), ...(tag ? { tag } : {}) },
       audio: of("audio").map((stream) => ({ index: stream.index, encode: isLosslessAudio(stream.codec) && !options.lossless && !whole })),
       subtitles: of("subtitle").map((stream) => ({

@@ -1,5 +1,5 @@
 import { audioStreams } from "../../../shared/media";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
@@ -9,7 +9,8 @@ import type { Clip } from "../../../shared/editing";
 import { defaultPreferences } from "../../../shared/defaults";
 import { encodeSession } from "../../../shared/session-codec";
 import { isProjectPath, projectHasChanges, discardProjectChanges } from "../../../shared/project";
-import { editorReducer, emptyEditor, newDocument } from "./model";
+import { newDocument } from "./model";
+import { EditorStore } from "./store";
 import { sessionFor } from "./session";
 import { usePersistence } from "./persistence";
 import { useDesktopLifecycle } from "../lib/desktopLifecycle";
@@ -60,7 +61,9 @@ export function useEditorSession({
    onSourceOpened: () => void;
 }) {
    const [source, setSource] = useState<MediaSource | null>(null);
-   const [editor, dispatch] = useReducer(editorReducer, emptyEditor);
+   const [store] = useState(() => new EditorStore());
+   const editor = useSyncExternalStore(store.subscribe, store.get);
+   const dispatch = store.dispatch;
    const [preferences, setPreferences] = useState(defaultPreferences);
    const [ready, setReady] = useState(false);
    const [platform, setPlatform] = useState("win32");
@@ -98,10 +101,6 @@ export function useEditorSession({
    const replacingSourceId = useRef<string | null>(null);
    const sourceRef = useRef(source);
    sourceRef.current = source;
-   const documentRef = useRef(editor.document);
-   documentRef.current = editor.document;
-   const editorRef = useRef(editor);
-   editorRef.current = editor;
    const [, setRelocations] = useState(0);
    const fileNotice = useRef<EditorNotice | null>(null);
    // Banner actions outlive the render that created them, so they call the latest handlers.
@@ -253,7 +252,7 @@ export function useEditorSession({
          setProject(validSaved?.project);
          sourceRef.current = media;
          seeker.configure((time, direction) => {
-            const clips = documentRef.current.clips;
+            const clips = store.get().document.clips;
             const ending = clips.some((clip) => Math.abs(clip.end - time) < 0.0001);
             const starting = clips.some((clip) => Math.abs(clip.start - time) < 0.0001);
             return frameTime(media, time, direction ?? (ending && !starting ? -1 : 0));
@@ -496,7 +495,7 @@ export function useEditorSession({
       // Playback, waveforms and the export panel key on the source object. A rename must not restart them.
       Object.assign(current, { path: status.path, name: status.name, directory: status.directory });
       setRelocations((count) => count + 1);
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
+      const snapshot = sessionFor(current, store.get(), null, projectRef.current, currentView());
       if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch(() => undefined);
    };
    const locateSource = async (): Promise<boolean> => {
@@ -516,7 +515,7 @@ export function useEditorSession({
    const reloadSource = async () => {
       const current = sourceRef.current;
       if (!current) return;
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
+      const snapshot = sessionFor(current, store.get(), null, projectRef.current, currentView());
       fileNotice.current = null;
       await openPath(current.path, { saved: snapshot ?? undefined, confirm: false, autoPlay: false, reloading: true });
    };
@@ -539,7 +538,7 @@ export function useEditorSession({
       locateSource,
       reloadSource,
       editor,
-      documentRef,
+      store,
       dispatch,
       preferences,
       setPreferences,

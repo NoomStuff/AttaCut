@@ -59,11 +59,8 @@ static bool batch_add(Batch *batch, const AVPacket *packet, int64_t pts) {
 static void seek_before(AVFormatContext *format, int index, int64_t from) {
    AVStream *stream = format->streams[index];
    int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
-   if (from <= start) {
-      if ((format->iformat->flags & AVFMT_TS_DISCONT) || !avformat_index_get_entries_count(stream)) av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE);
-      else avformat_seek_file(format, index, INT64_MIN, start, start, 0);
-   } else
-      av_seek_frame(format, index, from, AVSEEK_FLAG_BACKWARD);
+   if (from <= start) seek_start(format, index);
+   else av_seek_frame(format, index, from, AVSEEK_FLAG_BACKWARD);
 }
 
 /** Packets exactly as stored. The first packet sent is the keyframe at or before `from`. */

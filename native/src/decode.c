@@ -42,17 +42,9 @@ void reader_close(FrameReader *reader) {
    if (reader->format) avformat_close_input(&reader->format);
 }
 
-/** Back to the first packet. Transport-style and unindexed streams land late on timestamp seeks, so they rewind by bytes. */
-static void rewind_source(FrameReader *reader) {
-   int64_t start = reader->stream->start_time == AV_NOPTS_VALUE ? 0 : reader->stream->start_time;
-   bool unreliable = (reader->format->iformat->flags & AVFMT_TS_DISCONT) || !avformat_index_get_entries_count(reader->stream);
-   if (unreliable && !(reader->format->iformat->flags & AVFMT_NO_BYTE_SEEK) && av_seek_frame(reader->format, -1, 0, AVSEEK_FLAG_BYTE) >= 0) return;
-   avformat_seek_file(reader->format, reader->index, INT64_MIN, start, start, 0);
-}
-
 void reader_seek(FrameReader *reader, int64_t pts) {
    int64_t start = reader->stream->start_time == AV_NOPTS_VALUE ? 0 : reader->stream->start_time;
-   if (pts <= start || av_seek_frame(reader->format, reader->index, pts, AVSEEK_FLAG_BACKWARD) < 0) rewind_source(reader);
+   if (pts <= start || av_seek_frame(reader->format, reader->index, pts, AVSEEK_FLAG_BACKWARD) < 0) seek_start(reader->format, reader->index);
    avcodec_flush_buffers(reader->decoder);
    reader->draining = false;
    reader->finished = false;
@@ -221,9 +213,15 @@ bool audio_mix_open(AudioMix *mix, Request *request, const char *path, const int
    widest_layout(mix->format, mix->tracks, count, mix_layout, sizeof mix_layout);
    Str description;
    str_init(&description);
-   int64_t first = llround(seconds * rate);
+   /* Rate 0 keeps the tracks' own rate when they share one, so nothing is resampled. */
+   if (rate <= 0) {
+      rate = mix->decoders[0]->sample_rate;
+      for (int i = 1; i < count; i++)
+         if (mix->decoders[i]->sample_rate != rate) rate = 48000;
+   }
+   /* swresample counts first_pts in input samples, so each track aligns at its own rate. */
    for (int i = 0; i < count; i++)
-      str_printf(&description, "[t%d]aresample=%d:async=1:first_pts=%lld[a%d];", i, rate, (long long)first, i);
+      str_printf(&description, "[t%d]aresample=%d:async=1:first_pts=%lld[a%d];", i, rate, (long long)llround(seconds * mix->decoders[i]->sample_rate), i);
    if (count > 1) {
       for (int i = 0; i < count; i++) str_printf(&description, "[a%d]", i);
       str_printf(&description, "amix=inputs=%d:duration=longest%s%s,", count, mix_layout[0] ? ",aformat=channel_layouts=" : "", mix_layout);
@@ -277,7 +275,8 @@ bool audio_mix_open(AudioMix *mix, Request *request, const char *path, const int
    mix->frame = av_frame_alloc();
    mix->output = av_frame_alloc();
    if (seconds > 0) {
-      int64_t target = mix->origin + (int64_t)(seconds * AV_TIME_BASE);
+      /* atrim drops the preroll; without it the first frame after the seek decodes without its predecessor. */
+      int64_t target = mix->origin + (int64_t)(seconds * AV_TIME_BASE) - AUDIO_PREROLL_MS * 1000;
       avformat_seek_file(mix->format, -1, INT64_MIN, target, target, 0);
    }
    return true;

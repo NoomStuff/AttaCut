@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { probeSource, sourceKeyframes } from "../../src/main/media/probe.ts";
+import { frameIndex, probeSource } from "../../src/main/media/probe.ts";
+import { secondsAt } from "../../src/shared/media.ts";
 import { runMedia } from "../media-cli.ts";
 
 const manifest: { passed: boolean; source: string }[] = JSON.parse(await readFile("work/formats/results.json", "utf8"));
@@ -10,7 +11,7 @@ files.push(resolve("work/details/rotated.mov"));
 if (process.env["ATTACUT_MEDIA_FILE"]) files.push(process.env["ATTACUT_MEDIA_FILE"]);
 for (const path of files) {
    const source = await probeSource(path);
-   const actual = await sourceKeyframes(source);
+   const actual = Array.from((await frameIndex(source)).keys, (ticks) => secondsAt(source.clock, ticks));
    const csv = await runMedia("ffprobe", [
       "-v",
       "error",

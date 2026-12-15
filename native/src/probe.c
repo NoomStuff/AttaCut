@@ -251,9 +251,11 @@ void op_probe(Request *request) {
          js_key(&out, "pixelFormat");
          js_string(&out, pixel ? pixel : "");
          js_key(&out, "sampleAspectRatio");
-         if (p->sample_aspect_ratio.num) {
+         /* The container's ratio wins over the bitstream's, as players and ffprobe apply it. */
+         AVRational sar = av_guess_sample_aspect_ratio(format, (AVStream *)stream, NULL);
+         if (sar.num) {
             char ratio[48];
-            snprintf(ratio, sizeof ratio, "%d:%d", p->sample_aspect_ratio.num, p->sample_aspect_ratio.den);
+            snprintf(ratio, sizeof ratio, "%d:%d", sar.num, sar.den);
             js_string(&out, ratio);
          } else js_string(&out, "");
          js_key(&out, "frameRate");

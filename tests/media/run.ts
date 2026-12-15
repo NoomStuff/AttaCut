@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { localMediaEnv } from "../../scripts/provision-media.ts";
+import { mediaCore } from "../../src/main/media/core.ts";
 
 // Suites run in this order. Some read files that earlier suites write under work/.
 const suites = [
@@ -56,3 +57,4 @@ for (const suite of selected) {
    console.log(`\n=== media: ${suite}`);
    await import(`./${suite}.ts`);
 }
+mediaCore.stop();

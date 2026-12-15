@@ -98,12 +98,41 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const tolerance = Math.max(frameDuration * 2, packetDuration * 2) + 0.002;
    if (cuts.every((cut) => cut.execution === "trim") && Math.abs(actual.duration - duration) > tolerance)
       throw new Error("The exported duration does not match the selected clips. No output was published.");
-   if (cuts.every((cut) => cut.frameCount !== undefined)) {
-      const expectedFrames = cuts.reduce((sum, cut) => sum + cut.frameCount!, 0);
-      let count = 0;
-      await core.call("index", { path: actual.path, scan: true }, { signal, onChunk: (chunk) => (count = (chunk.meta as { count: number }).count) });
-      if (count !== expectedFrames) throw new Error("The exported frame count does not match the selected clips. No output was published.");
+   if (cuts.every((cut) => cut.frameCount !== undefined)) await verifyTiming(core, source, cuts, actual, signal);
+}
+
+/** Raw presentation times of the primary video, sorted. */
+async function frameTimes(core: MediaCore, path: string, signal?: AbortSignal): Promise<Float64Array> {
+   let times = new Float64Array(0);
+   await core.call(
+      "index",
+      { path, scan: true },
+      {
+         signal,
+         onChunk: ({ meta, data }) => (times = Float64Array.from({ length: (meta as { count: number }).count }, (_, i) => data.readDoubleLE(i * 8))),
+      }
+   );
+   return times;
+}
+
+/** Every output frame must sit where its source frame sat, so a dropped, doubled or moved frame fails the export. */
+async function verifyTiming(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], actual: ProbedSource, signal?: AbortSignal): Promise<void> {
+   const [sourceTimes, outputTimes] = await Promise.all([frameTimes(core, readPath(source), signal), frameTimes(core, actual.path, signal)]);
+   const expected: number[] = [];
+   let offset = 0;
+   for (const cut of cuts) {
+      for (const raw of sourceTimes) {
+         const time = raw - source.clock.origin;
+         if (time >= cut.range.start && time < cut.range.end) expected.push(secondsAt(source.clock, time - cut.range.start) + offset);
+      }
+      offset += secondsAt(source.clock, cut.range.end - cut.range.start);
    }
+   if (outputTimes.length !== expected.length) throw new Error("The exported frame count does not match the selected clips. No output was published.");
+   // Containers round to their own clock, Matroska to whole milliseconds.
+   const tolerance = 1.5 * Math.max(secondsAt(source.clock, 1), secondsAt(actual.clock, 1), 0.001);
+   for (const [index, raw] of outputTimes.entries())
+      if (Math.abs(secondsAt(actual.clock, raw) - expected[index]!) > tolerance)
+         throw new Error("The export moved or dropped a video frame. No output was published.");
 }
 
 interface FrameCheck {

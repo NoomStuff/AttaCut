@@ -50,9 +50,13 @@ static double luma_ssim(const AVFrame *a, const AVFrame *b) {
    return blocks ? total / (double)blocks : 0;
 }
 
-/** The frame shown at `pts`, or NULL when no frame starts within `tolerance` of it. */
+/** The frame starting closest to `pts`, or NULL when none starts within `tolerance` of it. */
 static AVFrame *frame_near(FrameReader *reader, int64_t pts, int64_t tolerance) {
-   AVFrame *frame = reader_frame_at(reader, pts + tolerance);
+   AVFrame *frame = reader_frame_at(reader, pts);
+   if (frame && frame_time(frame) == pts) return frame;
+   AVFrame *later = reader_frame_at(reader, pts + tolerance);
+   if (later && frame_time(later) > pts && (!frame || frame_time(later) - pts < pts - frame_time(frame))) FFSWAP(AVFrame *, frame, later);
+   av_frame_free(&later);
    if (frame && llabs(frame_time(frame) - pts) > tolerance) av_frame_free(&frame);
    return frame;
 }

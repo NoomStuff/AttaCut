@@ -3,7 +3,8 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut.ts";
+import { secondsAt } from "../../src/shared/media.ts";
 import { outputExtension } from "../../src/main/media/formats.ts";
 import { frameHashes, ssimScore } from "./compare.ts";
 
@@ -292,7 +293,7 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
          assert.notEqual(analysis.method, "unsupported", analysis.message);
          const destination = join(folder, `${fixture.name}-${start}-${end}-cut${outputExtension(source)}`);
          await rm(destination, { force: true });
-         await exportCut(source, analysis, destination);
+         await exportCuts(source, [analysis], destination);
          await runMedia("ffmpeg", ["-v", "error", "-xerror", "-i", destination, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"]);
          const output = await probeSource(destination);
          const actual = await frames(destination);
@@ -309,7 +310,11 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
                Math.abs(actual[index]!.time - (frame.time - analysis.clip.start)) < 0.006,
                `timestamp at frame ${index}: ${actual[index]!.time} != ${frame.time - analysis.clip.start}`
             );
-            if (analysis.spans.some((span) => !span.encode && frame.time >= span.start - 0.002 && frame.time < span.end - 0.002)) {
+            if (
+               analysis.spans.some(
+                  (span) => !span.encode && frame.time >= secondsAt(source.clock, span.start) - 0.002 && frame.time < secondsAt(source.clock, span.end) - 0.002
+               )
+            ) {
                assert.equal(actual[index]!.hash, frame.hash, `copied frame ${index}`);
                copies++;
             }

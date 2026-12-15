@@ -3,6 +3,9 @@
 #include "media.h"
 
 /** Decodes one stream of a source, with seeks that always land on or before their target. */
+/** Audio decoded ahead of a seek point so the first wanted frame decodes as it does in a continuous read. */
+enum { AUDIO_PREROLL_MS = 250 };
+
 typedef struct {
    Request *request;
    const char *path;

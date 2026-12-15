@@ -255,6 +255,16 @@ static Building *claim(const char *path, int64_t size, int64_t modified) {
    return NULL;
 }
 
+/** How many real video tracks precede `stream`. Cover art is a video stream but not a track. */
+static int video_ordinal(const AVFormatContext *format, int stream) {
+   int ordinal = 0;
+   for (int i = 0; i < stream; i++) {
+      const AVStream *other = format->streams[i];
+      if (other->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !(other->disposition & AV_DISPOSITION_ATTACHED_PIC)) ordinal++;
+   }
+   return ordinal;
+}
+
 SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
    int64_t size, modified;
    if (!file_identity(path, &size, &modified)) {
@@ -293,7 +303,12 @@ SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
          index->time_base = format->streams[stream]->time_base;
          const char *name = format->iformat->name;
          bool mov = strstr(name, "mov") || strstr(name, "mp4");
+         bool matroska = strstr(name, "matroska") != NULL;
+         const AVStream *video = format->streams[stream];
+         AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
+         int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
          if (mov && read_moov(path, size, &index->frames)) index->complete = true;
+         else if (matroska && scan && mkv_frames(path, video_ordinal(format, stream), video->codecpar->video_delay, frame_duration, &index->frames)) index->complete = true;
          else {
             table_free(&index->frames);
             if (scan) {
@@ -351,16 +366,28 @@ static SourceIndex *complete_index(const char *path) {
    return found;
 }
 
+/**
+ * The rows a cut near [from, to] needs: from the keyframe that starts the frame showing at `from`, through the
+ * keyframe after `to`. Leading pictures of that keyframe show before it but decode after it, so they are kept too.
+ */
+static void select_window(const PacketTable *rows, int64_t from, int64_t to, PacketTable *out) {
+   if (!rows->count) return;
+   size_t first = lower_bound(rows->pts, rows->count, from);
+   if (first == rows->count || rows->pts[first] > from) first = first ? first - 1 : 0;
+   while (first > 0 && !rows->key[first]) first--;
+   const int64_t key_dts = rows->dts[first];
+   size_t begin = first > 256 ? first - 256 : 0;
+   size_t last = lower_bound(rows->pts, rows->count, to);
+   while (last < rows->count && !rows->key[last]) last++;
+   if (last < rows->count) last++;
+   for (size_t i = begin; i < last; i++)
+      if (i >= first || rows->dts[i] >= key_dts) table_push(out, rows->pts[i], rows->dts[i], rows->duration[i], rows->key[i]);
+}
+
 bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out) {
    SourceIndex *index = complete_index(path);
    if (index && index->stream == stream) {
-      const PacketTable *frames = &index->frames;
-      size_t first = lower_bound(frames->pts, frames->count, from);
-      while (first > 0 && !frames->key[first]) first--;
-      size_t last = lower_bound(frames->pts, frames->count, to);
-      while (last < frames->count && !frames->key[last]) last++;
-      if (last < frames->count) last++;
-      for (size_t i = first; i < last && i < frames->count; i++) table_push(out, frames->pts[i], frames->dts[i], frames->duration[i], frames->key[i]);
+      select_window(&index->frames, from, to, out);
       index_release(index);
       return true;
    }
@@ -382,7 +409,7 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
       table_free(out);
       int64_t target = from - back;
       bool from_start = target <= start_time;
-      if (from_start) avformat_seek_file(format, stream, INT64_MIN, start_time, start_time, 0);
+      if (from_start) seek_start(format, stream);
       else av_seek_frame(format, stream, target, AVSEEK_FLAG_BACKWARD);
       bool seen_start_key = false, past_end = false;
       while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
@@ -398,9 +425,6 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
             }
          }
          av_packet_unref(packet);
-         if (!seen_start_key && !from_start && out->count == 0) {
-            /* Keep reading: the first keyframe may still be before `from`. */
-         }
       }
       if (request_cancelled(request)) break;
       if (seen_start_key || from_start) break;
@@ -411,18 +435,11 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
       send_error(request, "Cancelled");
       return false;
    }
-   /* Drop the keyframes read before the one that starts the window. */
    table_sort(out);
-   size_t first = lower_bound(out->pts, out->count, from);
-   if (first < out->count && out->pts[first] > from) first = first ? first - 1 : 0;
-   while (first > 0 && !out->key[first]) first--;
-   if (first) {
-      memmove(out->pts, out->pts + first, (out->count - first) * sizeof *out->pts);
-      memmove(out->dts, out->dts + first, (out->count - first) * sizeof *out->dts);
-      memmove(out->duration, out->duration + first, (out->count - first) * sizeof *out->duration);
-      memmove(out->key, out->key + first, out->count - first);
-      out->count -= first;
-   }
+   PacketTable rows = *out;
+   table_init(out);
+   select_window(&rows, from, to, out);
+   table_free(&rows);
    return true;
 }
 

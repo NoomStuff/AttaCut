@@ -52,17 +52,20 @@ static void queue_clear(Queue *queue) {
 typedef struct Export Export;
 
 /**
- * Rebuilds video decode timestamps for the joined stream: the i-th packet in decode order gets the i-th
- * smallest presentation time minus the source's reorder delay. Copied and encoded parts then share one
- * monotonic clock while every presentation time stays exactly as cut.
+ * Rebuilds video decode timestamps for the joined stream: the k-th packet in decode order gets the presentation
+ * time `frames` places earlier in sorted order, so no packet decodes after it shows however uneven its timing.
+ * Copied and encoded parts then share one monotonic clock while every presentation time stays exactly as cut.
  */
+enum { REORDER_LIMIT = 15 };
 typedef struct {
    Queue pending;
    int64_t heap[256];
    int heap_count;
-   int64_t delay;
+   int frames;                          /* reorder depth */
+   int64_t step;                        /* one frame, for the decode times before the first presentation */
+   int64_t history[REORDER_LIMIT + 1];  /* the latest presentation times in sorted order */
+   int64_t emitted;
    int64_t last_dts;
-   bool started;
 } Retimer;
 
 static void heap_push(Retimer *r, int64_t value) {
@@ -100,6 +103,8 @@ typedef struct {
    AVCodecContext *encoder;
    AVAudioFifo *fifo;
    int64_t written;
+   /** Source sample after the last decoded frame, or AV_NOPTS_VALUE after a seek. */
+   int64_t next;
    AVRational base;
 } AudioTrack;
 
@@ -152,6 +157,10 @@ struct Export {
    int data[32];
    int data_out[32];
    int data_count;
+   /* Further video tracks, copied as they are. Only whole-file remuxes keep them, so no cut falls inside a GOP. */
+   int videos[8];
+   int videos_out[8];
+   int video_count;
    int map[256];
    bool mp4;
    bool matroska;
@@ -198,15 +207,17 @@ static bool write_packet(Export *e, AVPacket *packet, int output, AVRational bas
 static void retimer_emit(Export *e) {
    AVPacket *packet = queue_pop(&e->retimer.pending);
    if (!packet) return;
-   int64_t dts = heap_pop(&e->retimer) - e->retimer.delay;
-   if (e->retimer.started && dts <= e->retimer.last_dts) dts = e->retimer.last_dts + 1;
+   Retimer *r = &e->retimer;
+   int64_t pts = heap_pop(r), k = r->emitted++;
+   r->history[k % (REORDER_LIMIT + 1)] = pts;
+   int64_t dts = k >= r->frames ? r->history[(k - r->frames) % (REORDER_LIMIT + 1)] : r->history[0] - (r->frames - k) * r->step;
+   if (k && dts <= r->last_dts) dts = r->last_dts + 1;
    if (dts > packet->pts) {
       fail(e, "This video's frame order could not be kept at the cuts. Try Snap to keyframes.");
       av_packet_free(&packet);
       return;
    }
-   e->retimer.last_dts = dts;
-   e->retimer.started = true;
+   r->last_dts = dts;
    packet->dts = dts;
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
@@ -316,6 +327,38 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
    packet->size = (int)out.length;
    str_free(&out);
    return true;
+}
+
+/**
+ * Start-code H.264 and HEVC without extradata, as transport streams carry them, repeat their parameter sets in-band.
+ * The latest ones read are what the copied frames after an encoded part need back.
+ */
+static void remember_parameter_sets(Export *e, const AVPacket *packet) {
+   enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
+   if (e->length_prefixed || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
+   const uint8_t *data = packet->data;
+   size_t size = (size_t)packet->size;
+   Str found;
+   str_init(&found);
+   for (size_t i = 0; i + 3 < size;) {
+      if (!(data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)) {
+         i++;
+         continue;
+      }
+      size_t start = i + 3, end = start;
+      while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (data[end + 2] == 0 && end + 3 < size && data[end + 3] == 1))))
+         end++;
+      if (end + 3 > size) end = size;
+      int type = codec == AV_CODEC_ID_H264 ? data[start] & 0x1F : (data[start] >> 1) & 0x3F;
+      bool parameter_set = codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34;
+      if (parameter_set && end > start) put_nal(e, &found, data + start, end - start);
+      i = end;
+   }
+   if (found.length) {
+      free(e->parameter_sets);
+      e->parameter_sets = (uint8_t *)found.data;
+      e->parameter_sets_size = found.length;
+   } else str_free(&found);
 }
 
 static void inject_parameter_sets(Export *e, AVPacket *packet) {
@@ -473,12 +516,18 @@ static AVStream *copy_stream(Export *e, int index) {
    AVStream *stream = avformat_new_stream(e->output, NULL);
    if (!stream) return NULL;
    avcodec_parameters_copy(stream->codecpar, source->codecpar);
+   /* The MOV demuxer discards zero-duration data tracks by default; an export reads every track it keeps. */
+   source->discard = AVDISCARD_DEFAULT;
    if (!keep_tag(e->output->oformat, stream->codecpar)) stream->codecpar->codec_tag = 0;
    stream->time_base = source->time_base;
    stream->disposition = source->disposition;
    stream->avg_frame_rate = source->avg_frame_rate;
    stream->r_frame_rate = source->r_frame_rate;
-   stream->sample_aspect_ratio = source->sample_aspect_ratio;
+   if (source->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+      /* Muxers write the codec's ratio, so a ratio stored only in the container would otherwise be lost. */
+      stream->sample_aspect_ratio = av_guess_sample_aspect_ratio(e->input, source, NULL);
+      stream->codecpar->sample_aspect_ratio = stream->sample_aspect_ratio;
+   }
    av_dict_copy(&stream->metadata, source->metadata, 0);
    if (e->matroska) av_dict_set(&stream->metadata, "DURATION", NULL, 0);
    e->map[index] = stream->index;
@@ -564,6 +613,12 @@ static bool setup_streams(Export *e) {
          stream->time_base = track->encoder->time_base;
       }
       e->audio_count++;
+   }
+   e->video_count = read_indices(json_get(args, "videos"), e->videos, 8);
+   for (int i = 0; i < e->video_count; i++) {
+      AVStream *stream = copy_stream(e, e->videos[i]);
+      if (!stream) return false;
+      e->videos_out[i] = stream->index;
    }
    e->data_count = read_indices(json_get(args, "data"), e->data, 32);
    for (int i = 0; i < e->data_count; i++) {
@@ -664,14 +719,36 @@ static void encode_audio(Export *e, AudioTrack *track, bool flush) {
    av_packet_free(&packet);
 }
 
+/**
+ * Gaps in the source stay gaps: a delayed start moves the first timestamp and later holes are filled with silence.
+ * Jumps up to 2 ms are container rounding (Matroska keeps milliseconds); decode_audio keeps those continuous.
+ */
+static void place_audio(AudioTrack *track, int64_t position) {
+   int64_t queued = track->written + av_audio_fifo_size(track->fifo);
+   if (position - queued <= track->encoder->sample_rate / 500) return;
+   if (!av_audio_fifo_size(track->fifo)) {
+      track->written = position;
+      return;
+   }
+   int gap = (int)(position - queued);
+   uint8_t **silence = NULL;
+   const AVCodecContext *encoder = track->encoder;
+   if (av_samples_alloc_array_and_samples(&silence, NULL, encoder->ch_layout.nb_channels, gap, encoder->sample_fmt, 0) < 0) return;
+   av_samples_set_silence(silence, 0, gap, encoder->ch_layout.nb_channels, encoder->sample_fmt);
+   av_audio_fifo_write(track->fifo, (void **)silence, gap);
+   av_freep(&silence[0]);
+   av_freep(&silence);
+}
+
 /** Decoded lossless audio, trimmed to the clip to the sample. */
-static void decode_audio(Export *e, AudioTrack *track, AVPacket *packet, int64_t start, int64_t end) {
+static void decode_audio(Export *e, AudioTrack *track, AVPacket *packet, int64_t start, int64_t end, int64_t offset) {
    AVStream *stream = e->input->streams[track->source];
    if (avcodec_send_packet(track->decoder, packet) < 0) return;
    AVFrame *frame = e->frame;
    int rate = track->decoder->sample_rate;
    AVRational sample_base = {1, rate};
    int64_t first = av_rescale_q(start, e->video_base, sample_base), last = av_rescale_q(end, e->video_base, sample_base);
+   int64_t output = av_rescale_q(offset, e->video_base, sample_base);
    while (avcodec_receive_frame(track->decoder, frame) >= 0) {
       int64_t time = frame_time(frame);
       if (time == AV_NOPTS_VALUE) {
@@ -679,16 +756,21 @@ static void decode_audio(Export *e, AudioTrack *track, AVPacket *packet, int64_t
          continue;
       }
       int64_t at = av_rescale_q(time, stream->time_base, sample_base);
+      if (track->next != AV_NOPTS_VALUE && llabs(at - track->next) <= rate / 500) at = track->next;
+      track->next = at + frame->nb_samples;
       int64_t from = FFMAX(first, at), to = FFMIN(last, at + frame->nb_samples);
       if (to > from) {
-         int offset = (int)(from - at), count = (int)(to - from);
+         int skip = (int)(from - at), count = (int)(to - from);
          uint8_t *planes[AV_NUM_DATA_POINTERS];
          int bytes = av_get_bytes_per_sample((enum AVSampleFormat)frame->format);
          bool planar = av_sample_fmt_is_planar((enum AVSampleFormat)frame->format);
          int channels = frame->ch_layout.nb_channels;
-         for (int c = 0; c < (planar ? channels : 1); c++) planes[c] = frame->extended_data[c] + (size_t)offset * bytes * (planar ? 1 : channels);
-         if ((enum AVSampleFormat)frame->format == track->encoder->sample_fmt) av_audio_fifo_write(track->fifo, (void **)planes, count);
-         else fail(e, "This audio's sample format cannot be trimmed exactly.");
+         for (int c = 0; c < (planar ? channels : 1); c++) planes[c] = frame->extended_data[c] + (size_t)skip * bytes * (planar ? 1 : channels);
+         if ((enum AVSampleFormat)frame->format != track->encoder->sample_fmt) fail(e, "This audio's sample format cannot be trimmed exactly.");
+         else {
+            place_audio(track, output + from - first);
+            av_audio_fifo_write(track->fifo, (void **)planes, count);
+         }
       }
       av_frame_unref(frame);
    }
@@ -811,7 +893,7 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          return;
       }
       if (track->encode) {
-         if (packet->pts + packet->duration >= s - av_rescale_q(1, (AVRational){1, 1}, base)) decode_audio(e, track, packet, clip->start, clip->end);
+         if (packet->pts + packet->duration >= s - av_rescale_q(1, (AVRational){1, 1}, base)) decode_audio(e, track, packet, clip->start, clip->end, offset);
          return;
       }
       /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
@@ -828,6 +910,15 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
    for (int i = 0; i < e->subtitle_count; i++)
       if (e->subtitles[i].source == index) {
          write_subtitle(e, &e->subtitles[i], packet, clip->start, clip->end, offset);
+         return;
+      }
+   for (int i = 0; i < e->video_count; i++)
+      if (e->videos[i] == index && packet->pts >= s && packet->pts < finish) {
+         AVPacket *copy = av_packet_clone(packet);
+         copy->pts += moved - s;
+         if (copy->dts != AV_NOPTS_VALUE) copy->dts += moved - s;
+         write_packet(e, copy, e->videos_out[i], base);
+         av_packet_free(&copy);
          return;
       }
    for (int i = 0; i < e->data_count; i++)
@@ -855,12 +946,14 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    int64_t video_start = video->start_time == AV_NOPTS_VALUE ? 0 : video->start_time;
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
-   if (from_start) {
-      if ((e->input->iformat->flags & AVFMT_TS_DISCONT) || !avformat_index_get_entries_count(video)) av_seek_frame(e->input, -1, 0, AVSEEK_FLAG_BYTE);
-      else avformat_seek_file(e->input, e->video, INT64_MIN, video_start, video_start, 0);
-   } else av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
+   int flags = e->input->iformat->flags;
+   bool byte_start = from_start && seek_start(e->input, e->video);
+   if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++)
-      if (e->audio[i].decoder) avcodec_flush_buffers(e->audio[i].decoder);
+      if (e->audio[i].decoder) {
+         avcodec_flush_buffers(e->audio[i].decoder);
+         e->audio[i].next = AV_NOPTS_VALUE;
+      }
    bool started = false;
    bool audio_done[32] = {0};
    bool video_done = false;
@@ -882,6 +975,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
       int index = packet->stream_index;
       if (index == e->video) {
          bool key = packet->flags & AV_PKT_FLAG_KEY;
+         if (key) remember_parameter_sets(e, packet);
          if (!started) {
             bool passed = packet->dts != AV_NOPTS_VALUE ? packet->dts > first_key : packet->pts != AV_NOPTS_VALUE && packet->pts > first_key + 2 * one_second;
             if (packet->pts != AV_NOPTS_VALUE && key && packet->pts >= first_key) {
@@ -892,6 +986,14 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   av_packet_free(&other);
                }
             } else if (passed) {
+               if (from_start && !byte_start && !(flags & AVFMT_NO_BYTE_SEEK)) {
+                  /* A timestamp seek to the start landed past the first keyframe. */
+                  byte_start = true;
+                  av_packet_unref(packet);
+                  queue_clear(&held);
+                  av_seek_frame(e->input, -1, 0, AVSEEK_FLAG_BYTE);
+                  continue;
+               }
                if (from_start) {
                   av_packet_unref(packet);
                   break;
@@ -936,9 +1038,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   s->feeding = true;
                }
                if (s->feeding) {
-                  if (avcodec_send_packet(s->decoder, packet) < 0 && !e->error[0]) {
-                     /* A damaged packet is skipped like players skip it; the frame check catches a visible change. */
-                  }
+                  /* A damaged packet is skipped like players skip it; the frame check catches a visible change. */
+                  (void)avcodec_send_packet(s->decoder, packet);
                   receive_frames(e, s, shift);
                }
             }
@@ -990,19 +1091,26 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    return e->error[0] ? CLIP_FAILED : CLIP_DONE;
 }
 
-/** Largest gap between presentation and decode time near the cuts: the delay every rebuilt DTS keeps. */
-static int64_t reorder_delay(Export *e, const Json *clips) {
-   int64_t delay = 0;
+/** Reorder depth near the cuts in frames, and the shortest frame step, for the retimer. */
+static void measure_reorder(Export *e, const Json *clips) {
+   int frames = e->input->streams[e->video]->codecpar->video_delay;
+   int64_t step = INT64_MAX;
    for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
       PacketTable table;
       table_init(&table);
-      int64_t start = json_int(item, "start", 0);
-      if (read_window(e->request, json_string(e->args, "path"), e->video, start, start, &table))
-         for (size_t i = 0; i < table.count; i++)
-            if (table.pts[i] - table.dts[i] > delay) delay = table.pts[i] - table.dts[i];
+      if (read_window(e->request, json_string(e->args, "path"), e->video, json_int(item, "start", 0), json_int(item, "start", 0), &table)) {
+         /* Rows are in presentation order; a packet decoded k-th that ranks r-th needs a depth of k - r. */
+         for (size_t i = 0; i < table.count; i++) {
+            size_t decoded = 0;
+            for (size_t j = 0; j < table.count; j++) decoded += table.dts[j] < table.dts[i];
+            if ((int64_t)decoded - (int64_t)i > frames) frames = (int)(decoded - i);
+            if (i && table.pts[i] - table.pts[i - 1] > 0 && table.pts[i] - table.pts[i - 1] < step) step = table.pts[i] - table.pts[i - 1];
+         }
+      }
       table_free(&table);
    }
-   return delay;
+   e->retimer.frames = frames < REORDER_LIMIT ? frames : REORDER_LIMIT;
+   e->retimer.step = step == INT64_MAX ? 1 : step;
 }
 
 void op_export(Request *request) {
@@ -1034,7 +1142,7 @@ void op_export(Request *request) {
       if (e->matroska) av_dict_set(&e->output->metadata, "DURATION", NULL, 0);
       e->output->interrupt_callback.callback = request_interrupt;
       e->output->interrupt_callback.opaque = request;
-      e->retimer.delay = reorder_delay(e, clips);
+      measure_reorder(e, clips);
    }
    if (!e->error[0] && setup_streams(e)) {
       write_chapters(e);
