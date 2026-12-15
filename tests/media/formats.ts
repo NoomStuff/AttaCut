@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { runMedia, ffmpegBase } from "../../src/main/media/process.ts";
+import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
 import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
 import { outputExtension } from "../../src/main/media/formats.ts";

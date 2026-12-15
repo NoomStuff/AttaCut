@@ -3,9 +3,8 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join, resolve } from "node:path";
 import { primaryVideo } from "../shared/media.ts";
 import { pathKey } from "./files.ts";
-import { isHdrTransfer, tonemapToBt709 } from "./media/formats.ts";
 import type { ProbedSource } from "./media/probe.ts";
-import { ffmpegBase, runMedia } from "./media/process.ts";
+import { mediaCore } from "./media/core.ts";
 
 /** Wide enough to stand in for the video at a typical window size until its first frame shows. */
 const width = 1280;
@@ -31,20 +30,20 @@ export class Thumbnails {
       const data = await readFile(join(this.folder, `${key}.jpg`)).catch(() => null);
       return data ? this.remember(key, `data:image/jpeg;base64,${data.toString("base64")}`) : null;
    }
-   async get(source: ProbedSource, priority: "interactive" | "background", signal?: AbortSignal): Promise<string | null> {
+   async get(source: ProbedSource, signal?: AbortSignal): Promise<string | null> {
       const key = this.keyFor(source.path, source.size, source.modified, 0);
       const known = await this.cached(source.path);
       if (known) return known;
       const running = this.pending.get(key);
       if (running) return running;
-      const work = this.make(source, key, 0, priority, signal).finally(() => this.pending.delete(key));
+      const work = this.make(source, key, 0, signal).finally(() => this.pending.delete(key));
       this.pending.set(key, work);
       return work;
    }
    async keep(source: ProbedSource, time: number): Promise<void> {
       const key = this.keyFor(source.path, source.size, source.modified, time);
       if (this.memory.has(key) || this.pending.has(key) || (await this.cached(source.path, time))) return;
-      const work = this.make(source, key, time, "background").finally(() => this.pending.delete(key));
+      const work = this.make(source, key, time).finally(() => this.pending.delete(key));
       this.pending.set(key, work);
       await work;
    }
@@ -59,43 +58,13 @@ export class Thumbnails {
       this.memory.clear();
       await rm(this.folder, { recursive: true, force: true });
    }
-   private async make(source: ProbedSource, key: string, time: number, priority: "interactive" | "background", signal?: AbortSignal): Promise<string | null> {
+   private async make(source: ProbedSource, key: string, time: number, signal?: AbortSignal): Promise<string | null> {
       const video = primaryVideo(source);
       if (!video) return null;
-      const hdr = isHdrTransfer(video.colorTransfer);
-      // Square pixels and the display size, like the player shows them.
-      const filters = [
-         `scale='min(${width},iw*sar)':'trunc(ow/dar/2)*2'`,
-         "setsar=1",
-         ...(hdr ? [tonemapToBt709("yuv420p")] : []),
-         // Full-range JPEG from limited-range video keeps the player's black level.
-         "format=yuvj420p",
-      ];
+      // Square pixels at the display size, upright and in SDR, like the player shows them.
+      // Reads the original, not a snapshot: the still may be made after the video was closed.
       const chunks: Buffer[] = [];
-      await runMedia(
-         "ffmpeg",
-         [
-            ...ffmpegBase,
-            ...(time > 0 ? ["-ss", time.toFixed(6)] : []),
-            "-i",
-            // The original, not a snapshot: the still may be made after the video was closed.
-            source.path,
-            "-map",
-            `0:${video.index}`,
-            "-frames:v",
-            "1",
-            "-vf",
-            filters.join(","),
-            "-q:v",
-            "4",
-            "-f",
-            "image2pipe",
-            "-c:v",
-            "mjpeg",
-            "-",
-         ],
-         { signal, priority, onBytes: (chunk) => void chunks.push(chunk) }
-      );
+      await mediaCore.call("thumbnail", { path: source.path, seconds: time, width }, { signal, onChunk: (chunk) => void chunks.push(Buffer.from(chunk.data)) });
       const data = Buffer.concat(chunks);
       if (!data.length) return null;
       // A file that changed while it was read must not be stored under its old identity.

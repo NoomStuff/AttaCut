@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { probeSource, sourceKeyframes } from "../../src/main/media/probe.ts";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 
 const manifest: { passed: boolean; source: string }[] = JSON.parse(await readFile("work/formats/results.json", "utf8"));
 const files = manifest.filter((entry) => entry.passed && /\.(mp4|mov|mkv|webm|mk3d)$/.test(entry.source)).map((entry) => entry.source);

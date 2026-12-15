@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { configureTrash } from "../../src/main/media/publish";
 import { resolve, join } from "node:path";
-import { ffmpegBase, runMedia } from "../../src/main/media/process";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
 import { probeSource, ratio } from "../../src/main/media/probe";
 import { ExportService } from "../../src/main/exports";
 

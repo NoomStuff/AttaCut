@@ -27,27 +27,26 @@ test("opens, plays, scrubs, and steps a multi-hour recording", async ({ launchAp
    const application = await launchApp(profile, resolve(longVideo));
    const page = await application.firstWindow();
    await waitForVideo(page);
-   await expect(page.getByText(/Preparing preview/i)).toHaveCount(0);
 
    await page.getByRole("button", { name: "Play", exact: true }).click();
-   await page.waitForFunction(() => document.querySelector("video")?.currentTime > 1, undefined, { timeout: 30000 });
+   await page.waitForFunction(() => document.querySelector(".player-surface").player?.currentTime > 1, undefined, { timeout: 30000 });
    await page.getByRole("button", { name: "Pause", exact: true }).click();
 
    // Jump across the recording: a cold seek into a far region must land, not spin.
    await page.getByRole("textbox", { name: "Clip start", exact: true }).fill("01:30:00");
    const seekStart = Date.now();
    await page.getByRole("textbox", { name: "Clip start", exact: true }).press("Tab");
-   await page.waitForFunction(() => Math.abs(document.querySelector("video")?.currentTime - 5400) < 0.5, undefined, { timeout: 20000 });
+   await page.waitForFunction(() => Math.abs(document.querySelector(".player-surface").player?.currentTime - 5400) < 0.5, undefined, { timeout: 20000 });
    const seekMs = Date.now() - seekStart;
    console.log(`far seek landed in ${seekMs}ms`);
    // Completion is bounded above. Hardware benchmarks belong in the opt-in runner.
 
    await page.locator(".title-filename").click();
-   const beforeStep = await page.evaluate(() => document.querySelector("video").currentTime);
+   const beforeStep = await page.evaluate(() => document.querySelector(".player-surface").player.currentTime);
    await page.keyboard.press(".");
-   await page.waitForFunction((before) => document.querySelector("video")?.currentTime > before, beforeStep);
-   await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2, undefined, { timeout: 15000 });
-   expect(await page.evaluate(() => document.querySelector("video").error)).toBeNull();
+   await page.waitForFunction((before) => document.querySelector(".player-surface").player?.currentTime > before, beforeStep);
+   await page.waitForFunction(() => document.querySelector(".player-surface").player?.readyState >= 2, undefined, { timeout: 15000 });
+   expect(await page.evaluate(() => document.querySelector(".player-surface").player.error)).toBeNull();
 
    // At fit, a nearby cut must not claim the Merge action while splitting inside a clip.
    await page.keyboard.press("Shift+ArrowRight");
@@ -60,8 +59,8 @@ test("opens, plays, scrubs, and steps a multi-hour recording", async ({ launchAp
 
    await page.getByRole("textbox", { name: "Clip end", exact: true }).fill("01:54:00");
    await page.getByRole("textbox", { name: "Clip end", exact: true }).press("Tab");
-   await page.waitForFunction(() => Math.abs(document.querySelector("video")?.currentTime - 6840) < 0.5, undefined, { timeout: 20000 });
+   await page.waitForFunction(() => Math.abs(document.querySelector(".player-surface").player?.currentTime - 6840) < 0.5, undefined, { timeout: 20000 });
    await page.getByRole("button", { name: "Play", exact: true }).click();
-   await page.waitForFunction(() => document.querySelector("video")?.currentTime > 6840.2, undefined, { timeout: 30000 });
-   expect(await page.evaluate(() => document.querySelector("video").error)).toBeNull();
+   await page.waitForFunction(() => document.querySelector(".player-surface").player?.currentTime > 6840.2, undefined, { timeout: 30000 });
+   expect(await page.evaluate(() => document.querySelector(".player-surface").player.error)).toBeNull();
 });

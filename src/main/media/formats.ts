@@ -87,9 +87,6 @@ export function supportsInterlacedEncoding(codec: string): boolean {
 export function containerKeepsData(extension: string): boolean {
    return isMp4Container(extension);
 }
-export function segmentExtension(codec: string): string {
-   return ["h264", "hevc", "mpeg2video", "mpeg1video", "mpeg4"].includes(codec) ? ".ts" : ".mkv";
-}
 export function outputExtension(source: Pick<MediaSource, "extension">): string {
    const extension = source.extension.toLowerCase();
    if ([".mp4", ".m4v", ".mov", ".mkv", ".webm"].includes(extension)) return extension;
@@ -102,36 +99,28 @@ export function isMp4Container(extension: string): boolean {
    return [".mp4", ".mov", ".m4v"].includes(extension.toLowerCase());
 }
 /**
- * Container options for MP-family outputs; hvc1 tags HEVC the way Apple's decoders require.
- * Reverse-DNS keys such as com.apple.quicktime.make survive only in the mdta form, which
- * other tools read less often, so it is used only when the source has such keys.
+ * MP4-family muxer flags. Reverse-DNS keys such as com.apple.quicktime.make survive only in the mdta
+ * form, which other tools read less often, so it is used only when the source has such keys.
  */
-export function containerFlags(video: MediaStream, tags: Record<string, string> = {}, converting = true): string[] {
+export function movFlags(tags: Record<string, string>, converting: boolean): string {
    const keys = Object.keys(tags).some((key) => key.includes("."));
-   const flags = `${converting ? "+faststart" : ""}${keys ? "+use_metadata_tags" : ""}`;
-   return [...(flags ? ["-movflags", flags] : []), ...(converting && video.codec === "hevc" ? ["-tag:v", "hvc1"] : [])];
+   return `${converting ? "+faststart" : ""}${keys ? "+use_metadata_tags" : ""}`;
 }
-/**
- * Convert HDR input to bt709 SDR. `inputMatrix` carries the source primaries/transfer/matrix
- * when stream headers leave them unspecified and they must be pinned by hand.
- */
-export function tonemapToBt709(outputFormat: string, inputMatrix?: string): string {
-   const source = inputMatrix ? `${inputMatrix}:t=linear:npl=100` : "zscale=t=linear:npl=100";
-   return `${source},format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=${outputFormat}`;
+/** Apple's decoders require HEVC tagged hvc1. */
+export function videoTag(video: MediaStream, extension: string, converting: boolean): string | undefined {
+   return converting && isMp4Container(extension) && video.codec === "hevc" ? "hvc1" : undefined;
 }
-export function colorArguments(video: MediaStream): string[] {
-   const args: string[] = [];
-   for (const [flag, value] of [
-      ["-color_primaries", video.colorPrimaries],
-      ["-color_trc", video.colorTransfer],
-      ["-colorspace", video.colorSpace],
-      ["-color_range", video.colorRange],
-      ["-chroma_sample_location", video.chromaLocation],
-   ]) {
-      // ffprobe calls the identity RGB matrix "gbr"; FFmpeg's codec option calls it "rgb".
-      if (value && value !== "unknown" && value !== "unspecified") args.push(flag!, flag === "-colorspace" && value === "gbr" ? "rgb" : value);
-   }
-   return args;
+
+/** What the engine needs to encode frames that join a copied stream. */
+export interface EncoderConfig {
+   name: string;
+   pixelFormat?: string;
+   options?: Record<string, string>;
+   qscale?: number;
+   maxBFrames?: number;
+   interlacedDct?: boolean;
+   /** Encoder clock, for codecs that cannot count in the source's ticks. */
+   timeBase?: [number, number];
 }
 function isInterlaced(video: MediaStream): boolean {
    return Boolean(video.fieldOrder) && !["unknown", "progressive"].includes(video.fieldOrder);
@@ -139,95 +128,85 @@ function isInterlaced(video: MediaStream): boolean {
 function topFieldFirst(video: MediaStream): boolean {
    return !["bb", "tb"].includes(video.fieldOrder);
 }
-/** Restore container pixel proportions after temporary transport streams lose them. */
-export function aspectArguments(video: MediaStream): string[] {
-   const match = /^(\d+):(\d+)$/.exec(video.sampleAspectRatio ?? "");
-   if (!match) return [];
-   const numerator = Number(match[1]);
-   const denominator = Number(match[2]);
-   if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || numerator <= 0 || denominator <= 0) return [];
-   // -aspect rounds display ratios to small fractions, changing pixels on sizes such as 720x542.
-   // These header filters keep the exact sample ratio without re-encoding pictures.
-   if (!["h264", "hevc"].includes(video.codec)) return [];
-   return ["-bsf:v:0", `${video.codec === "h264" ? "h264" : "hevc"}_metadata=sample_aspect_ratio=${numerator}/${denominator}`];
-}
-export function encoderArguments(video: MediaStream): string[] | null {
+/**
+ * Encoded boundary frames must not reorder more than the source does, because the joined stream
+ * keeps one decode delay; so encoders run without B-frames. Quality settings keep boundaries
+ * visually identical to their neighbours.
+ */
+export function encoderConfig(video: MediaStream): EncoderConfig | null {
    const rgbH264 = video.codec === "h264" && video.pixelFormat === "gbrp";
    // libx264rgb accepts packed 8-bit RGB. Repacking gbrp preserves its samples;
    // higher-depth RGB cannot use this encoder without losing precision.
    if (video.codec === "h264" && video.pixelFormat.startsWith("gbr") && !rgbH264) return null;
-   const common = [
-      "-pix_fmt",
-      rgbH264 ? "rgb24" : video.pixelFormat,
-      "-fps_mode",
-      "passthrough",
-      ...(["h264", "hevc", "av1", "vp9", "vp8"].includes(video.codec) ? ["-enc_time_base", "1:90000"] : []),
-      ...colorArguments(video),
-   ];
+   const pixelFormat = rgbH264 ? "rgb24" : video.pixelFormat;
+   const simple = (name: string, extra: Partial<EncoderConfig> = {}): EncoderConfig => ({ name, pixelFormat, qscale: 2, maxBFrames: 0, ...extra });
    switch (video.codec) {
       case "h264":
-         return [
-            "-c:v",
-            rgbH264 ? "libx264rgb" : "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "17",
-            "-x264-params",
-            ["open-gop=0", "repeat-headers=1", ...(isInterlaced(video) ? ["interlaced=1", topFieldFirst(video) ? "tff=1" : "bff=1"] : [])].join(":"),
-            ...common,
-         ];
+         return {
+            name: rgbH264 ? "libx264rgb" : "libx264",
+            pixelFormat,
+            maxBFrames: 0,
+            options: {
+               preset: "fast",
+               crf: "17",
+               "x264-params": [
+                  "open-gop=0",
+                  "repeat-headers=1",
+                  ...(isInterlaced(video) ? ["interlaced=1", topFieldFirst(video) ? "tff=1" : "bff=1"] : []),
+               ].join(":"),
+            },
+         };
       case "hevc":
-         return [
-            "-c:v",
-            "libx265",
-            "-preset",
-            "fast",
-            "-crf",
-            "17",
-            "-x265-params",
-            [
-               "open-gop=0",
-               "repeat-headers=1",
-               "log-level=error",
-               "pools=4",
-               ...(isInterlaced(video) ? ["interlaced=1"] : []),
-               ...(video.masterDisplay ? [`master-display=${video.masterDisplay}`] : []),
-               ...(video.maxCll ? [`max-cll=${video.maxCll}`] : []),
-            ].join(":"),
-            ...common,
-         ];
+         return {
+            name: "libx265",
+            pixelFormat,
+            maxBFrames: 0,
+            options: {
+               preset: "fast",
+               crf: "17",
+               "x265-params": [
+                  "open-gop=0",
+                  "repeat-headers=1",
+                  "log-level=error",
+                  "pools=4",
+                  "bframes=0",
+                  ...(isInterlaced(video) ? ["interlaced=1"] : []),
+                  ...(video.masterDisplay ? [`master-display=${video.masterDisplay}`] : []),
+                  ...(video.maxCll ? [`max-cll=${video.maxCll}`] : []),
+               ].join(":"),
+            },
+         };
       case "vp9":
-         return ["-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "4", "-crf", "18", "-b:v", "0", "-auto-alt-ref", "0", ...common];
+         return {
+            name: "libvpx-vp9",
+            pixelFormat,
+            options: { deadline: "good", "cpu-used": "4", crf: "18", b: "0", "auto-alt-ref": "0", "lag-in-frames": "0" },
+         };
       case "vp8":
-         return ["-c:v", "libvpx", "-deadline", "good", "-cpu-used", "4", "-crf", "6", "-b:v", "8M", "-auto-alt-ref", "0", ...common];
+         return { name: "libvpx", pixelFormat, options: { deadline: "good", "cpu-used": "4", crf: "6", b: "8M", "auto-alt-ref": "0", "lag-in-frames": "0" } };
       case "av1":
-         return ["-c:v", "libaom-av1", "-cpu-used", "8", "-crf", "18", "-b:v", "0", "-row-mt", "1", ...common];
+         return { name: "libaom-av1", pixelFormat, options: { "cpu-used": "8", crf: "18", b: "0", "row-mt": "1", "lag-in-frames": "0" } };
       case "mpeg4":
-         return ["-c:v", "mpeg4", "-q:v", "2", "-bf", "0", ...common, "-enc_time_base", `1:${video.frameRate}`];
+         return simple("mpeg4", video.frameRate > 0 ? { timeBase: frameClock(video.frameRate) } : {});
       case "mpeg2video":
-         return [
-            "-c:v",
-            "mpeg2video",
-            "-q:v",
-            "2",
-            "-bf",
-            "0",
-            ...(isInterlaced(video) ? ["-flags", "+ilme+ildct", "-field_order", topFieldFirst(video) ? "tt" : "bb"] : []),
-            ...common,
-         ];
+         return simple("mpeg2video", isInterlaced(video) ? { interlacedDct: true } : {});
       case "mpeg1video":
       case "wmv2":
       case "wmv1":
-         return ["-c:v", video.codec, "-q:v", "2", "-bf", "0", ...common];
+         return simple(video.codec);
       case "msmpeg4v2":
       case "msmpeg4v3":
-         return ["-c:v", video.codec === "msmpeg4v3" ? "msmpeg4" : "msmpeg4v2", "-q:v", "2", "-bf", "0", ...common];
+         return simple(video.codec === "msmpeg4v3" ? "msmpeg4" : "msmpeg4v2");
       case "h263":
-         return ["-c:v", "h263", "-q:v", "2", ...common];
+         return { name: "h263", pixelFormat, qscale: 2 };
       case "ffv1":
-         return ["-c:v", "ffv1", "-level", "3", ...common];
+         return { name: "ffv1", pixelFormat, options: { level: "3" } };
       default:
          return null;
    }
+}
+/** A frame-rate clock MPEG-4 Part 2 accepts: its time increments must fit 16 bits. */
+function frameClock(rate: number): [number, number] {
+   const ntsc = Math.abs(rate * 1.001 - Math.round(rate * 1.001)) < 0.001;
+   return ntsc ? [1001, Math.round(rate * 1.001) * 1000] : [1, Math.round(rate)];
 }

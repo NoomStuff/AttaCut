@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Builds the ffmpeg and ffprobe that AttaCut ships, from the pinned sources in
-# scripts/media-sources.json. Every library is static, so the two executables
-# depend only on the operating system.
+# Builds the static libav that AttaCut's media engine links, from the pinned sources in
+# scripts/media-sources.json, plus ffmpeg and ffprobe for the test suites. Every library
+# is static, so the executables depend only on the operating system.
 #
 # Usage: scripts/build-media.sh <win-x64|linux-x64|linux-arm64|mac-x64|mac-arm64>
 # win-x64 cross-compiles with mingw-w64 on Linux. The others build natively.
-# Output: work/media-build/<target>/{ffmpeg,ffprobe}[.exe], LICENSE.txt, README.txt, build.json
+# Output: work/media-build/<target>/{ffmpeg,ffprobe}[.exe], sdk/ (headers, static libraries,
+# pkg-config files for native/build.sh --sdk), LICENSE.txt, README.txt, build.json
 set -euo pipefail
 
 target=${1:?Pass a target: win-x64, linux-x64, linux-arm64, mac-x64 or mac-arm64}
@@ -177,7 +178,12 @@ configure=(--prefix="$prefix" --pkg-config-flags=--static --extra-cflags="-I$pre
 [[ "$target" == linux-* ]] && configure+=(--enable-pthreads)
 [[ "$target" == mac-* ]] && configure+=(--enable-pthreads)
 [[ "$target" == win-x64 ]] && configure+=(--enable-w32threads)
-(cd "$build/ffmpeg" && ./configure "${configure[@]}" && make -j"$jobs")
+(cd "$build/ffmpeg" && ./configure "${configure[@]}" && make -j"$jobs" && make install)
+mkdir -p "$output/sdk"
+cp -R "$prefix/include" "$prefix/lib" "$output/sdk/"
+rm -rf "$output/sdk/lib/cmake" "$output/sdk/lib"/*.la
+# pkg-config entries name the temporary prefix. Point them at wherever the SDK now lives.
+for pc in "$output/sdk/lib/pkgconfig"/*.pc; do sed -i.bak "s#$prefix#\${pcfiledir}/../..#g" "$pc" && rm "$pc.bak"; done
 
 extension=$([[ -n "$host" ]] && echo .exe || echo "")
 for tool in ffmpeg ffprobe; do
@@ -190,9 +196,9 @@ if [[ "$target" == mac-* ]]; then
 fi
 
 {
-   echo "AttaCut bundles ffmpeg and ffprobe built from source. Built with --enable-gpl, they are"
-   echo "distributed under the GNU General Public License, version 2 or later, below. The libraries"
-   echo "compiled into them keep their own licenses, which follow."
+   echo "AttaCut's media engine (attacut-media) links FFmpeg's libraries built from source. Built with"
+   echo "--enable-gpl, it is distributed under the GNU General Public License, version 2 or later, below."
+   echo "The libraries compiled into it keep their own licenses, which follow."
    for ((index = 0; index < count; index++)); do
       name=$(field "$index" name)
       echo
@@ -207,8 +213,9 @@ fi
    done
 } > "$output/LICENSE.txt"
 cat > "$output/README.txt" << EOF
-These ffmpeg and ffprobe executables were built from source by AttaCut's release workflow,
-using scripts/build-media.sh and the pinned sources in scripts/media-sources.json.
+attacut-media links FFmpeg's libraries, built from source by AttaCut's release workflow
+using scripts/build-media.sh and the pinned sources in scripts/media-sources.json. Its own
+source is in the native/ folder of AttaCut's repository.
 The exact source archives and the build recipe are in AttaCut-sources.zip on the GitHub
 release this copy of AttaCut came from: https://github.com/NoomStuff/AttaCut/releases
 LICENSE.txt holds the licenses. FFmpeg: https://ffmpeg.org/

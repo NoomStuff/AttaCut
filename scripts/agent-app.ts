@@ -5,6 +5,7 @@
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
 import type * as Electron from "electron";
 import { execFileSync, spawn } from "node:child_process";
+import { ensureEngine } from "./engine";
 import { createServer as createHttpServer, request as httpRequest, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -90,6 +91,7 @@ async function isRunning(): Promise<boolean> {
 }
 
 function build(): void {
+   ensureEngine();
    for (const args of [["scripts/build-icons.ts"], ["x", "--no-install", "electron-vite", "build", "--logLevel", "warn"]]) {
       try {
          execFileSync(process.execPath, args, { cwd: root, stdio: "pipe", encoding: "utf8", windowsHide: true });
@@ -284,7 +286,7 @@ async function status(session: Session): Promise<string> {
       return current ? { bounds: current.getContentBounds(), focused: current.isFocused(), fullscreen: current.isFullScreen() } : null;
    });
    const view = await page.evaluate(() => {
-      const video = document.querySelector("video");
+      const video = document.querySelector<HTMLCanvasElement & { player?: HTMLVideoElement }>(".player-surface")?.player;
       const active = document.activeElement;
       return {
          title: document.title,

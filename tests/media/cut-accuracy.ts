@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { probeSource } from "../../src/main/media/probe.ts";
 import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 import { frameHashes, ssimScore } from "./compare.ts";
 
 const path = resolve(process.env["ATTACUT_MEDIA_FILE"] || "work/fixture.mp4");

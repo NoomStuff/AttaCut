@@ -1,17 +1,7 @@
 import { z } from "zod";
 import { preferencesSchema } from "./preferences";
 import { sessionStorageSchema } from "./session-storage";
-import {
-   frameRequestSchema,
-   frameTimeRequestSchema,
-   frameTimesRequestSchema,
-   scrubRequestSchema,
-   previewRequestSchema,
-   waveformRequestSchema,
-   waveformCancelSchema,
-   waveformActivitySchema,
-   waveformRegionSchema,
-} from "./media-requests";
+import { frameRequestSchema, scrubRequestSchema, waveformRequestSchema, waveformCancelSchema } from "./media-requests";
 import { planRequestSchema, analyzeRequestSchema, exportApprovalSchema } from "./export";
 
 /** The main-process boundary validates these once before invoking a typed route. */
@@ -37,7 +27,7 @@ export const ipcRequestSchemas = {
    "project:confirm": sessionStorageSchema,
    "source:close": z.void(),
    "source:locate": z.string(),
-   "source:keyframes": z.string(),
+   "source:frames": z.string(),
    "source:scenes": z.object({ sourceId: z.string(), requestId: z.string().uuid(), threshold: z.number().min(1).max(100) }),
    "source:ranges": z.object({
       sourceId: z.string(),
@@ -54,8 +44,6 @@ export const ipcRequestSchemas = {
    }),
    "source:cancel-detection": z.string().uuid(),
    "clipboard:write": z.string().max(1_000_000),
-   "source:frame-time": frameTimeRequestSchema,
-   "source:frame-times": frameTimesRequestSchema,
    "directory:choose": z.string(),
    "preferences:save": preferencesSchema,
    "session:save": sessionStorageSchema,
@@ -67,14 +55,10 @@ export const ipcRequestSchemas = {
    }),
    "app:factory-reset": z.void(),
    "window:title": z.string(),
-   "preview:prepare": previewRequestSchema,
-   "preview:cancel": z.void(),
    "audio:scrub": scrubRequestSchema,
    "audio:cancel": z.void(),
    "waveform:start": waveformRequestSchema,
    "waveform:cancel": waveformCancelSchema,
-   "waveform:activity": waveformActivitySchema,
-   "waveform:region": waveformRegionSchema,
    "frame:export": frameRequestSchema,
    "export:plan": planRequestSchema,
    "export:check-destinations": planRequestSchema,

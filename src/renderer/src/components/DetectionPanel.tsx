@@ -3,6 +3,7 @@ import type { MediaSource } from "../../../shared/media";
 import { formatTime } from "../../../shared/time";
 import { chapterSplitTimes, rangesInClips, removeRanges, splitAtSceneCuts, timeEpsilon, type EditDocument } from "../editor/model";
 import { errorText } from "../lib/errors";
+import { frameTimes } from "../lib/frames";
 import { Button, Modal } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
 import { faEraser, faScissors } from "@fortawesome/free-solid-svg-icons";
@@ -64,7 +65,7 @@ function runScan(source: MediaSource, request: Request, requestId: string): Prom
          const chapters = [...source.chapters].sort((a, b) => a.start - b.start);
          const times = chapterSplitTimes(chapters, source.duration);
          // Chapter marks are arbitrary times, so snap them to the nearest source frame.
-         return window.desktop.frameTimes(source.id, times).then((resolved) => {
+         return frameTimes(source, times).then((resolved) => {
             const found: Found[] = [];
             for (const [index, start] of resolved.entries()) {
                if (start <= timeEpsilon || start >= source.duration - timeEpsilon || found.some((item) => item.start === start)) continue;

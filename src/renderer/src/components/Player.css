@@ -93,7 +93,10 @@
 .player-stage.no-controls .folder-steps {
    visibility: hidden;
 }
-.player-stage video {
+.player-surface-host {
+   display: contents;
+}
+.player-stage .player-surface {
    position: relative;
    width: 100%;
    height: 100%;
@@ -101,25 +104,8 @@
    opacity: 0;
    transition: opacity 130ms ease-out;
 }
-.player-stage video.frame-ready {
+.player-stage .player-surface.frame-ready {
    opacity: 1;
-}
-.player-stage video.frame-ready.no-fade {
-   transition: none;
-}
-.preview-held-frame {
-   position: absolute;
-   inset: 0;
-   width: 100%;
-   height: 100%;
-   object-fit: contain;
-   opacity: 0;
-   pointer-events: none;
-   transition: opacity 180ms ease-out;
-}
-.preview-held-frame.visible {
-   opacity: 1;
-   transition: none;
 }
 /* Entry animates the whole stage, so video and controls stay together. Return runs in the windowed preview after native fullscreen is released. */
 .player-stage.fullscreen {
@@ -155,7 +141,7 @@
    }
 }
 .player-stage.fullscreen.no-controls,
-.player-stage.fullscreen.no-controls video {
+.player-stage.fullscreen.no-controls .player-surface {
    cursor: none;
 }
 .fullscreen-controls {
@@ -537,9 +523,8 @@
 @media (prefers-reduced-motion: reduce) {
    .folder-steps .folder-step,
    .preview-loading.delayed,
-   .preview-held-frame,
    .player-stage,
-   .player-stage video,
+   .player-stage .player-surface,
    .player-level-track > i {
       transition: none;
    }

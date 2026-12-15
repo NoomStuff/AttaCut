@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import { PlaybackClock } from "./clock";
+import type { VideoPlayer } from "./player";
 
-it("uses the resolved seek until Chromium presents a new frame", () => {
+it("uses the resolved seek until the player presents a new frame", () => {
    const clock = new PlaybackClock();
-   const video = { currentSrc: "source", currentTime: 5, seeking: false } as HTMLVideoElement;
+   const video = { currentSrc: "source", currentTime: 5, seeking: false } as VideoPlayer;
    clock.displayFrame("source", 0);
    clock.set(5);
    clock.resolveFrame(5, 5 - 1 / 30);

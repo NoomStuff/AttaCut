@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SourceSession } from "./source-session.ts";
-import { probeSource, sourceFrames } from "./media/probe.ts";
+import { frameIndex, probeSource } from "./media/probe.ts";
 import { detectSilence } from "./media/scenes";
 import type { ProbedSource } from "./media/probe.ts";
 vi.mock("./media/probe.ts", () => ({
    setSourceLifetime: vi.fn(),
-   probeSource: vi.fn(async (path: string) => ({ id: path, path, duration: 36000, extension: ".mkv" }) as ProbedSource),
-   sourceKeyframes: vi.fn(async () => [0, 2]),
-   sourceFrames: vi.fn(async () => null),
-   packetsAround: vi.fn(async () => []),
+   probeSource: vi.fn(
+      async (path: string) => ({ id: path, path, duration: 36000, extension: ".mkv", clock: { num: 1, den: 1000, origin: 0 } }) as ProbedSource
+   ),
+   frameIndex: vi.fn(async () => ({ frames: new Float64Array(0), keys: new Float64Array(0) })),
+   readPath: vi.fn((source: ProbedSource) => source.path),
 }));
 vi.mock("./source-probe", () => ({
    SourceProbe: class {
@@ -22,21 +23,20 @@ vi.mock("./media/scrub-audio.ts", () => ({
    scrubChunkSeconds: 5,
    extractScrubPcm: vi.fn(async () => ({ start: 0, sampleRate: 48000, channels: 2, pcm: new ArrayBuffer(4) })),
 }));
-vi.mock("./media/preview.ts", () => ({ preparePreview: vi.fn(), leasePreview: vi.fn(), releasePreview: vi.fn() }));
 vi.mock("./media/waveform.ts", () => ({ extractWaveform: vi.fn(async () => ({ rate: 1000, buckets: 1 })) }));
 vi.mock("./media/scenes", () => ({ detectSceneCuts: vi.fn(async () => []), detectSilence: vi.fn(async () => []), detectBlack: vi.fn(async () => []) }));
 afterEach(() => vi.clearAllMocks());
 describe("source lifetime", () => {
    it("snaps removal ranges to the nearest source frames and covers the lead-in", async () => {
-      vi.mocked(sourceFrames).mockResolvedValueOnce(Float64Array.from({ length: 100 }, (_, i) => 0.04 + i * 0.04));
       vi.mocked(detectSilence).mockResolvedValueOnce([
          { start: 0.03, end: 0.51 },
          { start: 1.01, end: 1.02 },
          { start: 2.13, end: 2.51 },
          { start: 2.51, end: 36000 },
       ]);
-      const session = new SourceSession("unused-preview-directory");
+      const session = new SourceSession("unused-waveform-directory");
       await session.open("a");
+      vi.mocked(frameIndex).mockResolvedValueOnce({ frames: Float64Array.from({ length: 100 }, (_, i) => 40 + i * 40), keys: new Float64Array(0) });
       const ranges = await session.detectRanges("a", "silence", { kind: "silence", audioIndex: 1, noise: -40, minimum: 0.5 });
       expect(ranges.map(({ start, end }) => [Number(start.toFixed(6)), Number(end.toFixed(6))])).toEqual([
          [0, 0.52],
@@ -44,16 +44,6 @@ describe("source lifetime", () => {
       ]);
       session.dispose();
    });
-});
-
-it("resolves a boundary batch against one index while retaining request order and duplicates", async () => {
-   const session = new SourceSession("unused-preview-directory");
-   await session.open("a");
-   vi.mocked(sourceFrames).mockClear();
-   vi.mocked(sourceFrames).mockResolvedValueOnce(new Float64Array([0, 1 / 30, 2 / 30, 4 / 30]));
-   expect(await session.frameTimes("a", [0.11, 0, 0.02, 0.02, 36000])).toEqual([4 / 30, 0, 1 / 30, 1 / 30, 36000]);
-   expect(sourceFrames).toHaveBeenCalledOnce();
-   session.dispose();
 });
 
 describe("original file", () => {
@@ -81,7 +71,7 @@ describe("original file", () => {
             } as ProbedSource;
          });
          const statuses: { state: string; name: string; protected: boolean }[] = [];
-         const session = new SourceSession("unused-preview-directory", Promise.resolve(), undefined, {
+         const session = new SourceSession("unused-waveform-directory", undefined, {
             snapshots: new SnapshotStore(join(folder, "snapshots")),
             onStatus: (status) => statuses.push(status),
          });

@@ -6,7 +6,7 @@ import { resolve, join } from "node:path";
 async function heldJob(app, page, profile) {
    await configureIpc(app, "test:export-item", { before: "first-item" });
    const plan = await page.evaluate(async (directory) => {
-      const sourceId = decodeURIComponent(new globalThis.URL(document.querySelector("video").currentSrc).pathname.slice(1));
+      const sourceId = document.querySelector(".player-surface").player.source.id;
       return globalThis.desktop.planExport({
          sourceId,
          directory,

@@ -1,122 +1,149 @@
-import { fileURLToPath } from "node:url";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathKey } from "../files";
+import { audioStreams, waveformResolution } from "../../shared/media.ts";
 import type { ProbedSource } from "./probe.ts";
-import { binaryPath } from "./process.ts";
-import { scheduleMedia, observeForegroundMedia } from "./scheduler.ts";
+import { readPath } from "./probe.ts";
+import { mediaCore } from "./core.ts";
 import { recordDiagnostic } from "../diagnostics";
-import type { WaveformChunk, WaveformResult, WaveformTimings } from "./waveform-decode.ts";
 
-/** The worker owns FFmpeg, PCM reduction and disk caching. Main only forwards bounded peaks. */
-export function extractWaveform(
+export interface WaveformChunk {
+   offset: number;
+   peaks: Uint8Array;
+   rate: number;
+   /** Ahead of the contiguous edge: drawn where it lands rather than revealed in order. */
+   priority?: boolean;
+   /** Read from the disk cache rather than decoded, so it can show at once. */
+   stored?: boolean;
+}
+export interface WaveformResult {
+   rate: number;
+   buckets: number;
+}
+
+const cacheBytes = 128 * 1024 * 1024;
+const headerBytes = 16;
+const magic = Buffer.from("ATWAVE04");
+const deliveryBytes = 64 * 1024;
+
+function cacheKey(source: ProbedSource, tracks: number[]): string {
+   return createHash("sha256")
+      .update(
+         JSON.stringify([
+            5,
+            pathKey(source.path),
+            source.fileIdentity,
+            source.size,
+            source.modified,
+            source.duration,
+            source.startOffset,
+            [...tracks].sort((a, b) => a - b),
+            waveformResolution(source.duration),
+         ])
+      )
+      .digest("hex");
+}
+
+/** Keeps the most recently used waveforms within the budget. Cache failures never fail a waveform. */
+export async function pruneWaveforms(folder: string, budget = cacheBytes): Promise<void> {
+   const names = await readdir(folder).catch(() => [] as string[]);
+   const files = (
+      await Promise.all(
+         names.map(async (name) => {
+            const path = join(folder, name);
+            // Version 3 kept partial decodes; their part and temporary files are never read again.
+            if (!/^[a-f0-9]{64}\.wave$/.test(name)) return /^[a-f0-9]{64}\.(part|[a-f0-9-]{36}\.tmp)$/.test(name) ? { path, size: Infinity, mtime: 0 } : null;
+            const info = await stat(path).catch(() => null);
+            return info ? { path, size: info.size, mtime: info.mtimeMs } : null;
+         })
+      )
+   )
+      .filter((file) => file !== null)
+      .sort((a, b) => b.mtime - a.mtime);
+   let used = 0;
+   for (const file of files) {
+      if (used + file.size > budget) await rm(file.path, { force: true }).catch(() => undefined);
+      else used += file.size;
+   }
+}
+
+async function readStored(path: string, rate: number, total: number): Promise<Buffer | null> {
+   const data = await readFile(path).catch(() => null);
+   if (!data || data.length !== headerBytes + total * 3) return null;
+   if (!data.subarray(0, 8).equals(magic) || data.readUInt32LE(8) !== rate || data.readUInt32LE(12) !== total) return null;
+   await utimes(path, new Date(), new Date()).catch(() => undefined);
+   return data.subarray(headerBytes);
+}
+
+/**
+ * Min/max/RMS peaks of the selected tracks' mix, three bytes per bucket. The engine decodes parts
+ * of a long recording in parallel; parts ahead of the contiguous edge arrive as priority chunks.
+ */
+export async function extractWaveform(
    source: ProbedSource,
    tracks: number[],
    signal: AbortSignal | undefined,
    onChunk: (chunk: WaveformChunk) => void,
-   options: {
-      folder: string;
-      decodePath?: string;
-      activity?: (listener: (busy: boolean) => void) => () => void;
-      region?: (listener: (from: number, to: number) => void) => () => void;
-   }
+   folder: string
 ): Promise<WaveformResult | null> {
-   return scheduleMedia(
-      async () => {
-         // A separate handle table prevents Windows decoders spawned on different
-         // threads from inheriting pipe ends and delaying each other's EOF.
-         const { utilityProcess } = await import("electron");
-         return new Promise<WaveformResult | null>((resolve, reject) => {
-            signal?.throwIfAborted();
-            const started = performance.now();
-            const worker = utilityProcess.fork(fileURLToPath(new URL("./waveform-worker.js", import.meta.url)), [], { serviceName: "Waveform extraction" });
-            worker.postMessage({ type: "init", source, tracks, folder: options.folder, decodePath: options.decodePath, ffmpeg: binaryPath("ffmpeg") });
-            let finished = false;
-            let first = false;
-            let consumerError: Error | undefined;
-            let resumeTimer: NodeJS.Timeout | undefined;
-            let foregroundBusy = false;
-            let editorBusy = false;
-            const update = () => {
-               clearTimeout(resumeTimer);
-               if (foregroundBusy || editorBusy) worker.postMessage({ type: "pause" });
-               else resumeTimer = setTimeout(() => worker.postMessage({ type: "resume" }), 750);
-            };
-            const unobserve = observeForegroundMedia((busy) => {
-               foregroundBusy = busy;
-               update();
-            });
-            const unwatch = options.activity?.((busy) => {
-               editorBusy = busy;
-               update();
-            });
-            const unregion = options.region?.((from, to) => worker.postMessage({ type: "region", from, to }));
-            const abort = () => worker.postMessage({ type: "cancel" });
-            signal?.addEventListener("abort", abort, { once: true });
-            const finish = (result: WaveformResult | null, error?: Error) => {
-               if (finished) return;
-               finished = true;
-               clearTimeout(resumeTimer);
-               unobserve();
-               unwatch?.();
-               unregion?.();
-               signal?.removeEventListener("abort", abort);
-               worker.kill();
-               if (signal?.aborted) reject(new Error("Cancelled"));
-               else if (consumerError || error) reject(consumerError ?? error);
-               else {
-                  recordDiagnostic("waveform:decode", performance.now() - started);
-                  resolve(result);
-               }
-            };
-            worker.on(
-               "message",
-               (
-                  message:
-                     | (WaveformChunk & { type: "chunk" })
-                     | { type: "done"; result: WaveformResult | null; timings?: WaveformTimings; pausedMs: number; priorityMs: number }
-                     | { type: "error"; message: string }
-               ) => {
-                  if (message.type === "chunk") {
-                     try {
-                        if (!signal?.aborted) {
-                           if (!first) {
-                              first = true;
-                              recordDiagnostic("waveform:first-chunk", performance.now() - started);
-                           }
-                           onChunk({
-                              offset: message.offset,
-                              peaks: message.peaks,
-                              rate: message.rate,
-                              ...(message.priority ? { priority: true } : {}),
-                              ...(message.stored ? { stored: true } : {}),
-                           });
-                        }
-                        worker.postMessage({ type: "ack" });
-                     } catch (error) {
-                        consumerError = error instanceof Error ? error : new Error(String(error));
-                        abort();
-                     }
-                  } else if (message.type === "done") {
-                     recordDiagnostic("waveform:paused", message.pausedMs);
-                     recordDiagnostic("waveform:priority", message.priorityMs);
-                     if (message.timings) {
-                        recordDiagnostic("waveform:encode", message.timings.encodeMs);
-                        recordDiagnostic("waveform:delivery", message.timings.deliveryMs);
-                        recordDiagnostic(
-                           "waveform:read-decode",
-                           Math.max(0, message.timings.totalMs - message.timings.encodeMs - message.timings.deliveryMs - message.timings.waitingMs)
-                        );
-                     }
-                     finish(message.result);
-                  } else finish(null, new Error(message.message));
-               }
-            );
-            worker.once("error", () => finish(null, new Error("Waveform helper failed")));
-            worker.once("exit", () => {
-               if (!finished) finish(null, new Error("Waveform worker stopped before completion"));
-            });
-            if (signal?.aborted) abort();
-         });
-      },
-      "background",
-      signal
+   const audio = new Set(audioStreams(source).map((stream) => stream.index));
+   if (!tracks.length || new Set(tracks).size !== tracks.length || tracks.some((index) => !audio.has(index))) return null;
+   const rate = waveformResolution(source.duration);
+   if (!rate) return null;
+   const total = Math.ceil(source.duration * rate);
+   const path = join(folder, `${cacheKey(source, tracks)}.wave`);
+   const stored = await readStored(path, rate, total);
+   if (stored) {
+      for (let offset = 0; offset < total; offset += deliveryBytes / 3) {
+         signal?.throwIfAborted();
+         const end = Math.min(total, offset + deliveryBytes / 3);
+         onChunk({ offset, peaks: stored.subarray(offset * 3, end * 3), rate, stored: true });
+      }
+      return { rate, buckets: total };
+   }
+   const started = performance.now();
+   const peaks = Buffer.alloc(total * 3);
+   const filled = new Uint8Array(total);
+   let edge = 0;
+   let first = true;
+   await mediaCore.call(
+      "waveform",
+      { path: readPath(source), tracks, rate, first: 0, last: total },
+      {
+         signal,
+         onChunk: ({ meta, data }) => {
+            const offset = (meta as { offset: number }).offset;
+            const count = Math.min(data.length / 3, total - offset);
+            if (!Number.isInteger(offset) || offset < 0 || count <= 0) return;
+            if (first) {
+               first = false;
+               recordDiagnostic("waveform:first-chunk", performance.now() - started);
+            }
+            data.copy(peaks, offset * 3, 0, count * 3);
+            filled.fill(1, offset, offset + count);
+            if (offset > edge) {
+               onChunk({ offset, peaks: Uint8Array.prototype.slice.call(data, 0, count * 3), rate, priority: true });
+               return;
+            }
+            const from = edge;
+            while (edge < total && filled[edge]) edge++;
+            if (edge > from) onChunk({ offset: from, peaks: peaks.subarray(from * 3, edge * 3).slice(), rate });
+         },
+      }
    );
+   signal?.throwIfAborted();
+   recordDiagnostic("waveform:decode", performance.now() - started);
+   if (edge !== total) return { rate, buckets: edge };
+   await mkdir(folder, { recursive: true }).catch(() => undefined);
+   const temporary = join(folder, `${randomUUID()}.tmp`);
+   const header = Buffer.alloc(headerBytes);
+   magic.copy(header);
+   header.writeUInt32LE(rate, 8);
+   header.writeUInt32LE(total, 12);
+   await writeFile(temporary, Buffer.concat([header, peaks]))
+      .then(() => rename(temporary, path))
+      .then(() => pruneWaveforms(folder))
+      .catch(() => rm(temporary, { force: true }).catch(() => undefined));
+   return { rate, buckets: total };
 }

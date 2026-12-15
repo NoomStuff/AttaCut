@@ -143,14 +143,19 @@ async function smokeLauncher(): Promise<void> {
    }
 }
 
+// The suites drive the packaged engine. ffmpeg and ffprobe only make and inspect test media.
+const tools = { FFMPEG_PATH: process.env["FFMPEG_PATH"], FFPROBE_PATH: process.env["FFPROBE_PATH"] };
+if (!tools.FFMPEG_PATH || !tools.FFPROBE_PATH) throw new Error("Set FFMPEG_PATH and FFPROBE_PATH to the test media tools.");
 const env = {
    ...process.env,
-   FFMPEG_PATH: join(resources, `ffmpeg${extension}`),
-   FFPROBE_PATH: join(resources, `ffprobe${extension}`),
+   FFMPEG_PATH: tools.FFMPEG_PATH,
+   FFPROBE_PATH: tools.FFPROBE_PATH,
+   ATTACUT_MEDIA_PATH: join(resources, `attacut-media${extension}`),
    ATTACUT_EXECUTABLE: executable,
 };
 if (hasLauncher) await smokeLauncher();
-const reusable = smoke || (receipt ? await canReuseMediaVerification(receipt, process.cwd(), env.FFMPEG_PATH, env.FFPROBE_PATH) : false);
+const reusable =
+   smoke || (receipt ? await canReuseMediaVerification(receipt, process.cwd(), env.ATTACUT_MEDIA_PATH, env.FFMPEG_PATH, env.FFPROBE_PATH) : false);
 if (reusable) console.log("Identical source, dependencies and media tools already passed the full suite. Running bundled-media smoke and packaged UI.");
 else console.log("Running the full bundled-media suite.");
 execFileSync(process.execPath, reusable ? ["tests/media/packaged-smoke.ts"] : ["run", "test:media"], { stdio: "inherit", env });

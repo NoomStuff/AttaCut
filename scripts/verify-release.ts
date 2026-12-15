@@ -17,7 +17,8 @@ const run = (args: string[], env: NodeJS.ProcessEnv) => execFileSync(process.exe
 run(["install", "--frozen-lockfile"], process.env);
 const env = { ...process.env, ...(await provisionMedia()), CI: "true" };
 run(["run", "verify"], env);
-const fingerprint = await mediaVerificationFingerprint(process.cwd(), env.FFMPEG_PATH!, env.FFPROBE_PATH!);
+const engine = process.env["ATTACUT_MEDIA_PATH"] || resolve("native/build", `attacut-media${process.platform === "win32" ? ".exe" : ""}`);
+const fingerprint = await mediaVerificationFingerprint(process.cwd(), engine, env.FFMPEG_PATH!, env.FFPROBE_PATH!);
 run(["run", "test:media"], env);
 run(["x", "--no-install", "playwright", "test", "--project=ui", "--project=playback"], env);
 packageApp({

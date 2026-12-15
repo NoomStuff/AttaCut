@@ -1,11 +1,11 @@
 import type { PlaybackClock } from "./clock";
-import { presentationTime } from "./presentation";
+import type { VideoPlayer } from "./player";
 
 /** Let each decode finish instead of starving it with repeated currentTime writes. */
 export class PlaybackSeeker {
    private requested: number | null = null;
    private requestedDirection: -1 | 0 | 1 | undefined;
-   private video: HTMLVideoElement | null = null;
+   private video: VideoPlayer | null = null;
    private scheduled = 0;
    private frameDeadline: ReturnType<typeof setTimeout> | undefined;
    private revision = 0;
@@ -62,13 +62,12 @@ export class PlaybackSeeker {
    get pending(): boolean {
       return this.requested !== null || this.scheduled !== 0 || this.resolving;
    }
-   /** Frame export needs a source timestamp even when Chromium cannot decode the preview. */
    captureTime(): Promise<number> {
       if (!this.pending && !this.video?.seeking) return Promise.resolve(this.clock.currentFrame(this.video, false));
       const time = this.clock.get();
       return this.resolveTime ? this.resolveTime(time, this.requestedDirection) : Promise.resolve(time);
    }
-   attach(video: HTMLVideoElement): () => void {
+   attach(video: VideoPlayer): () => void {
       this.video = video;
       const complete = () => {
          this.bumpProgress();
@@ -129,7 +128,7 @@ export class PlaybackSeeker {
       // Playback moves on from the target at once, so an exact frame lookup would only delay it.
       if (!this.resolveTime || !video.paused || this.playRequested()) {
          this.clock.resolveFrame(time, time);
-         if (Math.abs(video.currentTime - presentationTime(time)) > 0.00001) video.currentTime = presentationTime(time);
+         if (video.currentTime !== time) video.currentTime = time;
          this.finishIfReady();
          return;
       }
@@ -138,7 +137,7 @@ export class PlaybackSeeker {
          .then((resolved) => {
             if (revision !== this.revision || this.video !== video) return;
             this.clock.resolveFrame(time, resolved);
-            if (Math.abs(video.currentTime - presentationTime(resolved)) > 0.0000001) video.currentTime = presentationTime(resolved);
+            if (video.currentTime !== resolved) video.currentTime = resolved;
          })
          .catch(() => {
             // Keep immediate navigation usable if optional timestamp analysis fails.

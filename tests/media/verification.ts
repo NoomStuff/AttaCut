@@ -1,11 +1,32 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { ffmpegBase, runMedia } from "../../src/main/media/process";
-import { probeSource } from "../../src/main/media/probe";
-import { analyzeCut, exportCut } from "../../src/main/media/cut";
-import { ffconcatList } from "../../src/main/media/mux";
-import { verifyCutFrames } from "../../src/main/media/verify";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
+import type { ProbedSource } from "../../src/main/media/probe";
+import { frameAt, probeSource, sourceEnd } from "../../src/main/media/probe";
+import type { CutAnalysis } from "../../src/main/media/cut";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut";
+import { verifyCut } from "../../src/main/media/verify";
+import { mediaCore } from "../../src/main/media/core";
+
+/** A copied clip from the source's start to `end` seconds, checking the frames shown at the given times. */
+async function frameCut(source: ProbedSource, end: number, copied: number[], encoded: number[] = []): Promise<CutAnalysis> {
+   const frames = async (times: number[]) => Promise.all(times.map((time) => frameAt(source, time)));
+   const stop = Math.min(sourceEnd(source), Math.round((end * source.clock.den) / source.clock.num));
+   const [first, second] = await frames([0, 1 / 30]);
+   return {
+      execution: "trim",
+      clip: { id: "check", color: 0, start: 0, end },
+      range: { start: 0, end: stop },
+      spans: [],
+      method: "copy",
+      encodedSeconds: 0,
+      message: "",
+      frameDuration: Math.max(1, second! - first!),
+      checks: { copied: await frames(copied), encoded: await frames(encoded) },
+   };
+}
+const verify = async (source: ProbedSource, output: string, cut: CutAnalysis) => verifyCut(mediaCore, source, [cut], output, {});
 
 const folder = await mkdtemp(resolve("work/verification-"));
 try {
@@ -16,16 +37,29 @@ try {
       [original, "testsrc2=size=64x64:rate=30", "14"],
       [changed, "color=black:size=64x64:rate=30", "14"],
    ] as const)
-      await runMedia("ffmpeg", [...ffmpegBase, "-f", "lavfi", "-i", input, "-t", duration, "-c:v", "libx264", "-preset", "ultrafast", path]);
+      await runMedia("ffmpeg", [
+         ...ffmpegBase,
+         "-f",
+         "lavfi",
+         "-i",
+         input,
+         "-t",
+         duration,
+         "-c:v",
+         "libx264",
+         "-preset",
+         "ultrafast",
+         "-pix_fmt",
+         "yuv420p",
+         path,
+      ]);
    await runMedia("ffmpeg", [...ffmpegBase, "-i", original, "-t", "0.1", "-c", "copy", short]);
    const source = await probeSource(original);
-   const changedSource = await probeSource(changed);
-   const shortSource = await probeSource(short);
-   await verifyCutFrames(source, source, 0, [0, 1, 13], [0, 1, 13]);
-   await assert.rejects(verifyCutFrames(source, changedSource, 0, [1], []), /changing copied video/);
-   await assert.rejects(verifyCutFrames(source, changedSource, 0, [], [1]), /encoded boundary/);
+   await verify(source, original, await frameCut(source, source.duration, [0, 1, 13], [0, 1, 13]));
+   await assert.rejects(verify(source, changed, await frameCut(source, source.duration, [1])), /changing copied video/);
+   await assert.rejects(verify(source, changed, await frameCut(source, source.duration, [], [1])), /encoded boundary/);
    // A good early frame must never conceal a missing later frame.
-   await assert.rejects(verifyCutFrames(source, shortSource, 0, [], [0, 1]), /encoded boundary/);
+   await assert.rejects(verify(source, short, await frameCut(source, 0.1, [], [0, 1])), /encoded boundary/);
    const rgbPaths = [join(folder, "rgb.mp4"), join(folder, "rgb-changed.mp4")];
    for (const [index, path] of rgbPaths.entries())
       await runMedia("ffmpeg", [
@@ -45,21 +79,20 @@ try {
          path,
       ]);
    const rgb = await probeSource(rgbPaths[0]!);
-   const rgbChanged = await probeSource(rgbPaths[1]!);
-   // SSIM conversion must not hide a one-level RGB change from the exact copy check.
-   await assert.rejects(verifyCutFrames(rgb, rgbChanged, 0, [0], [0]), /changing copied video/);
-   await verifyCutFrames(rgb, rgb, 0, [0], [0]);
+   // SSIM must not hide a one-level RGB change from the exact copy check.
+   await assert.rejects(verify(rgb, rgbPaths[1]!, await frameCut(rgb, rgb.duration, [0], [0])), /changing copied video/);
+   await verify(rgb, rgbPaths[0]!, await frameCut(rgb, rgb.duration, [0], [0]));
    const parts = [join(folder, "wide.webm"), join(folder, "tall.webm")];
    for (const [index, size] of ["96x64", "64x96"].entries())
       await runMedia("ffmpeg", [...ffmpegBase, "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=10:duration=1`, "-c:v", "libvpx", "-g", "1", parts[index]!]);
    const list = join(folder, "sizes.ffconcat");
-   await writeFile(list, ffconcatList(parts, [1, 1]));
+   await writeFile(list, `ffconcat version 1.0\n${parts.map((part) => `file '${part.replaceAll("'", "'\\''")}'\nduration 1\n`).join("")}`);
    const resizing = join(folder, "resizing.webm");
    await runMedia("ffmpeg", [...ffmpegBase, "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", resizing]);
    const resizingSource = await probeSource(resizing);
-   await verifyCutFrames(resizingSource, resizingSource, 0, [0.2, 1.2, 1.8]);
+   await verify(resizingSource, resizing, await frameCut(resizingSource, resizingSource.duration, [0.2, 1.2, 1.8]));
    const resizingCut = join(folder, "resizing-cut.webm");
-   await exportCut(resizingSource, await analyzeCut(resizingSource, { id: "sizes", color: 0, start: 0.2, end: 1.8 }), resizingCut);
+   await exportCuts(resizingSource, [await analyzeCut(resizingSource, { id: "sizes", color: 0, start: 0.2, end: 1.8 })], resizingCut);
    await runMedia("ffmpeg", ["-v", "error", "-xerror", "-i", resizingCut, "-f", "null", "-"]);
    console.log("PASS copied cuts retain changing video dimensions without resetting frame checks");
    console.log("Frame verification passed: identical copies, changed copied frames, failed quality checks, missing frames.");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { runMedia, ffmpegBase } from "../../src/main/media/process.ts";
+import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
 import { preparePreview } from "../../src/main/media/preview.ts";
 import { decodeWaveform } from "../../src/main/media/waveform-decode.ts";

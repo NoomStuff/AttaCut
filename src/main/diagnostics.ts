@@ -6,19 +6,7 @@ import type { ProbedSource } from "./media/probe";
 import { samePath, statOrNull } from "./files";
 
 interface DiagnosticEvent {
-   action:
-      | keyof IpcCalls
-      | "ffmpeg"
-      | "ffprobe"
-      | "export:stage"
-      | "waveform:first-chunk"
-      | "waveform:decode"
-      | "waveform:paused"
-      | "waveform:priority"
-      | "waveform:encode"
-      | "waveform:delivery"
-      | "waveform:read-decode"
-      | "preview:stream-first";
+   action: keyof IpcCalls | `engine:${string}` | "export:stage" | "waveform:first-chunk" | "waveform:decode";
    stage?: ExportStage;
    elapsedMs: number;
    outcome: "ok" | FailureCode;

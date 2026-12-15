@@ -18,14 +18,13 @@ import type {
    ExportStage,
 } from "../shared/types.ts";
 import { analyzeRequestSchema, exportExtensionFor, planRequestSchema } from "../shared/types.ts";
-import { analyzeCut, exportCut } from "./media/cut.ts";
+import { analyzeCut, exportCuts } from "./media/cut.ts";
 import type { CutAnalysis } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import { hasSnapshot } from "./media/probe.ts";
 import { protectSource, replacementProblem } from "./media/publish.ts";
 import { windowsShell } from "./windows-shell.ts";
 import { onFatDrive } from "./media/file-system.ts";
-import { exportCombined } from "./media/combine.ts";
 import { duplicateNames, filenameError, outputFilename } from "../shared/filename";
 import { substantialEncoding } from "../shared/export-policy";
 import { waitForWork } from "./media/shared-work";
@@ -393,7 +392,6 @@ export class ExportService {
             await assertSpaceFor(stored.source, item, stored.plan.directory);
             const cuts = stored.analyses.get(item.id)!;
             const options = {
-               priority: "export" as const,
                onStage: (stage: ExportStage) => {
                   if (stage === recordedStage) return;
                   finishStage();
@@ -414,8 +412,7 @@ export class ExportService {
                   this.emit(structuredClone(job));
                },
             };
-            if (stored.plan.mode === "combined" && cuts.length > 1) await exportCombined(stored.source, cuts, item.outputPath, options);
-            else await exportCut(stored.source, cuts[0]!, item.outputPath, options);
+            await exportCuts(stored.source, cuts, item.outputPath, options);
             item.status = "completed";
             item.progress = 1;
          } catch (error) {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { VideoPlayer } from "./player";
 export class PlaybackClock {
    private time = 0;
    private glide = false;
@@ -18,11 +19,11 @@ export class PlaybackClock {
       return this.displayed?.url === url ? this.displayed.frame : null;
    }
    /** Animated viewport bounds sample live playback rather than the preceding RAF's clock tick. */
-   previewTime(video: HTMLVideoElement | null, pending: boolean): number {
+   previewTime(video: VideoPlayer | null, pending: boolean): number {
       return video && !video.paused && !video.seeking && !pending && video.readyState >= 2 ? video.currentTime : this.time;
    }
-   /** Pending navigation owns the next frame; otherwise use the frame Chromium presented. */
-   currentFrame(video: HTMLVideoElement | null, pending: boolean): number {
+   /** Pending navigation owns the next frame; otherwise use the frame the player presented. */
+   currentFrame(video: VideoPlayer | null, pending: boolean): number {
       if (pending || video?.seeking) return this.getFrame();
       return (video && this.getDisplayed(video.currentSrc)) ?? this.getResolved() ?? video?.currentTime ?? this.time;
    }

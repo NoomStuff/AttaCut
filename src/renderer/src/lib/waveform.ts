@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import type { RefObject } from "react";
 import type { MediaSource } from "../../../shared/types";
 import { waveformResolution } from "../../../shared/media";
-import type { PlaybackSeeker } from "../playback/seeker";
+import type { VideoPlayer } from "../playback/player";
 import { WaveformRenderer } from "./waveform-renderer";
 import { afterIdle } from "./prefetch";
 export type Waveform = WaveformRenderer;
@@ -26,27 +25,21 @@ function dropFinished(): void {
    finished.clear();
 }
 
-/** Min/max audio peaks for the timeline waveform. Decoding runs in the background and streams peak ranges as they finish. */
+/** Min/max audio peaks for the timeline waveform. Decoding starts once the first frame shows and streams peak ranges as they finish. */
 export function useWaveform({
    source,
    enabled,
    audioIndices,
-   decodeMediaId,
-   videoRef,
-   seeker,
+   video,
 }: {
    source: MediaSource | null;
    enabled: boolean;
    audioIndices: number[];
-   /** Media id to decode from: the source, or the prepared preview. Null holds the fetch until that preview is ready. */
-   decodeMediaId: string | null;
-   videoRef: RefObject<HTMLVideoElement | null>;
-   seeker: PlaybackSeeker;
+   video: VideoPlayer;
 }): Waveform | null {
    const [waveformState, setWaveformState] = useState<{ signature: string; value: Waveform } | null>(null);
    const tracks = [...audioIndices].sort((a, b) => a - b).join(",");
-   const signature = source && tracks && source.duration > 0 ? `${source.id}:${tracks}:${decodeMediaId}` : null;
-   // Peaks do not depend on their decode source, so a finished waveform answers even while a new preview prepares.
+   const signature = source && tracks && source.duration > 0 ? `${source.id}:${tracks}` : null;
    const selection = source && tracks ? JSON.stringify([source.path, source.size, source.modified, tracks]) : null;
    useEffect(() => {
       if (!enabled) dropFinished();
@@ -64,126 +57,26 @@ export function useWaveform({
          setWaveform(cached.renderer);
          return;
       }
-      // No preview to decode from yet: recordings that need a transcode get their waveform
-      // from that compact preview instead of walking the huge source, so hold until the
-      // player swaps to it.
       setWaveform(null);
-      if (!decodeMediaId) return;
       const requestId = crypto.randomUUID();
       let cancelled = false;
+      let started = false;
       let unsubscribe = () => {};
       let cancelIdle = () => {};
-      let started = false;
-      let regionTimer = 0;
-      let pendingRegion: { from: number; to: number } | null = null;
-      const requestRegion = (from: number, to: number) => {
-         pendingRegion = { from, to };
-         window.clearTimeout(regionTimer);
-         regionTimer = window.setTimeout(() => {
-            if (!cancelled && started && !busy()) {
-               pendingRegion = null;
-               void window.desktop.waveformRegion(requestId, from, to).catch(() => undefined);
-            }
-         }, 750);
-      };
-      const nearPlayhead = () => {
-         if (!video || video.currentTime < 15) return;
-         requestRegion(Math.max(0, video.currentTime - 15), Math.min(source.duration, video.currentTime + 15));
-      };
       let renderer: WaveformRenderer | null = null;
       // A finished renderer belongs to the cache, which disposes it.
       let kept = false;
-      const video = videoRef.current;
-      let pointerHeld = false;
-      let wheelActive = false;
-      let startingPlayback = false;
-      let lastBusy: boolean | null = null;
-      const busy = () => !!video?.seeking || seeker.getWaiting() || pointerHeld || wheelActive || startingPlayback;
-      const activity = () => {
-         if (started) {
-            const current = busy();
-            if (lastBusy === current) return;
-            lastBusy = current;
-            void window.desktop.waveformActivity(requestId, current).catch(() => undefined);
-            if (!current && pendingRegion) requestRegion(pendingRegion.from, pendingRegion.to);
-         } else ready();
-      };
-      const unwatchSeek = seeker.subscribeWaiting(activity);
-      const seek = () => {
-         activity();
-         if (!video?.seeking) nearPlayhead();
-      };
-      const settled = () => {
-         pointerHeld = false;
-         activity();
-      };
-      const blurred = () => {
-         pointerHeld = false;
-         wheelActive = false;
-         activity();
-      };
-      const play = () => {
-         startingPlayback = true;
-         activity();
-      };
-      const playable = () => {
-         startingPlayback = false;
-         activity();
-      };
-      const waiting = () => {
-         if (!video?.paused) play();
-      };
-      const loaded = () => {
-         if (video?.paused) playable();
-      };
-      const pointer = (event: PointerEvent) => {
-         if ((event.target as Element)?.closest?.(".timeline-section")) {
-            pointerHeld = true;
-            activity();
-         }
-      };
-      const wheel = (event: WheelEvent) => {
-         if ((event.target as Element)?.closest?.(".timeline-section")) {
-            wheelActive = true;
-            activity();
-            window.clearTimeout(wheelTimer);
-            wheelTimer = window.setTimeout(() => {
-               wheelActive = false;
-               activity();
-            }, 200);
-         }
-      };
-      let wheelTimer = 0;
-      video?.addEventListener("seeking", seek);
-      video?.addEventListener("seeked", seek);
-      video?.addEventListener("play", play);
-      video?.addEventListener("waiting", waiting);
-      video?.addEventListener("loadeddata", loaded);
-      video?.addEventListener("playing", playable);
-      video?.addEventListener("canplay", playable);
-      video?.addEventListener("pause", playable);
-      video?.addEventListener("error", playable);
-      document.addEventListener("pointerdown", pointer, true);
-      document.addEventListener("pointerup", settled, true);
-      document.addEventListener("pointercancel", settled, true);
-      document.addEventListener("lostpointercapture", settled, true);
-      window.addEventListener("blur", blurred);
-      document.addEventListener("wheel", wheel, { passive: true });
       const read = async () => {
-         if (busy() || cancelled || started) return;
+         if (cancelled || started) return;
          started = true;
          const rate = waveformResolution(source.duration);
          if (!rate) return;
-         renderer = new WaveformRenderer(
-            source.duration,
-            () => {
-               renderer?.dispose();
-               unsubscribe();
-               setWaveform(null);
-               void window.desktop.cancelWaveform(requestId).catch(() => undefined);
-            },
-            requestRegion
-         );
+         renderer = new WaveformRenderer(source.duration, () => {
+            renderer?.dispose();
+            unsubscribe();
+            setWaveform(null);
+            void window.desktop.cancelWaveform(requestId).catch(() => undefined);
+         });
          setWaveform(renderer);
          const total = Math.ceil(source.duration * rate);
          let done = 0;
@@ -202,12 +95,11 @@ export function useWaveform({
                return;
             }
             if (chunk.offset !== done) return;
-            done = Math.max(done, chunk.offset + chunk.peaks.length / 3);
+            done = chunk.offset + chunk.peaks.length / 3;
             renderer?.append(chunk.offset, chunk.peaks, { instant: !!chunk.stored });
          });
-         nearPlayhead();
          try {
-            const result = await window.desktop.waveformStart({ sourceId: source.id, requestId, streamIndices: tracks.split(",").map(Number), decodeMediaId });
+            const result = await window.desktop.waveformStart({ sourceId: source.id, requestId, streamIndices: tracks.split(",").map(Number) });
             if (cancelled) return;
             unsubscribe();
             if (result?.rate === rate && result.buckets === done && done === total) {
@@ -217,46 +109,25 @@ export function useWaveform({
             }
          } catch {
             unsubscribe();
-            // A waveform is decoration: a failed decode leaves it partial without an error,
-            // and diagnostics already recorded the ffmpeg outcome.
+            // A waveform is decoration: a failed decode leaves it partial without an error.
          }
       };
-      // Wait for actual playable video, then let its first frame and editor input settle.
+      // The first frame goes first; the waveform follows in the next idle slot.
       const ready = () => {
-         if (!video || video.readyState < 2 || busy() || started) return;
+         if (video.readyState < 2 || video.source?.id !== source.id || started) return;
          cancelIdle();
          cancelIdle = afterIdle(() => void read(), 0);
       };
-      video?.addEventListener("loadeddata", ready);
-      video?.addEventListener("canplay", ready);
+      video.addEventListener("loadeddata", ready);
       ready();
       return () => {
          cancelled = true;
          unsubscribe();
          cancelIdle();
          if (!kept) renderer?.dispose();
-         unwatchSeek();
-         window.clearTimeout(wheelTimer);
-         window.clearTimeout(regionTimer);
-         video?.removeEventListener("loadeddata", ready);
-         video?.removeEventListener("canplay", ready);
-         video?.removeEventListener("seeking", seek);
-         video?.removeEventListener("seeked", seek);
-         video?.removeEventListener("play", play);
-         video?.removeEventListener("waiting", waiting);
-         video?.removeEventListener("loadeddata", loaded);
-         video?.removeEventListener("playing", playable);
-         video?.removeEventListener("canplay", playable);
-         video?.removeEventListener("pause", playable);
-         video?.removeEventListener("error", playable);
-         document.removeEventListener("pointerdown", pointer, true);
-         document.removeEventListener("pointerup", settled, true);
-         document.removeEventListener("pointercancel", settled, true);
-         document.removeEventListener("lostpointercapture", settled, true);
-         window.removeEventListener("blur", blurred);
-         document.removeEventListener("wheel", wheel);
+         video.removeEventListener("loadeddata", ready);
          if (started) void window.desktop.cancelWaveform(requestId).catch(() => undefined);
       };
-   }, [source, enabled, signature, selection, tracks, decodeMediaId, videoRef, seeker]);
+   }, [source, enabled, signature, selection, tracks, video]);
    return enabled && waveformState?.signature === signature ? waveformState.value : null;
 }

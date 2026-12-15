@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { ffmpegBase, runMedia } from "../../src/main/media/process.ts";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
 import { ExportService } from "../../src/main/exports.ts";
-import { verifyOutputStructure } from "../../src/main/media/verify.ts";
+import { verifyCut } from "../../src/main/media/verify.ts";
+import { analyzeCut } from "../../src/main/media/cut.ts";
+import { mediaCore } from "../../src/main/media/core.ts";
 
 const directory = await mkdtemp(resolve("work/architecture-test-"));
 // Identical pictures defeat SSIM as a timing check. Dropping one frame must still fail.
@@ -12,7 +14,10 @@ const staticPath = join(directory, "static.mp4");
 const missingFrame = join(directory, "missing-frame.mp4");
 await runMedia("ffmpeg", [...ffmpegBase, "-f", "lavfi", "-i", "color=size=64x64:rate=30", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", staticPath]);
 await runMedia("ffmpeg", [...ffmpegBase, "-i", staticPath, "-frames:v", "59", "-c", "copy", missingFrame]);
-await assert.rejects(verifyOutputStructure(await probeSource(staticPath), missingFrame, [], 2, undefined, 0, [], 1 / 30, 60), /frame count/);
+const staticSource = await probeSource(staticPath);
+const wholeStatic = await analyzeCut(staticSource, { id: "static", color: 0, start: 0, end: staticSource.duration });
+assert.equal(wholeStatic.frameCount, 60);
+await assert.rejects(verifyCut(mediaCore, staticSource, [wholeStatic], missingFrame, {}), /frame count/);
 const path = join(directory, "two-video.mkv");
 await runMedia("ffmpeg", [...ffmpegBase, "-i", resolve("work/fixture.mp4"), "-map", "0:v:0", "-map", "0:v:0", "-map", "0:a:0", "-t", "2", "-c", "copy", path]);
 const source = await probeSource(path);

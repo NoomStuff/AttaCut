@@ -4,13 +4,20 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ExportService } from "./exports.ts";
 import { publishOutput } from "./media/publish.ts";
-import { analyzeCut, exportCut } from "./media/cut.ts";
+import { analyzeCut, exportCuts } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import type { Clip } from "../shared/types.ts";
 
 vi.mock("./media/cut.ts", () => ({
-   analyzeCut: vi.fn(async (_source: unknown, clip: Clip) => ({ clip, method: "copy", encodedSeconds: 0, message: "", spans: [] })),
-   exportCut: vi.fn(async (source: ProbedSource, _analysis: unknown, destination: string, options: { overwrite: boolean; replaceSource: boolean }) => {
+   analyzeCut: vi.fn(async (_source: unknown, clip: Clip) => ({
+      clip,
+      method: "copy",
+      encodedSeconds: 0,
+      message: "",
+      spans: [],
+      range: { start: 0, end: 0 },
+   })),
+   exportCuts: vi.fn(async (source: ProbedSource, _cuts: unknown, destination: string, options: { overwrite: boolean; replaceSource: boolean }) => {
       const temporary = `${destination}.tmp`;
       await writeFile(temporary, "new export");
       await publishOutput(temporary, destination, options.overwrite, source.path, options.replaceSource);
@@ -54,9 +61,9 @@ describe("continuous combined ranges", () => {
       service.start(plan.id);
       await service.waitForIdle();
       expect(service.current?.items[0]?.status).toBe("completed");
-      expect(exportCut).toHaveBeenCalledWith(
+      expect(exportCuts).toHaveBeenCalledWith(
          source,
-         expect.objectContaining({ clip: expect.objectContaining({ start: 0, end: 10 }) }),
+         [expect.objectContaining({ clip: expect.objectContaining({ start: 0, end: 10 }) })],
          expect.any(String),
          expect.any(Object)
       );
@@ -69,7 +76,7 @@ describe("export destination confirmation", () => {
       const { source, request, service } = await fixture();
       await expect(service.plan(source, { ...request, mode: "combined", name })).rejects.toThrow(/file name/i);
       await expect(service.plan(source, { ...request, mode: "separate", items: [{ ...request.items[0]!, name }] })).rejects.toThrow(/file name/i);
-      expect(exportCut).not.toHaveBeenCalled();
+      expect(exportCuts).not.toHaveBeenCalled();
    });
    it("requires explicit consent for substantial encoding and declared media loss", async () => {
       const { source, request, service } = await fixture();
@@ -80,6 +87,7 @@ describe("export destination confirmation", () => {
          encodedSeconds: 20,
          message: "Re-encoded",
          spans: [],
+         range: { start: 0, end: 0 },
          changes: ["Telemetry is left out."],
       });
       const plan = await service.plan(source, request);

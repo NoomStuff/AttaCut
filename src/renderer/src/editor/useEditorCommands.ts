@@ -13,6 +13,7 @@ import type { Commands } from "./commands";
 import type { EditorSession } from "./useEditorSession";
 import type { EditorInteraction } from "./useEditorInteraction";
 import { errorText } from "../lib/errors";
+import { frameTime } from "../lib/frames";
 import { clamp } from "../../../shared/time";
 import { minimumSkip } from "../playback/feedback";
 
@@ -71,12 +72,10 @@ export function useEditorCommands({
       confirmProject,
       closeProject,
    } = session;
-   const { muted, setMuted, playback, pause, videoRef, clock, seeker, feedback, stepVolume } = session.player;
+   const { muted, setMuted, playback, pause, video, clock, seeker, feedback, stepVolume } = session.player;
    const { clip, trimming, trimmingRef, remember, commit, seek, currentClip, deleteTarget, frameStep, animateTrim, setBoundary } = editing;
    const showError = onError;
    const togglePlay = () => {
-      const video = videoRef.current;
-      if (!video) return;
       playback.previewEnd = null;
       if (playback.get().intent === "requested") {
          pause();
@@ -106,11 +105,10 @@ export function useEditorCommands({
       pause();
       playback.previewEnd = null;
       const sequence = ++frameSequence.current;
-      const id = source!.id;
-      const video = videoRef.current;
+      const current = source!;
+      const id = current.id;
       const from = clock.currentFrame(video, seeker.pending);
-      void window.desktop
-         .frameTime(id, from, direction)
+      void frameTime(current, from, direction)
          .then((target) => {
             if (sequence === frameSequence.current && sourceRef.current?.id === id) seek(target, false, true, "start");
          })
@@ -229,7 +227,7 @@ export function useEditorCommands({
       preview: {
          enabled: () => available() && !!clip,
          run: () => {
-            if (!clip || !videoRef.current) return;
+            if (!clip) return;
             // Scroll the clip into view first, or the preview looks like nothing happened.
             view.showClip(clip, false);
             seeker.seek(clip.start, true);

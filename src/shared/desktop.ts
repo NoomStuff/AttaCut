@@ -69,9 +69,8 @@ export interface DesktopApi {
    saveSession(value: SessionInput): Promise<void>;
    factoryReset(): Promise<void>;
    setWindowTitle(title: string): Promise<void>;
-   preparePreview(sourceId: string, audioIndices: number[], transcode: boolean): Promise<string>;
-   cancelPreview(): Promise<void>;
-   keyframes(sourceId: string): Promise<number[]>;
+   /** Every frame and keyframe of the primary video in source ticks, sorted. */
+   frames(sourceId: string): Promise<{ frames: Float64Array; keys: Float64Array }>;
    autoDetectCuts(request: { sourceId: string; requestId: string; threshold: number }): Promise<number[]>;
    detectRanges(request: { sourceId: string; requestId: string; detection: RangeDetection }): Promise<DetectedRange[]>;
    cancelDetection(requestId: string): Promise<void>;
@@ -80,13 +79,9 @@ export interface DesktopApi {
    cancelScrub(): Promise<void>;
    waveformStart(request: WaveformRequest): Promise<{ rate: number; buckets: number } | null>;
    cancelWaveform(requestId: string): Promise<void>;
-   waveformActivity(requestId: string, busy: boolean): Promise<void>;
-   waveformRegion(requestId: string, from: number, to: number): Promise<void>;
    onWaveformChunk(
       listener: (chunk: { sourceId: string; requestId: string; rate: number; offset: number; peaks: Uint8Array; priority?: boolean; stored?: boolean }) => void
    ): () => void;
-   frameTime(sourceId: string, time: number, direction: -1 | 0 | 1): Promise<number>;
-   frameTimes(sourceId: string, times: number[]): Promise<number[]>;
    cancelExportAnalysis(): Promise<void>;
    flushState(value: { preferences: Preferences; session: SessionInput | null; closing?: boolean; cancelClose?: boolean }): Promise<void>;
    onFlush(listener: () => void): () => void;

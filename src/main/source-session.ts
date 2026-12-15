@@ -1,26 +1,24 @@
 import type { DetectedRange, RangeDetection, ScrubAudio, SourceFileStatus } from "../shared/types.ts";
 import type { Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, extname } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { samePath, statOrNull } from "./files";
 import { keepPrivate } from "./app-log";
 import type { Snapshot, SnapshotStore } from "./media/snapshot.ts";
 import { resolveFrameTime } from "../shared/frames.ts";
-import { packetsAround, sourceFrames, sourceKeyframes, setSourceLifetime } from "./media/probe.ts";
+import { secondsAt } from "../shared/media.ts";
+import { frameIndex, readPath } from "./media/probe.ts";
+import type { FrameIndex, ProbedSource } from "./media/probe.ts";
 import { SourceProbe } from "./source-probe";
-import { frameTimesAround } from "./media/frame-times";
-import type { ProbedSource } from "./media/probe.ts";
-import { preparePreview, leasePreview, releasePreview } from "./media/preview.ts";
-import { streamPreview } from "./media/stream.ts";
 import { extractScrubPcm, scrubChunkSeconds } from "./media/scrub-audio.ts";
 import { extractWaveform } from "./media/waveform.ts";
-import type { WaveformChunk, WaveformResult, WaveformRange } from "./media/waveform-decode.ts";
-import { join } from "node:path";
+import type { WaveformChunk, WaveformResult } from "./media/waveform.ts";
 import { detectBlack, detectSceneCuts, detectSilence } from "./media/scenes";
+import { mediaCore } from "./media/core.ts";
+import { badRequest, streamOperation } from "./media/serve.ts";
 
 /** Keeps a source's snapshot alive while the session or an export still reads it. */
 class Protection {
-   copying: AbortController | null = null;
    private leases = 1;
    private releaseSnapshot: (() => void) | null = null;
    private readonly store: SnapshotStore;
@@ -44,7 +42,6 @@ class Protection {
    }
    drop(): void {
       if (--this.leases > 0) return;
-      this.copying?.abort();
       this.releaseSnapshot?.();
       this.releaseSnapshot = null;
    }
@@ -62,43 +59,25 @@ function sameFile(info: Stats, source: ProbedSource): boolean {
 
 /** Owns the active source. Export plans retain their own immutable source reference. */
 export class SourceSession {
-   readonly mediaPaths = new Map<string, string>();
    private readonly probe: SourceProbe;
-   private readonly previewFolder: string;
-   private readonly previewReady: Promise<void>;
+   private readonly waveformFolder: string;
    private source: ProbedSource | null = null;
-   private keys: Promise<number[]> | null = null;
    private opening = new AbortController();
    private lifetime = new AbortController();
-   private preview = new AbortController();
-   private previewFiles: string[] = [];
-   private previewAudio: number[] | null = null;
-   private previewPath: string | null = null;
    private scrub = new AbortController();
    private pcm: { key: string; value: Promise<ScrubAudio | null> } | null = null;
    private detection: { requestId: string; controller: AbortController } | null = null;
    private wave = new AbortController();
    private waveRequest: string | null = null;
    private waveJobs = new Set<Promise<WaveformResult | null>>();
-   private waveActivity: ((busy: boolean) => void) | null = null;
-   private waveBusy = false;
-   private waveRegion: WaveformRange | null = null;
-   private waveRegionListener: ((from: number, to: number) => void) | null = null;
    private readonly snapshots: SnapshotStore | null;
    private readonly protections = new WeakMap<ProbedSource, Protection>();
    private watcher: ReturnType<typeof setInterval> | null = null;
    private fileStatus: SourceFileStatus | null = null;
    private checking = false;
-   private activity = 0;
    private readonly onFileStatus: (status: SourceFileStatus) => void;
-   constructor(
-      previewFolder: string,
-      previewReady: Promise<void> = Promise.resolve(),
-      probe = new SourceProbe(),
-      files: { snapshots?: SnapshotStore; onStatus?: (status: SourceFileStatus) => void } = {}
-   ) {
-      this.previewFolder = previewFolder;
-      this.previewReady = previewReady;
+   constructor(waveformFolder: string, probe = new SourceProbe(), files: { snapshots?: SnapshotStore; onStatus?: (status: SourceFileStatus) => void } = {}) {
+      this.waveformFolder = waveformFolder;
       this.probe = probe;
       this.snapshots = files.snapshots ?? null;
       this.onFileStatus = files.onStatus ?? (() => undefined);
@@ -126,49 +105,24 @@ export class SourceSession {
       controller.signal.throwIfAborted();
       this.release();
       this.source = source;
-      setSourceLifetime(source, this.signal);
-      this.mediaPaths.set(source.id, source.path);
       await this.protect(source);
       this.watch(source);
-      // Warm the first seek: a frame index for MP4-family sources, a small packet window for the rest.
-      if ([".mp4", ".m4v", ".mov"].includes(source.extension.toLowerCase())) void sourceFrames(source, this.signal).catch(() => undefined);
-      else void packetsAround(source, 0, this.signal, "seek").catch(() => undefined);
+      // The frame index is ready before the first seek in nearly every file.
+      void frameIndex(source, this.signal).catch(() => undefined);
       return source;
    }
-   keyframes(id: string): Promise<number[]> {
+   /** Every frame and keyframe time in source ticks, for the renderer to resolve frames locally. */
+   async frames(id: string): Promise<FrameIndex> {
       const source = this.get(id);
-      if (!this.keys)
-         this.keys = sourceKeyframes(source, this.signal).catch((error: unknown) => {
-            if (this.source === source) this.keys = null;
-            throw error;
-         });
-      return this.keys;
+      const index = await frameIndex(source, this.signal);
+      this.signal.throwIfAborted();
+      return index;
    }
-   /** Playback and scrubbing read the source; a background copy yields to them. */
-   noteActivity(): void {
-      this.activity = performance.now();
-   }
-   async frameTime(id: string, time: number, direction: -1 | 0 | 1): Promise<number> {
-      this.noteActivity();
+   private async frameTimes(id: string, times: number[]): Promise<number[]> {
       const source = this.get(id);
-      const signal = this.signal;
-      const points = await frameTimesAround(source, time, signal);
-      signal.throwIfAborted();
-      return resolveFrameTime(points, time, source.duration, direction);
-   }
-   async frameTimes(id: string, times: number[]): Promise<number[]> {
-      const source = this.get(id);
-      const signal = this.signal;
-      const frames = await sourceFrames(source, signal).catch(() => null);
-      signal.throwIfAborted();
-      if (frames) return times.map((time) => resolveFrameTime(frames, time, source.duration));
-      return Promise.all(
-         times.map(async (time) => {
-            const points = await frameTimesAround(source, time, signal);
-            signal.throwIfAborted();
-            return resolveFrameTime(points, time, source.duration);
-         })
-      );
+      const { frames } = await this.frames(id);
+      const seconds = Array.from(frames, (ticks) => secondsAt(source.clock, ticks));
+      return times.map((time) => resolveFrameTime(seconds, time, source.duration));
    }
    async autoDetectCuts(id: string, requestId: string, threshold: number): Promise<number[]> {
       const source = this.get(id);
@@ -212,48 +166,48 @@ export class SourceSession {
    cancelDetection(requestId: string): void {
       if (this.detection?.requestId === requestId) this.detection.controller.abort();
    }
-   cancelPreview(): void {
-      this.preview.abort();
-   }
-   async prepare(id: string, tracks: number[], transcode: boolean): Promise<string> {
-      const source = this.get(id);
-      this.cancelPreview();
-      this.cancelWaveform();
-      const controller = new AbortController();
-      this.preview = controller;
-      await this.previewReady;
-      controller.signal.throwIfAborted();
-      const result = await preparePreview(source, this.previewFolder, tracks, transcode, { signal: controller.signal });
-      controller.signal.throwIfAborted();
-      this.previewAudio = [...tracks].sort((a, b) => a - b);
-      this.previewPath = result.path;
-      this.mediaPaths.set(result.id, result.path);
-      if (!this.previewFiles.includes(result.path)) {
-         this.previewFiles.push(result.path);
-         leasePreview(result.path);
+   /**
+    * `media://video/<id>?from=<ticks>&mode=copy|encode` streams packets for the player's decoder;
+    * `media://audio/<id>?from=<seconds>&tracks=<indices>&tempo=<rate>` streams its mixed audio.
+    */
+   serve(url: URL, request: AbortSignal): Response {
+      const source = this.source;
+      const id = decodeURIComponent(url.pathname.slice(1));
+      if (!source || source.id !== id) return new Response("Reopen the source video.", { status: 404 });
+      const signal = AbortSignal.any([request, this.signal]);
+      const number = (name: string, fallback: number) => {
+         const value = Number(url.searchParams.get(name) ?? fallback);
+         return Number.isFinite(value) ? value : fallback;
+      };
+      if (url.host === "video") {
+         const mode = url.searchParams.get("mode") === "encode" ? "encode" : "copy";
+         return streamOperation(
+            mediaCore,
+            "play",
+            { path: readPath(source), stream: source.primaryVideoIndex, from: Math.round(number("from", 0)) + source.clock.origin, mode },
+            signal
+         );
       }
-      while (this.previewFiles.length > 2) {
-         const old = this.previewFiles.shift()!;
-         for (const [key, path] of this.mediaPaths) if (path === old) this.mediaPaths.delete(key);
-         releasePreview(old);
+      if (url.host === "audio") {
+         const tracks = (url.searchParams.get("tracks") ?? "").split(",").filter(Boolean).map(Number);
+         if (!tracks.length || tracks.some((track) => !source.streams.some((stream) => stream.type === "audio" && stream.index === track)))
+            return badRequest("Audio track not found.");
+         const tempo = number("tempo", 1);
+         if (tempo < 0.25 || tempo > 4) return badRequest("Unsupported speed.");
+         return streamOperation(
+            mediaCore,
+            "pcm",
+            { path: readPath(source), tracks, seconds: Math.max(0, number("from", 0)), rate: 48000, layout: "stereo", sampleFormat: "flt", tempo },
+            signal
+         );
       }
-      return `media://source/${result.id}`;
-   }
-   /** A playable stream from `from` onward. It ends with the request or the source. */
-   stream(id: string, tracks: number[], from: number, request: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-      this.noteActivity();
-      const source = this.get(id);
-      if (!Number.isFinite(from) || from < 0 || from > source.duration) throw new Error("Choose a time inside the video.");
-      if (tracks.some((track) => !source.streams.some((stream) => stream.type === "audio" && stream.index === track)))
-         throw new Error("Audio track not found.");
-      return streamPreview(source, tracks, from, AbortSignal.any([request, this.signal]));
+      return new Response("Not found", { status: 404 });
    }
    cancelScrub(): void {
       this.scrub.abort();
       this.pcm = null;
    }
    scrubAudio(id: string, tracks: number[], time: number): Promise<ScrubAudio | null> {
-      this.noteActivity();
       const source = this.get(id);
       const start = Math.floor(Math.max(0, Math.min(time, source.duration)) / scrubChunkSeconds) * scrubChunkSeconds;
       const key = `${id}:${tracks.join(",")}:${start}`;
@@ -270,53 +224,21 @@ export class SourceSession {
    cancelWaveform(requestId?: string): void {
       if (!requestId || requestId === this.waveRequest) this.wave.abort();
    }
-   /** The prepared preview when it carries exactly the requested tracks (compact and indexed), otherwise the source. */
-   waveformDecodePath(tracks: number[]): string | undefined {
-      if (!this.previewAudio || !this.previewPath) return undefined;
-      const wanted = [...tracks].sort((a, b) => a - b);
-      if (wanted.length !== this.previewAudio.length || wanted.some((track, index) => track !== this.previewAudio![index])) return undefined;
-      return this.previewPath;
-   }
-   /** One extraction at a time; `onChunk` streams completed peak ranges. */
-   startWaveform(
-      id: string,
-      requestId: string,
-      tracks: number[],
-      decodePath: string | undefined,
-      onChunk: (chunk: WaveformChunk) => void
-   ): Promise<WaveformResult | null> {
+   /** One extraction at a time; `onChunk` streams peak ranges as the engine finishes them. */
+   startWaveform(id: string, requestId: string, tracks: number[], onChunk: (chunk: WaveformChunk) => void): Promise<WaveformResult | null> {
       const source = this.get(id);
       this.cancelWaveform();
       this.wave = new AbortController();
       this.waveRequest = requestId;
-      this.waveBusy = false;
-      this.waveRegion = null;
       const signal = this.wave.signal;
       const pending = extractWaveform(
          source,
          tracks,
-         signal,
+         AbortSignal.any([signal, this.signal]),
          (chunk) => {
             if (!signal.aborted) onChunk(chunk);
          },
-         {
-            folder: join(this.previewFolder, "..", "waveforms"),
-            ...(decodePath ? { decodePath } : {}),
-            activity: (listener) => {
-               this.waveActivity = listener;
-               listener(this.waveBusy);
-               return () => {
-                  if (this.waveActivity === listener) this.waveActivity = null;
-               };
-            },
-            region: (listener) => {
-               this.waveRegionListener = listener;
-               if (this.waveRegion) listener(this.waveRegion.from, this.waveRegion.to);
-               return () => {
-                  if (this.waveRegionListener === listener) this.waveRegionListener = null;
-               };
-            },
-         }
+         this.waveformFolder
       );
       this.waveJobs.add(pending);
       const finished = () => {
@@ -324,16 +246,6 @@ export class SourceSession {
       };
       void pending.then(finished, finished);
       return pending;
-   }
-   waveformRegion(requestId: string, from: number, to: number): void {
-      if (requestId !== this.waveRequest) return;
-      this.waveRegion = { from, to };
-      this.waveRegionListener?.(from, to);
-   }
-   waveformActivity(requestId: string, busy: boolean): void {
-      if (requestId !== this.waveRequest) return;
-      this.waveBusy = busy;
-      this.waveActivity?.(busy);
    }
    async waitForWaveformIdle(): Promise<void> {
       await Promise.allSettled([...this.waveJobs]);
@@ -358,38 +270,16 @@ export class SourceSession {
    }
    private async protect(source: ProbedSource): Promise<void> {
       if (!this.snapshots) return;
-      const store = this.snapshots;
-      const protection = new Protection(store);
+      const protection = new Protection(this.snapshots);
       this.protections.set(source, protection);
       const original = await statOrNull(source.path).catch(() => null);
       if (!original || !sameFile(original, source)) return;
-      const instant = await store.instant(source.path, original).catch(() => null);
-      if (instant) {
-         this.adopt(source, protection, instant);
-         return;
-      }
-      const copying = new AbortController();
-      protection.copying = copying;
-      void store
-         .copy(source.path, original, copying.signal, () => performance.now() - this.activity < 1500)
-         .then((snapshot) => {
-            if (!snapshot) return;
-            if (!protection.active) {
-               store.retain(snapshot)();
-               return;
-            }
-            this.adopt(source, protection, snapshot);
-            if (this.source === source) this.report(source, this.fileStatus?.state ?? "present");
-         })
-         .catch(() => undefined)
-         .finally(() => {
-            if (protection.copying === copying) protection.copying = null;
-         });
+      const snapshot = await this.snapshots.instant(source.path, original).catch(() => null);
+      if (snapshot) this.adopt(source, protection, snapshot);
    }
    private adopt(source: ProbedSource, protection: Protection, snapshot: Snapshot): void {
       protection.adopt(snapshot);
       source.media = { path: snapshot.path, device: snapshot.device, inode: snapshot.inode, modified: snapshot.modified, kind: snapshot.kind };
-      if (this.mediaPaths.has(source.id)) this.mediaPaths.set(source.id, snapshot.path);
    }
    private watch(source: ProbedSource): void {
       this.report(source, "present", false);
@@ -450,7 +340,6 @@ export class SourceSession {
       source.name = basename(path);
       source.directory = dirname(path);
       source.fileIdentity = { device: info.dev, inode: info.ino };
-      if (!source.media) this.mediaPaths.set(source.id, path);
    }
    private report(source: ProbedSource, state: SourceFileStatus["state"], emit = true): SourceFileStatus {
       const status: SourceFileStatus = {
@@ -472,16 +361,9 @@ export class SourceSession {
       if (this.source) this.protections.get(this.source)?.drop();
       this.lifetime.abort();
       this.lifetime = new AbortController();
-      this.cancelPreview();
       this.cancelScrub();
       this.cancelWaveform();
-      this.previewAudio = null;
-      this.previewPath = null;
-      this.keys = null;
       this.source = null;
-      this.mediaPaths.clear();
-      for (const path of this.previewFiles) releasePreview(path);
-      this.previewFiles = [];
    }
    close(): void {
       this.opening.abort();

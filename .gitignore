@@ -8,3 +8,6 @@ build/.icons-cache
 test-results/
 *.tsbuildinfo
 .DS_Store
+
+# The media engine built against the system FFmpeg for development.
+native/build/

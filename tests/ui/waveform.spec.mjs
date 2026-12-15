@@ -59,7 +59,7 @@ async function trackFixture(profile) {
    return path;
 }
 
-test("prepared preview maps a higher source track, persists peaks and reuses them after restart", async ({ launchApp, profile }) => {
+test("maps a higher source track, persists peaks and reuses them after restart", async ({ launchApp, profile }) => {
    const path = await trackFixture(profile);
    await preferences(profile, { waveform: true, playbackAudio: { mode: "tracks", sourceTrackCount: 3, tracks: [{ position: 2, title: "", language: "" }] } });
    const app = await launchApp(profile, path);
@@ -68,10 +68,10 @@ test("prepared preview maps a higher source track, persists peaks and reuses the
    await painted(page).catch(async (error) => {
       console.log(
          await page.evaluate(() => ({
-            video: {
-               src: document.querySelector("video").currentSrc,
-               ready: document.querySelector("video").readyState,
-               seeking: document.querySelector("video").seeking,
+            player: {
+               src: document.querySelector(".player-surface").player.currentSrc,
+               ready: document.querySelector(".player-surface").player.readyState,
+               seeking: document.querySelector(".player-surface").player.seeking,
             },
             canvases: [...document.querySelectorAll(".clip-waveform")].map((c) => [c.width, c.height]),
          }))
@@ -80,17 +80,13 @@ test("prepared preview maps a higher source track, persists peaks and reuses the
          await app.evaluate(() =>
             globalThis.attacutTestIpc
                ? Object.fromEntries(
-                    ["waveform:start", "waveform:cancel", "waveform:activity", "preview:prepare"].map((key) => [
-                       key,
-                       [globalThis.attacutTestIpc.count(key), globalThis.attacutTestIpc.ready(key)],
-                    ])
+                    ["waveform:start", "waveform:cancel"].map((key) => [key, [globalThis.attacutTestIpc.count(key), globalThis.attacutTestIpc.ready(key)]])
                  )
                : null
          )
       );
       throw error;
    });
-   expect(await page.evaluate(() => document.querySelector("video").currentSrc)).not.toContain("tracks.mp4");
    await expect.poll(async () => (await readdir(join(profile, "waveforms")).catch(() => [])).filter((name) => name.endsWith(".wave")).length).toBe(1);
    const names = await readdir(join(profile, "waveforms"));
    const cache = await readFile(

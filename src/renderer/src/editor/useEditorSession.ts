@@ -16,8 +16,8 @@ import { useDesktopLifecycle } from "../lib/desktopLifecycle";
 import { errorText } from "../lib/errors";
 import { usePlayback } from "../playback/usePlayback";
 import { resolveAudioSelection } from "../playback/audioSelection";
-import { nativeAudioCodecs, needsConvertedVideo } from "../playback/codecs";
 import { captureFrame } from "../lib/stageStep";
+import { frameTime, sourceFrames } from "../lib/frames";
 import type { StageStep } from "../lib/stageStep";
 
 export interface OpeningEditor {
@@ -92,8 +92,8 @@ export function useEditorSession({
       const name = projectName ?? source?.name;
       void window.desktop.setWindowTitle(name ? `${projectDirty ? "* " : ""}${name} - AttaCut` : "AttaCut").catch(() => {});
    }, [source, projectName, projectDirty]);
-   const player = usePlayback({ source, preferences, setPreferences, setError: showError });
-   const { setPlaying, playback, setAudioIndices, videoRef, clock, seeker, scrubber, preparePreview } = player;
+   const player = usePlayback({ source, preferences, setPreferences });
+   const { setPlaying, playback, setAudioIndices, video, clock, seeker, scrubber } = player;
    const openSequence = useRef(0);
    const replacingSourceId = useRef<string | null>(null);
    const sourceRef = useRef(source);
@@ -185,7 +185,8 @@ export function useEditorSession({
       const outgoing = direction
          ? loadingRef.current
             ? captureFrame(document.querySelector<HTMLImageElement>(".loading-overlay [data-stage-poster]"))
-            : (captureFrame(videoRef.current) ?? captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
+            : ((video.readyState >= 2 ? captureFrame(video.canvas) : null) ??
+              captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
          : null;
       // Save the outgoing video first, so reopening the same file sees its latest edit.
       const leavingView = currentView();
@@ -240,7 +241,7 @@ export function useEditorSession({
                ? saved
                : undefined;
          if (saved && !validSaved) setError({ text: "The original file was changed. Your timeline was reset.", tone: "warning" });
-         videoRef.current?.pause();
+         playback.pause();
          scrubber.reset();
          player.setSpeed(1);
          const view = validSaved?.view;
@@ -255,25 +256,17 @@ export function useEditorSession({
             const clips = documentRef.current.clips;
             const ending = clips.some((clip) => Math.abs(clip.end - time) < 0.0001);
             const starting = clips.some((clip) => Math.abs(clip.start - time) < 0.0001);
-            return window.desktop.frameTime(media.id, time, direction ?? (ending && !starting ? -1 : 0));
+            return frameTime(media, time, direction ?? (ending && !starting ? -1 : 0));
          });
-         playback.source(media);
-         // Chromium stalls on some sources instead of failing, and a late error would race the converted preview below, so skip the native attempt.
-         const converted = needsConvertedVideo(media);
-         if (converted) playback.suspend();
+         playback.source(media, openedAt);
+         void sourceFrames(media).catch(() => undefined);
          onDocumentReset();
          clock.set(openedAt);
          setPlaying(false);
          if (autoPlay) playback.request(false);
          const sourceAudio = audioStreams(media);
          const selectedAudio = resolveAudioSelection(sourceAudio, playbackAudio);
-         const firstAudio = sourceAudio.find((stream) => selectedAudio.includes(stream.index));
-         // Chromium may silently omit an unsupported audio track while playing video.
-         const needsAudioPreview = selectedAudio.length > 1 || (!!firstAudio && !nativeAudioCodecs.has(firstAudio.codec));
          setAudioIndices(selectedAudio);
-         // These recordings take their waveform from the prepared preview, which is compact and indexed, not a slow scan of the source.
-         if (converted) void preparePreview(media, selectedAudio, true);
-         else if (needsAudioPreview) void preparePreview(media, selectedAudio);
          dispatch({
             type: "load",
             document: validSaved ? { clips: validSaved.clips, selectedId: validSaved.selectedId } : newDocument(media.duration),
@@ -400,7 +393,7 @@ export function useEditorSession({
       neighborsRef.current = null;
       setNeighbors(null);
       neighborSequence.current++;
-      videoRef.current?.pause();
+      playback.pause();
       scrubber.stop();
       scrubber.reset();
       setSource(null);
@@ -450,7 +443,7 @@ export function useEditorSession({
          const current = sourceRef.current;
          if (!current || current.id !== updated.sourceId) return;
          if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path)) void openPath(current.path, { confirm: false });
-         else playback.source(current);
+         else playback.source(current, clock.get());
       },
       onOpenFile: (path) => {
          void openPath(path);
@@ -532,18 +525,13 @@ export function useEditorSession({
    const beforeSourceReplace = async () => {
       if (!source) return;
       replacingSourceId.current = source.id;
-      playback.suspend();
+      playback.release();
       scrubber.stop();
-      await Promise.all([window.desktop.cancelPreview(), window.desktop.cancelScrub()]);
-      const video = videoRef.current;
-      video?.pause();
-      video?.removeAttribute("src");
-      video?.load();
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await window.desktop.cancelScrub();
    };
    const sourceReplaceStartFailed = () => {
       replacingSourceId.current = null;
-      if (source) playback.source(source);
+      if (source) playback.source(source, clock.get());
    };
    return {
       source,

@@ -5,7 +5,7 @@ import { ExportService } from "../../src/main/exports.ts";
 import type { PlanRequest } from "../../src/shared/types.ts";
 import { probeSource, sourceKeyframes } from "../../src/main/media/probe.ts";
 import type { ProbedSource } from "../../src/main/media/probe.ts";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 import { verifyLosslessPackets } from "../../src/main/media/verify.ts";
 
 // Export options from the export panel's Format field and Advanced section, on real media.

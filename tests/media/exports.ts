@@ -7,7 +7,7 @@ import { ExportService } from "../../src/main/exports.ts";
 import { packetsAround, probeSource } from "../../src/main/media/probe.ts";
 import { resolveFrameTime } from "../../src/shared/frames.ts";
 import { exportFrame } from "../../src/main/media/frame.ts";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 import { ssimScore } from "./compare.ts";
 
 const source = await probeSource(resolve("work/fixture.mp4"));

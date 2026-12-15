@@ -2,13 +2,13 @@
 
 AttaCut bundles third-party software to do its job. The licenses below apply to those components only — they do not change what you can do with the videos you edit.
 
-## FFmpeg and ffprobe
+## FFmpeg
 
-Released builds bundle ffmpeg and ffprobe built from source by `scripts/build-media.sh`, from the sources pinned in `scripts/media-sources.json`: FFmpeg 8.1.3 with x264, x265, libvpx, libaom, dav1d, zimg, zlib, Opus, Ogg, Vorbis and LAME. FFmpeg is built with `--enable-gpl`, so the executables are distributed under the GNU General Public License, version 2 or later. Each library keeps its own license.
+Released builds bundle AttaCut's media engine, `attacut-media`, whose source is in `native/`. It links FFmpeg's libraries built from source by `scripts/build-media.sh`, from the sources pinned in `scripts/media-sources.json`: FFmpeg 8.1.3 with x264, x265, libvpx, libaom, dav1d, zimg, zlib, Opus, Ogg, Vorbis and LAME. FFmpeg is built with `--enable-gpl`, so the engine is distributed under the GNU General Public License, version 2 or later. Each library keeps its own license.
 
-Every GitHub release carries `AttaCut-sources.zip`, which holds the exact source archives and the build recipe for that release's executables. The complete license texts ship with the app as `resources/media/ffmpeg-LICENSE.txt`, and `resources/media/provenance.json` records the versions, configuration and hashes.
+Every GitHub release carries `AttaCut-sources.zip`, which holds the exact source archives and the build recipe for that release's engine. The complete license texts ship with the app as `resources/media/LICENSE.txt`, and `resources/media/provenance.json` records the engine's version and hash.
 
-Local development builds may use any FFmpeg the developer supplies. Those builds are not distributed.
+Local development builds may link any FFmpeg the developer supplies. Those builds are not distributed.
 
 ## JavaScript packages
 

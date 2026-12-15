@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, appendFile, readdir, chmod, rename, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { mediaArchives } from "./media-lock.ts";
+import { ensureEngine } from "./engine.ts";
 
 async function archiveMatches(path: string, sha256: string): Promise<boolean> {
    try {
@@ -99,26 +100,30 @@ export async function provisionMedia({ quiet = false } = {}): Promise<MediaPaths
    return publish(await findBinaries(target), quiet);
 }
 
-export async function localMediaEnv(): Promise<Partial<MediaPaths>> {
-   if (process.env["FFMPEG_PATH"] || process.env["FFPROBE_PATH"]) return {};
-   if (!mediaArchives[`${process.platform}-${process.arch}`]) return {};
+export async function localMediaEnv(): Promise<Partial<MediaPaths> & { ATTACUT_MEDIA_PATH: string }> {
+   const engine = { ATTACUT_MEDIA_PATH: ensureEngine() };
+   if (process.env["FFMPEG_PATH"] || process.env["FFPROBE_PATH"]) return engine;
+   if (!mediaArchives[`${process.platform}-${process.arch}`]) return engine;
    const paths = await provisionMedia({ quiet: true });
    console.log(`Using pinned FFmpeg from ${paths.FFMPEG_PATH}. Set FFMPEG_PATH and FFPROBE_PATH to choose another build.`);
-   return paths;
+   return { ...paths, ...engine };
 }
 
 /**
- * CI uses the ffmpeg and ffprobe that scripts/build-media.sh built from source, which
- * are the ones releases ship. The pinned downloads above serve local development only.
+ * CI uses the engine media.yml linked against the libav scripts/build-media.sh built, which
+ * releases ship, with the ffmpeg and ffprobe from the same build for the test suites. The
+ * pinned downloads above serve local development only, next to the engine in native/build.
  */
-export async function useBuiltMedia(directory: string): Promise<{ FFMPEG_PATH: string; FFPROBE_PATH: string }> {
-   const paths = {} as { FFMPEG_PATH: string; FFPROBE_PATH: string };
-   for (const name of ["ffmpeg", "ffprobe"] as const) {
-      const path = resolve(directory, `${name}${process.platform === "win32" ? ".exe" : ""}`);
+export async function useBuiltMedia(directory: string): Promise<MediaPaths & { ATTACUT_MEDIA_PATH: string }> {
+   const extension = process.platform === "win32" ? ".exe" : "";
+   const paths = {
+      FFMPEG_PATH: resolve(directory, `ffmpeg${extension}`),
+      FFPROBE_PATH: resolve(directory, `ffprobe${extension}`),
+      ATTACUT_MEDIA_PATH: resolve(directory, `attacut-media${extension}`),
+   };
+   for (const [variable, path] of Object.entries(paths)) {
       if (process.platform !== "win32") await chmod(path, 0o755);
-      execFileSync(path, ["-version"], { stdio: "ignore" });
-      const variable = name === "ffmpeg" ? "FFMPEG_PATH" : "FFPROBE_PATH";
-      paths[variable] = path;
+      execFileSync(path, [variable === "ATTACUT_MEDIA_PATH" ? "--check" : "-version"], { stdio: "ignore" });
       if (process.env["GITHUB_ENV"]) await appendFile(process.env["GITHUB_ENV"], `${variable}=${path}\n`);
       console.log(`${variable}=${path}`);
    }

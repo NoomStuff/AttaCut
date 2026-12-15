@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { primaryVideo } from "../../src/shared/types";
-import { runMedia, ffmpegBase } from "../../src/main/media/process";
+import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe";
 import { analyzeCut, exportCut } from "../../src/main/media/cut";
 import { exportCombined } from "../../src/main/media/combine";

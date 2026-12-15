@@ -1,52 +1,20 @@
 import { constants } from "node:fs";
 import type { Stats } from "node:fs";
-import { copyFile, link, mkdir, open, readdir, readFile, rm, rmdir, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, readFile, rm, rmdir, stat, utimes, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { dirname, extname, join, parse, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { SourceMedia } from "./probe.ts";
 import { removeTemporary } from "./publish.ts";
 
-export type Snapshot = SourceMedia & { kind: "link" | "clone" | "copy" };
-
-/** A background copy must leave the larger of 5 GiB or 10% of the drive free. */
-function copyReserve(total: number): number {
-   return Math.max(5 * 1024 ** 3, total * 0.1);
-}
-
-async function copyGently(from: string, to: string, signal: AbortSignal, busy: () => boolean): Promise<void> {
-   const input = await open(from, "r");
-   try {
-      const output = await open(to, "wx");
-      try {
-         const buffer = Buffer.allocUnsafe(4 * 1024 * 1024);
-         for (let position = 0; ;) {
-            signal.throwIfAborted();
-            if (busy()) await delay(250, undefined, { signal });
-            const { bytesRead } = await input.read(buffer, 0, buffer.length, position);
-            if (!bytesRead) return;
-            await output.write(buffer, 0, bytesRead, position);
-            position += bytesRead;
-         }
-      } finally {
-         await output.close();
-      }
-   } finally {
-      await input.close();
-   }
-}
-
-function sameContent(info: Stats, original: Stats): boolean {
-   return info.size === original.size && info.mtimeMs === original.mtimeMs;
-}
+export type Snapshot = SourceMedia & { kind: "link" | "clone" };
 
 /** The highest folder on the same volume as `path`, or null for network shares. */
 export async function volumeRoot(path: string, device: number): Promise<string | null> {
    const full = resolve(path);
    if (process.platform === "win32") {
       const root = parse(full).root;
-      // Hard links over SMB are unreliable, and a background copy covers those sources.
+      // Hard links over SMB are unreliable.
       return /^[a-z]:\\$/i.test(root) ? root : null;
    }
    let current = dirname(full);
@@ -61,8 +29,8 @@ export async function volumeRoot(path: string, device: number): Promise<string |
 
 /**
  * Keeps a private, unchanging view of each open source: a hard link or copy-on-write clone on the
- * source's volume when the filesystem allows it, otherwise a background copy into app data.
- * The original can then move, change, or be replaced by an export without breaking the edit.
+ * source's volume. The original can then move or be deleted without breaking the edit. Volumes
+ * without either keep reading the original, and the session reports when it goes missing.
  */
 export class SnapshotStore {
    private readonly folder: string;
@@ -96,28 +64,6 @@ export class SnapshotStore {
       } catch {
          await rm(target, { force: true }).catch(() => undefined);
          await this.removeEmpty(folder);
-         return null;
-      }
-   }
-
-   /**
-    * A full copy, made only when it leaves room on that drive. The copy slows while `busy`
-    * reports playback or scrubbing, so it does not compete for a slow drive.
-    */
-   async copy(path: string, original: Stats, signal: AbortSignal, busy: () => boolean = () => false): Promise<Snapshot | null> {
-      await this.swept;
-      await mkdir(this.folder, { recursive: true });
-      const space = await statfs(this.folder).catch(() => null);
-      if (!space || space.bavail * space.bsize - original.size < copyReserve(space.blocks * space.bsize)) return null;
-      const target = join(this.folder, `${randomUUID()}${extname(path)}`);
-      try {
-         await copyGently(path, target, signal, busy);
-         const after = await stat(path);
-         if (!sameContent(after, original) || after.ino !== original.ino) throw new Error("The original changed while it was copied.");
-         await utimes(target, original.atime, original.mtime);
-         return await this.adopt(target, "copy", original);
-      } catch {
-         await removeTemporary(target).catch(() => undefined);
          return null;
       }
    }

@@ -12,7 +12,7 @@ test("a file that cannot go to the Recycle Bin is never replaced", async ({ laun
    const page = await app.firstWindow();
    await waitForVideo(page);
    const request = await page.evaluate((directory) => {
-      const sourceId = decodeURIComponent(new globalThis.URL(document.querySelector("video").currentSrc).pathname.slice(1));
+      const sourceId = document.querySelector(".player-surface").player.source.id;
       return { sourceId, directory, mode: "combined", name: "kept", items: [{ name: "kept", clip: { id: "part", color: 0, start: 1, end: 4 } }] };
    }, profile);
    const destinations = await page.evaluate((value) => globalThis.desktop.checkExportDestinations(value), request);

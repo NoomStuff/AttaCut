@@ -33,21 +33,20 @@ for (const variant of variants) {
          const path = resolve(process.env.ATTACUT_PERFORMANCE_VIDEO ?? "work/fixture.mp4");
          const measurements = [];
          for (let run = 0; run < 6; run++) {
-            const previousUrl = await page.evaluate(() => document.querySelector("video")?.getAttribute("src") ?? null);
-            await page.evaluate(() => {
-               globalThis.openingTiming = { started: globalThis.performance.now(), decodedMs: null };
-               document.addEventListener(
-                  "loadeddata",
-                  () => {
-                     globalThis.openingTiming.decodedMs = globalThis.performance.now() - globalThis.openingTiming.started;
-                  },
-                  { capture: true, once: true }
-               );
-            });
+            const previousId = await page.evaluate(() => document.querySelector(".player-surface")?.player?.source?.id ?? null);
+            await page.evaluate((previousId) => {
+               const timing = (globalThis.openingTiming = { started: globalThis.performance.now(), decodedMs: null });
+               const watch = () => {
+                  const player = document.querySelector(".player-surface")?.player;
+                  if (player?.source && player.source.id !== previousId && player.readyState >= 4)
+                     timing.decodedMs = globalThis.performance.now() - timing.started;
+                  else globalThis.requestAnimationFrame(watch);
+               };
+               watch();
+            }, previousId);
             const started = performance.now();
             await app.evaluate(({ BrowserWindow }, path) => BrowserWindow.getAllWindows()[0].webContents.send("app:open-file", path), path);
-            await expect(page.locator(".player-stage video")).toHaveAttribute("src", /media:\/\/source\//);
-            await expect.poll(() => page.locator(".player-stage video").getAttribute("src")).not.toBe(previousUrl);
+            await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface")?.player?.source?.id ?? null)).not.toBe(previousId);
             await waitForVideo(page);
             await expect(page.getByRole("slider", { name: "Clip 1 start", exact: true })).toBeVisible();
             await expect(page.getByRole("textbox", { name: "Clip start", exact: true })).toBeEditable();
@@ -151,7 +150,7 @@ for (const variant of variants) {
             // Move inside it before asking for its contextual editing fields.
             const bounds = await page.locator(".timeline-viewport").boundingBox();
             await page.mouse.click(bounds.x + bounds.width * (0.8 / 18), bounds.y + 36);
-            await page.waitForFunction(() => Math.abs(document.querySelector("video").currentTime - 0.8) < 0.05);
+            await page.waitForFunction(() => Math.abs(document.querySelector(".player-surface").player.currentTime - 0.8) < 0.05);
             await page.getByRole("textbox", { name: "Clip start", exact: true }).fill(`00:00.${String(run + 1)}0`);
             await page.getByRole("textbox", { name: "Clip start", exact: true }).press("Tab");
             await app.close();

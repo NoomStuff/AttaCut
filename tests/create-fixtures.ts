@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { runMedia, ffmpegBase } from "../src/main/media/process.ts";
+import { runMedia, ffmpegBase } from "./media-cli.ts";
 
 await mkdir("work", { recursive: true });
 await runMedia("ffmpeg", [

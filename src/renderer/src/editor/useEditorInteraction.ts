@@ -19,7 +19,7 @@ export function useEditorInteraction({
    onError: (message: string) => void;
 }) {
    const { source, editor, documentRef, dispatch, preferences } = session;
-   const { clock, seeker, scrubber, playback, videoRef, muted } = session.player;
+   const { clock, seeker, scrubber, playback, video, muted } = session.player;
    const showError = onError;
    const [trimAnimating, setTrimAnimating] = useState(false);
    const trimTimer = useRef(0);
@@ -66,12 +66,12 @@ export function useEditorInteraction({
          refreshPriority();
       }
       playback.previewEnd = null;
-      const resume = preferences.keepPlaying && playback.reachedEnd && !trimmingRef.current && !!videoRef.current?.paused && target < source.duration - 0.05;
+      const resume = preferences.keepPlaying && playback.reachedEnd && !trimmingRef.current && video.paused && target < source.duration - 0.05;
       playback.reachedEnd = false;
       if (resume) playback.request(true);
       seeker.seek(target, preferences.keepPlaying, glide, side ? (side === "end" ? -1 : 0) : undefined);
       // Playing video already has audio, so scrub bursts only run while paused.
-      if (!resume && videoRef.current?.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
+      if (!resume && video.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
    };
    const alignResolvedBoundary = useCallback(
       (times: Map<number, number>) => {
@@ -81,13 +81,13 @@ export function useEditorInteraction({
             pendingBoundary.current = null;
             refreshPriority();
          }
-         if (actual === undefined || actual === requested || !videoRef.current?.paused || trimmingRef.current) return;
+         if (actual === undefined || actual === requested || !video.paused || trimmingRef.current) return;
          const ending = documentRef.current.clips.some((clip) => clip.end === requested);
          const starting = documentRef.current.clips.some((clip) => clip.start === requested);
          // End previews still show the last kept frame, so the timeline stays at the accepted cutoff.
          seeker.seek(actual, playback.get().intent !== "paused", false, ending && !starting ? -1 : 0);
       },
-      [clock, seeker, playback, videoRef, documentRef]
+      [clock, seeker, playback, video, documentRef]
    );
    useFrameBoundaries(source, editor.document, dispatch, showError, alignResolvedBoundary);
    const frameStep = 1 / ((source && primaryVideo(source)?.frameRate) || 100);

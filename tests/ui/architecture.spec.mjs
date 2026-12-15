@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { appEnv, test, waitForVideo } from "./app.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
@@ -69,29 +69,24 @@ test("local diagnostics save through the real bridge without recording filenames
       })
       .toBe(true);
    expect(report.appVersion).toMatch(/^\d+\.\d+\.\d+/);
-   expect(report.tools.ffmpeg).toMatch(/^ffmpeg version/);
+   expect(report.tools.engine).toMatch(/^attacut-media .*FFmpeg/);
    expect(report.media.container).toBe(".mp4");
    expect(report.operations.some((event) => event.action === "source:open")).toBe(true);
    expect(JSON.stringify(report)).not.toContain("fixture.mp4");
    expect(JSON.stringify(report)).not.toContain(profile);
 });
 
-test("a second process preserves active cache files and forwards file opens", async ({ launchApp, profile }) => {
+test("a second process forwards file opens", async ({ launchApp, profile }) => {
    const app = await launchApp(profile, resolve("work/fixture.mp4"));
    const page = await app.firstWindow();
    // Instance forwarding needs an open source, not a decoded video frame.
    await expect(page.locator(".title-filename")).toContainText("fixture.mp4");
    await expect(page.locator(".clip-range:not(.exiting)")).toHaveCount(1);
-   const previewFolder = resolve(profile, "previews");
-   await mkdir(previewFolder, { recursive: true });
-   const marker = resolve(previewFolder, "active-preview-marker");
-   await writeFile(marker, "owned by the first process");
    const executable = await app.evaluate(({ app }) => app.getPath("exe"));
    const args = process.env.ATTACUT_EXECUTABLE ? [] : [resolve(".")];
    if (process.env.CI && process.platform === "linux") args.push("--no-sandbox");
    const options = { env: { ...appEnv, ATTACUT_HIDDEN: "1", ATTACUT_USER_DATA: profile, ATTACUT_OPEN_FILE: "" }, timeout: 20000, windowsHide: true };
    await promisify(execFile)(executable, args, options);
-   expect(await readFile(marker, "utf8")).toBe("owned by the first process");
    await expect(page.locator(".title-filename")).toContainText("fixture.mp4");
    await promisify(execFile)(executable, [...args, "fixture.mkv"], { ...options, cwd: resolve("work") });
    await expect(page.locator(".title-filename")).toContainText("fixture.mkv");

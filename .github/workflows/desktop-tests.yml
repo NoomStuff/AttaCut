@@ -27,7 +27,14 @@ permissions:
    contents: read
 
 jobs:
+   media:
+      uses: ./.github/workflows/media.yml
+      with:
+         candidate_sha: ${{ inputs.revision }}
+         target: ${{ fromJSON('{"win32-x64":"win-x64","darwin-x64":"mac-x64","darwin-arm64":"mac-arm64","linux-x64":"linux-x64","linux-arm64":"linux-arm64"}')[inputs.target] }}
+
    desktop:
+      needs: media
       runs-on: ${{ fromJSON('{"win32-x64":"windows-2025","darwin-x64":"macos-15-intel","darwin-arm64":"macos-15","linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm"}')[inputs.target] }}
       timeout-minutes: 90
       env:
@@ -49,9 +56,12 @@ jobs:
               echo "Runner $RUNNER_NAME, $RUNNER_OS, $RUNNER_ARCH, $RUNNER_ENVIRONMENT" >> source-revision.txt
          - uses: ./.github/actions/setup
            with:
-              media: "true"
               builder: "true"
-         - run: bun scripts/provision-media.ts
+         - uses: actions/download-artifact@v8
+           with:
+              name: media-${{ fromJSON('{"win32-x64":"win-x64","darwin-x64":"mac-x64","darwin-arm64":"mac-arm64","linux-x64":"linux-x64","linux-arm64":"linux-arm64"}')[inputs.target] }}
+              path: work/media-build
+         - run: bun scripts/provision-media.ts --from work/media-build
          - name: Run desktop suite on Windows or macOS
            if: runner.os != 'Linux'
            env:

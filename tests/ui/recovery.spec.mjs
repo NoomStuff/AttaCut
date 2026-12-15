@@ -44,18 +44,14 @@ test("planned export refuses a source changed in place", async ({ launchApp, pro
    const page = await app.firstWindow();
    await waitForVideo(page);
    const plan = await page.evaluate(async (directory) => {
-      const sourceId = decodeURIComponent(new globalThis.URL(document.querySelector("video").currentSrc).pathname.slice(1));
+      const sourceId = document.querySelector(".player-surface").player.source.id;
       return globalThis.desktop.planExport({ sourceId, directory, items: [{ name: "refused", clip: { id: "whole", color: 0, start: 0, end: 18 } }] });
    }, profile);
    const existing = join(profile, "preserved.mp4");
    await writeFile(existing, "existing video");
    // Windows can retain the decoder's file handle after the initial frame.
    // Stop that reader while keeping the real source and export plan in app state.
-   await page.locator("video").evaluate((video) => {
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-   });
+   await page.evaluate(() => document.querySelector(".player-surface").player.release());
    await expect
       .poll(async () => {
          try {

@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { probeSource } from "../../src/main/media/probe";
 import { detectBlack, detectSceneCuts, detectSilence } from "../../src/main/media/scenes";
-import { ffmpegBase, runMedia } from "../../src/main/media/process";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
 
 await mkdir("work/scenes", { recursive: true });
 for (const offset of [0, 7, 36007]) {

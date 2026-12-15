@@ -25,18 +25,10 @@ function play(node: Element | null, keyframes: Keyframe[], duration: number, ste
    return animation;
 }
 
-export function captureFrame(element: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | null): HTMLCanvasElement | null {
+export function captureFrame(element: HTMLImageElement | HTMLCanvasElement | null): HTMLCanvasElement | null {
    if (!element) return null;
    const [width, height] =
-      element instanceof HTMLVideoElement
-         ? element.readyState >= 2
-            ? [element.videoWidth, element.videoHeight]
-            : [0, 0]
-         : element instanceof HTMLImageElement
-           ? element.complete
-              ? [element.naturalWidth, element.naturalHeight]
-              : [0, 0]
-           : [element.width, element.height];
+      element instanceof HTMLImageElement ? (element.complete ? [element.naturalWidth, element.naturalHeight] : [0, 0]) : [element.width, element.height];
    if (!width || !height) return null;
    const scale = Math.min(1, 1920 / width, 1080 / height);
    const canvas = document.createElement("canvas");

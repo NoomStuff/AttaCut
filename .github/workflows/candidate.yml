@@ -47,8 +47,11 @@ jobs:
            with:
               name: media-${{ inputs.target }}
               path: work/media-build/${{ inputs.target }}
-         - name: Use the ffmpeg and ffprobe built from source
+         - name: Use the engine, ffmpeg and ffprobe built from source
            run: bun scripts/provision-media.ts --from work/media-build/${{ inputs.target }}
+         - name: Keep the test media tools with the candidate
+           shell: bash
+           run: mkdir -p work/media-tools && cp work/media-build/${{ inputs.target }}/ff{mpeg,probe}* work/media-tools/
          - name: Package
            run: ${{ runner.os == 'Windows' && 'bun run dist:win:all' || runner.os == 'macOS' && 'bun run dist:mac:all' || 'bun run dist' }}
            env:
@@ -85,12 +88,14 @@ jobs:
          - name: Create fixtures before installed and launcher checks
            run: bun tests/create-fixtures.ts
            env:
-              FFMPEG_PATH: ${{ github.workspace }}/resources/media/ffmpeg${{ runner.os == 'Windows' && '.exe' || '' }}
-              FFPROBE_PATH: ${{ github.workspace }}/resources/media/ffprobe${{ runner.os == 'Windows' && '.exe' || '' }}
+              FFMPEG_PATH: ${{ github.workspace }}/work/media-tools/ffmpeg${{ runner.os == 'Windows' && '.exe' || '' }}
+              FFPROBE_PATH: ${{ github.workspace }}/work/media-tools/ffprobe${{ runner.os == 'Windows' && '.exe' || '' }}
          - name: Verify packaged media, installer, in-app update and editor workflows
            run: bun run verify:package
            env:
               ATTACUT_PACKAGE_SMOKE: ${{ inputs.smoke && '1' || '' }}
+              FFMPEG_PATH: ${{ github.workspace }}/work/media-tools/ffmpeg${{ runner.os == 'Windows' && '.exe' || '' }}
+              FFPROBE_PATH: ${{ github.workspace }}/work/media-tools/ffprobe${{ runner.os == 'Windows' && '.exe' || '' }}
          - name: Record successful verification of unchanged candidate
            run: bun scripts/ci-stage.ts receipt ${{ inputs.target }}
          - uses: actions/upload-artifact@v7

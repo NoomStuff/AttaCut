@@ -22,7 +22,7 @@ test("edit, export and restore the selected ranges", async ({ launchApp, profile
    await end.press("Tab");
    await page.locator(".title-filename").click();
    await page.keyboard.press("Shift+ArrowLeft");
-   await page.waitForFunction(() => Math.abs(document.querySelector("video").currentTime - 9.7) < 0.01);
+   await page.waitForFunction(() => Math.abs(document.querySelector(".player-surface").player.currentTime - 9.7) < 0.01);
    await page.keyboard.press("s");
    const second = page.getByRole("slider", { name: "Clip 2 start", exact: true });
    await expect.poll(async () => Number(await second.getAttribute("aria-valuenow"))).toBeCloseTo(9.7, 6);

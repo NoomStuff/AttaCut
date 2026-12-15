@@ -127,15 +127,12 @@ export default function App() {
       setMuted,
       playback,
       playbackState,
-      url,
-      preparing,
       playWhenReady,
       audioIndices,
-      videoRef,
+      video,
       clock,
       seeker,
       scrubber,
-      preparePreview,
       changeAudio,
       feedback,
       stepVolume,
@@ -165,16 +162,13 @@ export default function App() {
    }, [source]);
    const recent = useRecentFiles();
    useEffect(() => {
-      if (!ready || loading || preparing) return;
+      if (!ready || loading) return;
       return prefetchModules([loadSettingsPanel, loadFramePanel, loadHelpPanel, loadAboutPanel]);
-   }, [ready, loading, preparing]);
-   const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, preparing, videoRef, onError: showError });
+   }, [ready, loading]);
+   const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: showError });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showError });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
-   const waveformMediaId = url.startsWith("media://source/") ? decodeURIComponent(new URL(url).pathname.slice(1)) : null;
-   // Hold the waveform decode while a preview prepares, so it does not compete for disk and CPU. Then decode from the compact preview. A failed or skipped preparation decodes the source itself.
-   const waveformDecodeId = source && (preparing ? null : waveformMediaId && waveformMediaId !== source.id ? waveformMediaId : source.id);
-   const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, decodeMediaId: waveformDecodeId, videoRef, seeker });
+   const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, video });
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
    const closePanel = () => setPanel((current) => (current === panel ? null : current));
@@ -296,7 +290,7 @@ export default function App() {
                         source={source}
                         seeker={seeker}
                         state={playbackState}
-                        videoRef={videoRef}
+                        video={video}
                         playback={playback}
                         clock={clock}
                         clips={editor.document.clips}
@@ -320,18 +314,9 @@ export default function App() {
                               scrubber.stop();
                            }
                         }}
-                        onAudioFallback={() => void preparePreview(source, audioIndices, playback.get().transcode, playback.get().intent !== "paused")}
                         onFailure={() => {
-                           if (!source) return;
-                           const requested = playback.get().intent !== "paused";
-                           if (requested) playback.request(true);
-                           if (playback.get().transcode) {
-                              if (session.player.abandonStream(source, audioIndices)) return;
-                              playback.fail();
-                              showError("This video could not be played, but it can still be exported.");
-                              return;
-                           }
-                           void preparePreview(source, audioIndices, true, requested);
+                           playback.fail();
+                           showError("This video could not be played, but it can still be exported.");
                         }}
                         feedback={feedback}
                         onStepVolume={stepVolume}
@@ -459,7 +444,7 @@ export default function App() {
                {panel === "frame" && source && (
                   <FramePanel
                      source={source}
-                     videoRef={videoRef}
+                     video={video}
                      clock={clock}
                      seeker={seeker}
                      preferences={preferences}
