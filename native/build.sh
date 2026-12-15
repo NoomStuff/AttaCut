@@ -34,7 +34,9 @@ if [[ -n "$sdk" ]]; then
       flags+=(-mmacosx-version-min=12.0)
       link+=(-mmacosx-version-min=12.0 -lc++)
    else
-      link+=(-static-libgcc -static-libstdc++ -lstdc++)
+      # The cc driver ignores -static-libstdc++, so the C++ runtime that codec libraries need is linked statically by hand.
+      for i in "${!link[@]}"; do [[ "${link[$i]}" == -lstdc++ ]] && unset 'link[i]'; done
+      link+=(-static-libgcc -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic)
    fi
 else
    read -r -a cflags <<< "$(pkg-config --cflags $libraries)"
