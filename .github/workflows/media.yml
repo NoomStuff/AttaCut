@@ -54,7 +54,13 @@ jobs:
               FULL: ${{ steps.built.outputs.cache-hit != 'true' }}
            run: |
               if [ "$RUNNER_OS" = macOS ]; then
-                 if [ "$FULL" = true ]; then brew install nasm meson ninja autoconf automake libtool pkg-config; else brew install pkg-config; fi
+                 # Intel runners get no bottles, so upgrading installed formulae rebuilds cmake and Python from source.
+                 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+                 if [ "$FULL" = true ]; then
+                    brew install nasm autoconf automake libtool pkg-config
+                    python3 -m pip install --user --break-system-packages meson ninja
+                    echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+                 else brew install pkg-config; fi
               else
                  sudo apt-get update
                  if [ "$FULL" = true ]; then sudo apt-get install -y nasm meson ninja-build autoconf automake libtool pkg-config cmake xz-utils; else sudo apt-get install -y pkg-config; fi
