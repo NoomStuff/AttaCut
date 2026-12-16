@@ -15,6 +15,8 @@ export class VideoFeed {
    readonly frames: VideoFrame[] = [];
    done = false;
    error: Error | null = null;
+   /** Whether the platform decoder refused the packets, rather than the source failing to arrive. */
+   decodeFailed = false;
    /** The newest frame time the decoder produced, in source ticks. */
    decoded = -Infinity;
    private readonly abort = new AbortController();
@@ -77,7 +79,7 @@ export class VideoFeed {
             if (this.frames.length > 1 && this.frames.at(-2)!.timestamp > frame.timestamp) this.frames.sort((a, b) => a.timestamp - b.timestamp);
             this.onChange();
          },
-         error: (error) => this.fail(error),
+         error: (error) => this.fail(error, true),
       });
       decoder.addEventListener("dequeue", () => {
          if (!this.full()) this.release();
@@ -86,9 +88,10 @@ export class VideoFeed {
       return decoder;
    }
 
-   private fail(error: unknown): void {
+   private fail(error: unknown, decoding: boolean): void {
       if (this.disposed || this.error) return;
       this.error = error instanceof Error ? error : new Error(String(error));
+      this.decodeFailed = decoding;
       this.onChange();
    }
 
@@ -123,7 +126,8 @@ export class VideoFeed {
          this.done = true;
          this.onChange();
       } catch (error) {
-         if (!this.disposed) this.fail(error);
+         // WebCodecs throws DOMExceptions; a failed or interrupted read is a TypeError or plain Error.
+         if (!this.disposed) this.fail(error, error instanceof DOMException);
       }
    }
 }

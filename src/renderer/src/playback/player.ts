@@ -72,6 +72,7 @@ export class VideoPlayer extends EventTarget {
    private context2d = this.canvas.getContext("2d", { alpha: false, desynchronized: false })!;
    private generation = 0;
    private mode: FeedMode = "copy";
+   private feedRetried = false;
    private config: VideoDecoderConfig | null = null;
    private feed: VideoFeed | null = null;
    /** Ticks of the picture on the canvas, or null before the first. */
@@ -230,6 +231,7 @@ export class VideoPlayer extends EventTarget {
       this.readyState = 0;
       this.duration = NaN;
       this.error = null;
+      this.feedRetried = false;
       this.shown = null;
       this.target = null;
       this.position = 0;
@@ -299,6 +301,7 @@ export class VideoPlayer extends EventTarget {
       else if (this.turn === 270) context.setTransform(0, -1, 1, 0, 0, width);
       context.drawImage(frame, 0, 0, width, height);
       this.shown = frame.timestamp;
+      this.feedRetried = false;
       this.frameTime = this.seconds(frame.timestamp);
       this.emit("frame");
    }
@@ -330,12 +333,14 @@ export class VideoPlayer extends EventTarget {
       const feed = this.feed;
       if (!feed || !this.source) return;
       if (feed.error) {
-         if (this.mode === "copy") {
+         if (this.mode === "copy" && feed.decodeFailed) {
             // The platform decoder refused these packets; the engine's preview always decodes.
             this.mode = "encode";
             this.config = null;
-            this.openFeed(this.target ?? this.shown ?? this.position);
-         } else this.failWith(feed.error);
+         } else if (this.feedRetried) return this.failWith(feed.error);
+         // A source that failed to arrive, such as after an engine restart, gets one more try in the same mode.
+         else this.feedRetried = true;
+         this.openFeed(this.target ?? this.shown ?? this.position);
          return;
       }
       if (this.target !== null) {

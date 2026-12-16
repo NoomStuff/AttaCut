@@ -223,8 +223,9 @@ bool audio_mix_open(AudioMix *mix, Request *request, const char *path, const int
    for (int i = 0; i < count; i++)
       str_printf(&description, "[t%d]aresample=%d:async=1:first_pts=%lld[a%d];", i, rate, (long long)llround(seconds * mix->decoders[i]->sample_rate), i);
    if (count > 1) {
+      /* Tracks recorded side by side, such as game and microphone, play at their recorded levels rather than 1/n each. */
       for (int i = 0; i < count; i++) str_printf(&description, "[a%d]", i);
-      str_printf(&description, "amix=inputs=%d:duration=longest%s%s,", count, mix_layout[0] ? ",aformat=channel_layouts=" : "", mix_layout);
+      str_printf(&description, "amix=inputs=%d:duration=longest:normalize=0%s%s,", count, mix_layout[0] ? ",aformat=channel_layouts=" : "", mix_layout);
    } else str_printf(&description, "[a0]");
    if (count == 1) str_printf(&description, "anull,");
    str_printf(&description, "atrim=start=%.9f,%saformat=sample_fmts=%s:sample_rates=%d%s%s", seconds, chain && chain[0] ? chain : "", sample_format, rate,

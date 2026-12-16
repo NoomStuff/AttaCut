@@ -86,13 +86,13 @@ export class MediaCore {
             /* Priority is best effort. */
          }
       this.stderr = "";
-      // Output of an engine that already stopped never reaches the parser of the next one.
+      // Output of an engine that already stopped never reaches the next one's parser or error text.
       child.stdout.on("data", (data: Buffer) => {
          if (this.child === child) this.receive(data);
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (text: string) => {
-         this.stderr = (this.stderr + text).slice(-4000);
+         if (this.child === child) this.stderr = (this.stderr + text).slice(-4000);
       });
       child.stdin.on("error", () => undefined);
       const fail = (reason: string) => {
