@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import { audioStreams, primaryVideo, secondsAt } from "../../shared/types";
 import type { MediaStream } from "../../shared/types";
 import type { ProbedSource } from "./probe.ts";
-import { probeSource, readPath } from "./probe.ts";
+import { frameIndex, probeSource, readPath } from "./probe.ts";
 import type { MediaCore } from "./core.ts";
 import type { CutAnalysis, CutOptions } from "./cut.ts";
 import { keepsStream } from "./cut.ts";
@@ -117,12 +117,12 @@ async function frameTimes(core: MediaCore, path: string, signal?: AbortSignal): 
 
 /** Every output frame must sit where its source frame sat, so a dropped, doubled or moved frame fails the export. */
 async function verifyTiming(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], actual: ProbedSource, signal?: AbortSignal): Promise<void> {
-   const [sourceTimes, outputTimes] = await Promise.all([frameTimes(core, readPath(source), signal), frameTimes(core, actual.path, signal)]);
+   // The source index is the one the cut was planned with, already cached, so a long transport stream is not scanned again.
+   const [{ frames: sourceTimes }, outputTimes] = await Promise.all([frameIndex(source, signal), frameTimes(core, actual.path, signal)]);
    const expected: number[] = [];
    let offset = 0;
    for (const cut of cuts) {
-      for (const raw of sourceTimes) {
-         const time = raw - source.clock.origin;
+      for (const time of sourceTimes) {
          if (time >= cut.range.start && time < cut.range.end) expected.push(secondsAt(source.clock, time - cut.range.start) + offset);
       }
       offset += secondsAt(source.clock, cut.range.end - cut.range.start);
