@@ -392,7 +392,8 @@ export function useEditorSession({
       neighborsRef.current = null;
       setNeighbors(null);
       neighborSequence.current++;
-      playback.pause();
+      // Frees the decoder and its frames while no video is open.
+      playback.release();
       scrubber.stop();
       scrubber.reset();
       setSource(null);

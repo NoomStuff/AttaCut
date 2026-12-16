@@ -85,7 +85,11 @@ export class MediaCore {
          } catch {
             /* Priority is best effort. */
          }
-      child.stdout.on("data", (data: Buffer) => this.receive(data));
+      this.stderr = "";
+      // Output of an engine that already stopped never reaches the parser of the next one.
+      child.stdout.on("data", (data: Buffer) => {
+         if (this.child === child) this.receive(data);
+      });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (text: string) => {
          this.stderr = (this.stderr + text).slice(-4000);
@@ -103,7 +107,8 @@ export class MediaCore {
          }
       };
       child.on("error", (error) => fail(`The media engine could not start: ${error.message}`));
-      child.on("exit", (code, signal) => fail(`The media engine stopped unexpectedly (${signal ?? code}).`));
+      // "close" follows the end of stdout, so replies the engine wrote before it stopped are still delivered.
+      child.on("close", (code, signal) => fail(`The media engine stopped unexpectedly (${signal ?? code}).`));
       child.unref();
       child.stdout.unref();
       child.stderr.unref();
@@ -220,6 +225,13 @@ export class MediaCore {
    stop(): void {
       this.child?.kill();
       this.child = null;
+      // A partial reply must not be read as the start of the next engine's output, and no call waits forever.
+      this.parts = [];
+      this.buffered = 0;
+      for (const [id, call] of this.pending) {
+         this.pending.delete(id);
+         call.reject(new MediaError("Cancelled", true));
+      }
    }
 }
 

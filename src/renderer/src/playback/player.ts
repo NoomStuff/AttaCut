@@ -209,7 +209,8 @@ export class VideoPlayer extends EventTarget {
       this.stopClock();
       this.feed?.dispose();
       this.feed = null;
-      this.readyState = Math.min(this.readyState, 1);
+      // Seeks and play wait for the next load, so nothing reopens the file while it is replaced.
+      this.readyState = 0;
    }
 
    dispose(): void {
@@ -459,7 +460,11 @@ export class VideoPlayer extends EventTarget {
       this.present(now, false);
       this.position = this.shown ?? this.position;
       const audioLow =
-         running.audio && !running.audio.done && running.audio.bufferedUntil - context.currentTime < (running.stalled ? audioResumeSeconds : audioLowSeconds);
+         // A stream that failed mid-play holds nothing up; the picture carries on without it.
+         running.audio &&
+         !running.audio.done &&
+         !running.audio.error &&
+         running.audio.bufferedUntil - context.currentTime < (running.stalled ? audioResumeSeconds : audioLowSeconds);
       const videoLow = !feed.done && !feed.frames.length && this.shown !== null && now > this.shown + ticksAt(this.source!.clock, 0.1);
       const starved = !!audioLow || videoLow;
       if (starved !== running.stalled) {
