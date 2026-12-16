@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { configureTrash } from "../../src/main/media/publish";
 import { resolve, join } from "node:path";
-import { ffmpegBase, runMedia } from "../../src/main/media/process";
-import { probeSource, ratio } from "../../src/main/media/probe";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
+import { probeSource } from "../../src/main/media/probe";
 import { ExportService } from "../../src/main/exports";
 
 const folder = resolve("work/audio-joins");
@@ -73,7 +73,8 @@ for (const [index, stream] of source.streams.filter((stream) => stream.type === 
    const origin = (stream.startTime ?? source.startOffset) - source.startOffset;
    // Matroska rounds packet times to its time base. Require exact PCM throughout
    // each clip, allowing only that timestamp quantum, with no accumulated drift.
-   const rounding = Math.ceil(ratio(stream.timeBase) * 48000);
+   const [num, den] = stream.timeBase.split(/[:/]/).map(Number);
+   const rounding = Math.ceil((num! / den!) * 48000);
    assert.equal(joined!.length, ranges.length * 48000 * 2);
    for (const [clipIndex, [start, end]] of ranges.entries()) {
       const actual = joined!.subarray(clipIndex * 48000 * 2, (clipIndex + 1) * 48000 * 2);

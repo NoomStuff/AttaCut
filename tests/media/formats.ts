@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { runMedia, ffmpegBase } from "../../src/main/media/process.ts";
+import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
-import { analyzeCut, exportCut } from "../../src/main/media/cut.ts";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut.ts";
+import { secondsAt } from "../../src/shared/media.ts";
 import { outputExtension } from "../../src/main/media/formats.ts";
 import { frameHashes, ssimScore } from "./compare.ts";
 
@@ -21,6 +22,8 @@ interface Fixture {
    cover?: boolean;
    /** Muxer name when the extension alone does not choose it. */
    format?: string;
+   /** Stream-copy the finished file from this many seconds, so its edit list starts between two frames. */
+   trim?: number;
 }
 const fixtures: Fixture[] = [
    { name: "h264", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"] },
@@ -173,6 +176,14 @@ const fixtures: Fixture[] = [
       audio: ["-c:a", "pcm_s16le"],
    },
    { name: "cover", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], cover: true },
+   // A copy trim, as recorders and clip sites make: the first visible frames decode from a keyframe the edit list hides.
+   { name: "h264-edit", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], trim: 0.31 },
+   // A QuickTime timecode track holds one sample for the whole file.
+   {
+      name: "quicktime-timecode",
+      extension: ".mov",
+      video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18", "-timecode", "01:00:00:00"],
+   },
 ];
 const selected = process.env["ATTACUT_FORMATS"]?.split(",");
 const outcomes: { name: string; passed: boolean; details: string; source?: string; output?: string }[] = [];
@@ -272,6 +283,12 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
             await rm(path);
             await rename(withCover, path);
          }
+         if (fixture.trim !== undefined) {
+            const trimmed = join(folder, `${fixture.name}-trimmed${fixture.extension}`);
+            await runMedia("ffmpeg", [...ffmpegBase, "-ss", String(fixture.trim), "-i", path, "-map", "0", "-c", "copy", trimmed]);
+            await rm(path);
+            await rename(trimmed, path);
+         }
       }
       const source = await probeSource(path);
       if (fixture.name === "hevc-hdr10") {
@@ -280,6 +297,8 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
          assert.ok(source.streams[0]!.masterDisplay);
       }
       if (fixture.name === "h264-interlaced") assert.equal(source.streams[0]!.fieldOrder, "tt", "interlaced fixture field order");
+      // An encoder without high bit depth quietly converts to 8-bit, which would skip what these fixtures test.
+      if (/10bit|hlg|hdr10/.test(fixture.name)) assert.match(source.streams[0]!.pixelFormat ?? "", /10/, "high bit depth fixture");
       const original = await frames(path);
       let detail = "";
       for (const [start, end] of [
@@ -292,7 +311,7 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
          assert.notEqual(analysis.method, "unsupported", analysis.message);
          const destination = join(folder, `${fixture.name}-${start}-${end}-cut${outputExtension(source)}`);
          await rm(destination, { force: true });
-         await exportCut(source, analysis, destination);
+         await exportCuts(source, [analysis], destination);
          await runMedia("ffmpeg", ["-v", "error", "-xerror", "-i", destination, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"]);
          const output = await probeSource(destination);
          const actual = await frames(destination);
@@ -309,7 +328,11 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
                Math.abs(actual[index]!.time - (frame.time - analysis.clip.start)) < 0.006,
                `timestamp at frame ${index}: ${actual[index]!.time} != ${frame.time - analysis.clip.start}`
             );
-            if (analysis.spans.some((span) => !span.encode && frame.time >= span.start - 0.002 && frame.time < span.end - 0.002)) {
+            if (
+               analysis.spans.some(
+                  (span) => !span.encode && frame.time >= secondsAt(source.clock, span.start) - 0.002 && frame.time < secondsAt(source.clock, span.end) - 0.002
+               )
+            ) {
                assert.equal(actual[index]!.hash, frame.hash, `copied frame ${index}`);
                copies++;
             }

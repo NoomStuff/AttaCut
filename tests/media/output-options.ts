@@ -3,10 +3,13 @@ import { mkdtemp } from "node:fs/promises";
 import { resolve } from "node:path";
 import { ExportService } from "../../src/main/exports.ts";
 import type { PlanRequest } from "../../src/shared/types.ts";
-import { probeSource, sourceKeyframes } from "../../src/main/media/probe.ts";
+import { frameIndex, probeSource } from "../../src/main/media/probe.ts";
+import { secondsAt } from "../../src/shared/media.ts";
 import type { ProbedSource } from "../../src/main/media/probe.ts";
-import { runMedia } from "../../src/main/media/process.ts";
-import { verifyLosslessPackets } from "../../src/main/media/verify.ts";
+import { runMedia } from "../media-cli.ts";
+import { verifyCut } from "../../src/main/media/verify.ts";
+import { analyzeCut } from "../../src/main/media/cut.ts";
+import { mediaCore } from "../../src/main/media/core.ts";
 
 // Export options from the export panel's Format field and Advanced section, on real media.
 const directory = await mkdtemp(resolve("work/output-options-"));
@@ -55,7 +58,7 @@ assert.deepEqual(await chapterTitles(chaptered!), ["Clip 1", "Clip 2", "Clip 3"]
 console.log("PASS combined exports carry one chapter per clip");
 
 // Force lossless never encodes, moves cuts to copyable points and proves every packet is the source's.
-const keyframes = await sourceKeyframes(fixture);
+const keyframes = Array.from((await frameIndex(fixture)).keys, (ticks) => secondsAt(fixture.clock, ticks));
 const [report] = await service.inspect(fixture, { sourceId: fixture.id, items: [clip("lossless", 1.3, 7.7)], lossless: true });
 assert.equal(report!.encodedSeconds, 0);
 assert.equal(report!.method, "copy");
@@ -94,13 +97,7 @@ const [converted] = await service.inspect(tracks, {
 assert.equal(converted!.method, "unsupported");
 assert.match(converted!.message, /convert the subtitles/);
 const [boundary] = await exported(fixture, { items: [clip("boundary-encoded", 1.3, 7.7)] });
-await assert.rejects(
-   verifyLosslessPackets(
-      fixture,
-      await probeSource(boundary!),
-      [{ start: 1.3, end: 7.7 }],
-      fixture.streams.filter((stream) => stream.type === "audio").map((stream) => stream.index)
-   ),
-   /not fully lossless/
-);
+const boundaryCut = await analyzeCut(fixture, { id: "boundary-encoded", color: 0, start: 1.3, end: 7.7 });
+assert.equal(boundaryCut.method, "boundary");
+await assert.rejects(verifyCut(mediaCore, fixture, [boundaryCut], boundary!, { lossless: true }), /not fully lossless/);
 console.log("PASS force lossless refuses subtitle conversion and rejects an output with re-encoded frames");

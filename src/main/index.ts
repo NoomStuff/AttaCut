@@ -1,16 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import { basename, join, resolve } from "node:path";
-import { mkdir, rename } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { SourceSession } from "./source-session.ts";
 import { SourceProbe } from "./source-probe";
-import { pruneWaveforms } from "./media/waveform-cache";
+import { pruneWaveforms } from "./media/waveform.ts";
+import { mediaCore } from "./media/core.ts";
 import { ExportService } from "./exports.ts";
 import { Storage } from "./storage.ts";
-import { serveMedia, streamResponse } from "./media/serve.ts";
 import { isProjectPath } from "../shared/project";
-import { prunePreviews } from "./media/preview.ts";
 import { SnapshotStore } from "./media/snapshot.ts";
 import { configureTrash } from "./media/publish.ts";
 import { configureWorkJournal, WorkJournal } from "./media/work-journal.ts";
@@ -92,6 +91,7 @@ async function start(): Promise<void> {
       const path = pendingFile || (storage.preferences.resume ? storage.session?.path : null);
       if (path && !isProjectPath(path)) void sourceProbe.prefetch(path).catch(() => undefined);
    };
+   mediaCore.warm();
    if (pendingFile) prefetchStartup();
    else void storageReady.then(prefetchStartup).catch(() => undefined);
    await app.whenReady();
@@ -195,12 +195,10 @@ async function start(): Promise<void> {
       if (!window.isDestroyed()) presentWindow();
    }, 2500);
    await storageReady;
-   const previewFolder = resolve(app.getPath("userData"), "previews");
-   // Preview writers wait for this cleanup.
-   const previewCleanup = Promise.all([prunePreviews(previewFolder), pruneWaveforms(resolve(app.getPath("userData"), "waveforms"), undefined, true)]).then(
-      () => undefined
-   );
-   void previewCleanup.catch(() => undefined);
+   const waveformFolder = resolve(app.getPath("userData"), "waveforms");
+   void pruneWaveforms(waveformFolder);
+   // Version 0.46 and earlier kept converted previews here; the player no longer needs them.
+   void rm(resolve(app.getPath("userData"), "previews"), { recursive: true, force: true }).catch(() => undefined);
    const thumbnails = new Thumbnails(resolve(app.getPath("userData"), "thumbnails"));
    void thumbnails.prune().catch(() => undefined);
    const snapshots = new SnapshotStore(resolve(app.getPath("userData"), "snapshots"));
@@ -209,7 +207,7 @@ async function start(): Promise<void> {
    configureWorkJournal(journal);
    const recovery = journal.recover().catch(() => []);
    let recoveryTaken = false;
-   const sourceSession = new SourceSession(previewFolder, previewCleanup, sourceProbe, {
+   const sourceSession = new SourceSession(waveformFolder, sourceProbe, {
       snapshots,
       onStatus: (status) => {
          if (!window.isDestroyed()) window.webContents.send(IpcEvents.sourceFile, status);
@@ -227,14 +225,7 @@ async function start(): Promise<void> {
    };
    window.on("enter-full-screen", () => notifyFullscreen(true));
    window.on("leave-full-screen", () => notifyFullscreen(false));
-   protocol.handle("media", async (request) => {
-      const url = new URL(request.url);
-      if (url.host === "stream") return streamResponse(sourceSession, url, request.signal);
-      const id = url.pathname.slice(1);
-      sourceSession.noteActivity();
-      const path = sourceSession.mediaPaths.get(id);
-      return path ? serveMedia(path, request) : new Response("Not found", { status: 404 });
-   });
+   protocol.handle("media", (request) => sourceSession.serve(new URL(request.url), request.signal));
    protocol.handle("app", (request) => {
       const pathname = decodeURIComponent(new URL(request.url).pathname);
       const root = resolve(currentDirectory, "../renderer");

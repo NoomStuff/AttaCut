@@ -1,0 +1,82 @@
+#pragma once
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include "core.h"
+
+/**
+ * Opens a source the way every operation reads it, so timestamps always agree:
+ * generated PTS where the container lacks them, interruptible by the request.
+ * Returns NULL after sending an error.
+ */
+AVFormatContext *open_source(Request *request, const char *path);
+/** Like open_source without sending an error; returns the libav error code in `error`. */
+AVFormatContext *open_source_quiet(Request *request, const char *path, int *error);
+/** The main picture: the first video stream that is not cover art, or -1. */
+int primary_video_index(const AVFormatContext *format);
+/** Seeks so the next packet read is the stream's first. Returns true when it rewound by bytes. */
+bool seek_start(AVFormatContext *format, int index);
+/** Opens a decoder for a stream. `threads` 0 lets libav choose. */
+AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error);
+/** Seconds for a timestamp in a stream's time base. */
+double ticks_seconds(int64_t ticks, AVRational base);
+
+/** A sorted table of the primary video's packets in presentation order. */
+typedef struct {
+   int64_t *pts;
+   int64_t *dts;
+   int32_t *duration;
+   uint8_t *key;
+   size_t count;
+   size_t capacity;
+} PacketTable;
+
+void table_init(PacketTable *table);
+void table_free(PacketTable *table);
+void table_push(PacketTable *table, int64_t pts, int64_t dts, int64_t duration, bool key);
+/** Sorts by presentation time and drops duplicate timestamps. */
+void table_sort(PacketTable *table);
+void table_sort_values(int64_t *values, size_t count);
+/**
+ * Every frame of the `ordinal`th Matroska video track from block headers, without reading payloads. Decode times are
+ * synthesized from `delay` reorder frames. False for laced or malformed files, which need a full demux.
+ */
+bool mkv_frames(const char *path, int ordinal, int delay, int64_t frame_duration, PacketTable *out);
+
+typedef struct SourceIndex {
+   char *path;
+   int64_t size;
+   int64_t modified;
+   int stream;
+   AVRational time_base;
+   /** Every frame (complete) or only keyframes (when complete is false). */
+   PacketTable frames;
+   /** Frames an MP4 edit list hides before the first visible one, from the last hidden keyframe on. */
+   PacketTable lead;
+   bool complete;
+   int users;
+   struct SourceIndex *next;
+} SourceIndex;
+
+/**
+ * Index of the primary video's frames. MP4-family tables are read from the header without touching
+ * sample data; other containers are scanned once and cached for the process lifetime. NULL after an error.
+ */
+SourceIndex *index_acquire(Request *request, const char *path, bool scan);
+void index_release(SourceIndex *index);
+/** Packets between two presentation times, read by seeking; uses the cached index when it is complete. */
+bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out);
+/** The latest keyframe at or before `time`, or AV_NOPTS_VALUE. Uses the index or a window read. */
+int64_t keyframe_before(Request *request, const char *path, int stream, int64_t time);
+
+/** Writes an int64 table as little-endian doubles, which JavaScript reads as a Float64Array. */
+void write_doubles(Str *out, const int64_t *values, size_t count);
+/** Base64 for small binary values embedded in JSON. */
+void js_base64(Str *s, const uint8_t *data, size_t length);
+/** The codec string WebCodecs expects for a stream, or empty when no mapping exists. */
+void webcodecs_codec(const AVStream *stream, char *out, size_t size);
+
+#include <stdio.h>
+/** fopen for UTF-8 paths on every platform. */
+FILE *open_file(const char *path, const char *mode);
+/** Size and modification time, so cached work is dropped when a file changes. */
+bool file_identity(const char *path, int64_t *size, int64_t *modified);

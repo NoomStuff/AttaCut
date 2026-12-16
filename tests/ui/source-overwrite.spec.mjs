@@ -58,7 +58,7 @@ test("source replacement is explicit and reopens the exported video", async ({ l
    await page.getByRole("button", { name: "Replace source and export", exact: true }).click();
    await expect(page.getByText(/^(clip exported|\d+ clips exported)$/i)).toBeVisible({ timeout: 60000 });
    await waitForVideo(page);
-   await expect.poll(() => page.locator("video").evaluate((video) => video.duration)).toBeLessThan(6);
+   await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.duration)).toBeLessThan(6);
    expect((await stat(source)).size).toBeLessThan(originalSize);
    const trashed = await readdir(join(profile, "test-trash"));
    expect(trashed).toHaveLength(1);

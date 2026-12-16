@@ -15,7 +15,7 @@ import { currentAppLog, keepPrivate, log } from "./app-log";
 import { logArchive, systemDescription, systemDetails } from "./log-archive";
 import { bugReportUrl, logArchiveName } from "../shared/bug-report";
 import { describeSource } from "./source-summary";
-import { runMedia } from "./media/process";
+import { mediaCore } from "./media/core";
 import { publishOutput } from "./media/publish";
 import { withTemporaryOutput } from "./media/transaction";
 import { fileURLToPath } from "node:url";
@@ -126,7 +126,7 @@ export function registerIpc({
             if (!file || controller.signal.aborted) continue;
             try {
                const source = await sourceProbe.warm(file.path, controller.signal);
-               await thumbnails.get(source, "interactive", controller.signal);
+               await thumbnails.get(source, controller.signal);
             } catch {
                /* A neighbor that can't be read just opens the slow way, with its own error. */
             }
@@ -211,7 +211,7 @@ export function registerIpc({
       const known = await thumbnails.cached(path, time);
       if (known || time > 0) return known;
       const current = sourceSession.current;
-      return current && samePath(current.path, path) ? thumbnails.get(current, "background", sourceSession.signal) : null;
+      return current && samePath(current.path, path) ? thumbnails.get(current, sourceSession.signal) : null;
    });
    // Made from the source as it was probed, so opening the next video can't pull it away.
    handle("source:keep-still", ({ sourceId, time }) => {
@@ -315,13 +315,11 @@ export function registerIpc({
       });
       return result.filePaths[0] ?? null;
    });
-   handle("source:keyframes", (id) => sourceSession.keyframes(id));
+   handle("source:frames", (id) => sourceSession.frames(id));
    handle("source:scenes", ({ sourceId, requestId, threshold }) => sourceSession.autoDetectCuts(sourceId, requestId, threshold));
    handle("source:ranges", ({ sourceId, requestId, detection }) => sourceSession.detectRanges(sourceId, requestId, detection));
    handle("source:cancel-detection", (requestId) => sourceSession.cancelDetection(requestId));
    handle("clipboard:write", (text) => clipboard.writeText(text));
-   handle("source:frame-time", (request) => sourceSession.frameTime(request.sourceId, request.time, request.direction));
-   handle("source:frame-times", (request) => sourceSession.frameTimes(request.sourceId, request.times));
    handle("audio:scrub", (request) => {
       const source = sourceWithAudio(request.sourceId, request.streamIndices);
       return sourceSession.scrubAudio(source.id, request.streamIndices, request.time);
@@ -329,22 +327,11 @@ export function registerIpc({
    handle("audio:cancel", () => sourceSession.cancelScrub());
    handle("waveform:start", (request) => {
       const source = sourceWithAudio(request.sourceId, request.streamIndices);
-      // Decode from a prepared preview only when it is the source or has the same audio tracks.
-      let decodePath: string | undefined;
-      if (request.decodeMediaId && request.decodeMediaId !== source.id) {
-         const previewPath = sourceSession.mediaPaths.get(request.decodeMediaId);
-         const matched = sourceSession.waveformDecodePath(request.streamIndices);
-         if (previewPath && matched === previewPath) decodePath = previewPath;
-      } else if (!request.decodeMediaId) {
-         decodePath = sourceSession.waveformDecodePath(request.streamIndices);
-      }
-      return sourceSession.startWaveform(source.id, request.requestId, request.streamIndices, decodePath, (chunk) => {
+      return sourceSession.startWaveform(source.id, request.requestId, request.streamIndices, (chunk) => {
          if (!window.isDestroyed()) window.webContents.send(IpcEvents.waveformChunk, { ...chunk, sourceId: source.id, requestId: request.requestId });
       });
    });
    handle("waveform:cancel", (request) => sourceSession.cancelWaveform(request.requestId));
-   handle("waveform:activity", (request) => sourceSession.waveformActivity(request.requestId, request.busy));
-   handle("waveform:region", (request) => sourceSession.waveformRegion(request.requestId, request.from, request.to));
    handle("export:cancel-analysis", () => exportsService.cancelAnalysis());
    handle("state:flush", async (snapshot) => {
       let resolveClose!: (proceed: boolean) => void;
@@ -412,11 +399,6 @@ export function registerIpc({
       await currentAppLog()?.clear();
    });
    handle("window:title", (title) => window.setTitle(title));
-   handle("preview:prepare", (request) => {
-      const source = sourceWithAudio(request.sourceId, request.audioIndices);
-      return sourceSession.prepare(source.id, request.audioIndices, request.transcode);
-   });
-   handle("preview:cancel", () => sourceSession.cancelPreview());
    handle("export:plan", async (request) => {
       const result = await exportsService.plan(getSource(request.sourceId), request);
       recordAssessment(request.sourceId, result.items);
@@ -467,19 +449,9 @@ export function registerIpc({
       if (failure) throw new Error(failure);
    });
    const mediaTools = async () =>
-      Object.fromEntries(
-         await Promise.all(
-            (["ffmpeg", "ffprobe"] as const).map(
-               async (tool) =>
-                  [
-                     tool,
-                     await runMedia(tool, ["-version"], { priority: "background" }).then(
-                        (text) => text.split(/\r?\n/)[0]!,
-                        () => "Unavailable"
-                     ),
-                  ] as const
-            )
-         )
+      mediaCore.call<{ engine: string; libav: string }>("version", {}).then(
+         (version) => ({ engine: `attacut-media ${version.engine}, FFmpeg ${version.libav}` }),
+         () => ({ engine: "Unavailable" })
       );
    const writeLogArchive = async (destination: string) => {
       for (const file of recent.files) keepPrivate(file.path, file.kind === "project" ? "project" : "video");

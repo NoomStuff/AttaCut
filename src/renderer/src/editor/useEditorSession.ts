@@ -1,5 +1,5 @@
 import { audioStreams } from "../../../shared/media";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
@@ -9,15 +9,16 @@ import type { Clip } from "../../../shared/editing";
 import { defaultPreferences } from "../../../shared/defaults";
 import { encodeSession } from "../../../shared/session-codec";
 import { isProjectPath, projectHasChanges, discardProjectChanges } from "../../../shared/project";
-import { editorReducer, emptyEditor, newDocument } from "./model";
+import { newDocument } from "./model";
+import { EditorStore } from "./store";
 import { sessionFor } from "./session";
 import { usePersistence } from "./persistence";
 import { useDesktopLifecycle } from "../lib/desktopLifecycle";
 import { errorText } from "../lib/errors";
 import { usePlayback } from "../playback/usePlayback";
 import { resolveAudioSelection } from "../playback/audioSelection";
-import { nativeAudioCodecs, needsConvertedVideo } from "../playback/codecs";
 import { captureFrame } from "../lib/stageStep";
+import { frameTime, sourceFrames } from "../lib/frames";
 import type { StageStep } from "../lib/stageStep";
 
 export interface OpeningEditor {
@@ -60,7 +61,9 @@ export function useEditorSession({
    onSourceOpened: () => void;
 }) {
    const [source, setSource] = useState<MediaSource | null>(null);
-   const [editor, dispatch] = useReducer(editorReducer, emptyEditor);
+   const [store] = useState(() => new EditorStore());
+   const editor = useSyncExternalStore(store.subscribe, store.get);
+   const dispatch = store.dispatch;
    const [preferences, setPreferences] = useState(defaultPreferences);
    const [ready, setReady] = useState(false);
    const [platform, setPlatform] = useState("win32");
@@ -92,16 +95,12 @@ export function useEditorSession({
       const name = projectName ?? source?.name;
       void window.desktop.setWindowTitle(name ? `${projectDirty ? "* " : ""}${name} - AttaCut` : "AttaCut").catch(() => {});
    }, [source, projectName, projectDirty]);
-   const player = usePlayback({ source, preferences, setPreferences, setError: showError });
-   const { setPlaying, playback, setAudioIndices, videoRef, clock, seeker, scrubber, preparePreview } = player;
+   const player = usePlayback({ source, preferences, setPreferences });
+   const { setPlaying, playback, setAudioIndices, video, clock, seeker, scrubber } = player;
    const openSequence = useRef(0);
    const replacingSourceId = useRef<string | null>(null);
    const sourceRef = useRef(source);
    sourceRef.current = source;
-   const documentRef = useRef(editor.document);
-   documentRef.current = editor.document;
-   const editorRef = useRef(editor);
-   editorRef.current = editor;
    const [, setRelocations] = useState(0);
    const fileNotice = useRef<EditorNotice | null>(null);
    // Banner actions outlive the render that created them, so they call the latest handlers.
@@ -185,7 +184,8 @@ export function useEditorSession({
       const outgoing = direction
          ? loadingRef.current
             ? captureFrame(document.querySelector<HTMLImageElement>(".loading-overlay [data-stage-poster]"))
-            : (captureFrame(videoRef.current) ?? captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
+            : ((video.readyState >= 2 ? captureFrame(video.canvas) : null) ??
+              captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
          : null;
       // Save the outgoing video first, so reopening the same file sees its latest edit.
       const leavingView = currentView();
@@ -240,7 +240,7 @@ export function useEditorSession({
                ? saved
                : undefined;
          if (saved && !validSaved) setError({ text: "The original file was changed. Your timeline was reset.", tone: "warning" });
-         videoRef.current?.pause();
+         playback.pause();
          scrubber.reset();
          player.setSpeed(1);
          const view = validSaved?.view;
@@ -252,28 +252,20 @@ export function useEditorSession({
          setProject(validSaved?.project);
          sourceRef.current = media;
          seeker.configure((time, direction) => {
-            const clips = documentRef.current.clips;
+            const clips = store.get().document.clips;
             const ending = clips.some((clip) => Math.abs(clip.end - time) < 0.0001);
             const starting = clips.some((clip) => Math.abs(clip.start - time) < 0.0001);
-            return window.desktop.frameTime(media.id, time, direction ?? (ending && !starting ? -1 : 0));
+            return frameTime(media, time, direction ?? (ending && !starting ? -1 : 0));
          });
-         playback.source(media);
-         // Chromium stalls on some sources instead of failing, and a late error would race the converted preview below, so skip the native attempt.
-         const converted = needsConvertedVideo(media);
-         if (converted) playback.suspend();
+         playback.source(media, openedAt);
+         void sourceFrames(media).catch(() => undefined);
          onDocumentReset();
          clock.set(openedAt);
          setPlaying(false);
          if (autoPlay) playback.request(false);
          const sourceAudio = audioStreams(media);
          const selectedAudio = resolveAudioSelection(sourceAudio, playbackAudio);
-         const firstAudio = sourceAudio.find((stream) => selectedAudio.includes(stream.index));
-         // Chromium may silently omit an unsupported audio track while playing video.
-         const needsAudioPreview = selectedAudio.length > 1 || (!!firstAudio && !nativeAudioCodecs.has(firstAudio.codec));
          setAudioIndices(selectedAudio);
-         // These recordings take their waveform from the prepared preview, which is compact and indexed, not a slow scan of the source.
-         if (converted) void preparePreview(media, selectedAudio, true);
-         else if (needsAudioPreview) void preparePreview(media, selectedAudio);
          dispatch({
             type: "load",
             document: validSaved ? { clips: validSaved.clips, selectedId: validSaved.selectedId } : newDocument(media.duration),
@@ -400,7 +392,8 @@ export function useEditorSession({
       neighborsRef.current = null;
       setNeighbors(null);
       neighborSequence.current++;
-      videoRef.current?.pause();
+      // Frees the decoder and its frames while no video is open.
+      playback.release();
       scrubber.stop();
       scrubber.reset();
       setSource(null);
@@ -450,7 +443,7 @@ export function useEditorSession({
          const current = sourceRef.current;
          if (!current || current.id !== updated.sourceId) return;
          if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path)) void openPath(current.path, { confirm: false });
-         else playback.source(current);
+         else playback.source(current, clock.get());
       },
       onOpenFile: (path) => {
          void openPath(path);
@@ -503,7 +496,7 @@ export function useEditorSession({
       // Playback, waveforms and the export panel key on the source object. A rename must not restart them.
       Object.assign(current, { path: status.path, name: status.name, directory: status.directory });
       setRelocations((count) => count + 1);
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
+      const snapshot = sessionFor(current, store.get(), null, projectRef.current, currentView());
       if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch(() => undefined);
    };
    const locateSource = async (): Promise<boolean> => {
@@ -523,7 +516,7 @@ export function useEditorSession({
    const reloadSource = async () => {
       const current = sourceRef.current;
       if (!current) return;
-      const snapshot = sessionFor(current, editorRef.current, null, projectRef.current, currentView());
+      const snapshot = sessionFor(current, store.get(), null, projectRef.current, currentView());
       fileNotice.current = null;
       await openPath(current.path, { saved: snapshot ?? undefined, confirm: false, autoPlay: false, reloading: true });
    };
@@ -532,18 +525,13 @@ export function useEditorSession({
    const beforeSourceReplace = async () => {
       if (!source) return;
       replacingSourceId.current = source.id;
-      playback.suspend();
+      playback.release();
       scrubber.stop();
-      await Promise.all([window.desktop.cancelPreview(), window.desktop.cancelScrub()]);
-      const video = videoRef.current;
-      video?.pause();
-      video?.removeAttribute("src");
-      video?.load();
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await window.desktop.cancelScrub();
    };
    const sourceReplaceStartFailed = () => {
       replacingSourceId.current = null;
-      if (source) playback.source(source);
+      if (source) playback.source(source, clock.get());
    };
    return {
       source,
@@ -551,7 +539,7 @@ export function useEditorSession({
       locateSource,
       reloadSource,
       editor,
-      documentRef,
+      store,
       dispatch,
       preferences,
       setPreferences,

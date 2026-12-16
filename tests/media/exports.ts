@@ -4,10 +4,11 @@ import sharp from "sharp";
 import { analyzeCut } from "../../src/main/media/cut.ts";
 import { resolve, join } from "node:path";
 import { ExportService } from "../../src/main/exports.ts";
-import { packetsAround, probeSource } from "../../src/main/media/probe.ts";
+import { packetWindow, probeSource } from "../../src/main/media/probe.ts";
+import { secondsAt, ticksAt } from "../../src/shared/media.ts";
 import { resolveFrameTime } from "../../src/shared/frames.ts";
 import { exportFrame } from "../../src/main/media/frame.ts";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 import { ssimScore } from "./compare.ts";
 
 const source = await probeSource(resolve("work/fixture.mp4"));
@@ -45,7 +46,7 @@ for (const [start, end] of [
 console.log("PASS adjacent combined clips use only the outer boundaries");
 for (const input of ["h264-vfr.mp4"]) {
    const media = await probeSource(resolve("work/formats", input));
-   const points = (await packetsAround(media, 1)).map((point) => point.time);
+   const points = (await packetWindow(media, ticksAt(media.clock, 0.5), ticksAt(media.clock, 2))).map((point) => secondsAt(media.clock, point.pts));
    const index = points.findIndex((time) => time >= 1);
    const time = points[index]! + (points[index + 1]! - points[index]!) * 0.75;
    const resolved = resolveFrameTime(points, time, media.duration);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile, copyFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { ffmpegBase, runMedia } from "../../../src/main/media/process";
+import { ffmpegBase, runMedia } from "../../media-cli.ts";
 import { probeSource } from "../../../src/main/media/probe";
 
 const directory = resolve("work/dynamic-hdr");

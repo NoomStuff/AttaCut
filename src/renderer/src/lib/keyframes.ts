@@ -1,45 +1,30 @@
-import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useEffect, useState } from "react";
 import type { MediaSource } from "../../../shared/types";
 import { afterIdle } from "./prefetch";
 import { errorText } from "./errors";
+import { sourceFrames } from "./frames";
 
 export interface KeyframeOptions {
    source: MediaSource | null;
    snapping: boolean;
    loading: boolean;
-   preparing: boolean;
-   videoRef: RefObject<HTMLVideoElement | null>;
    /** Optional prefetch failures are only reported when snapping was requested. */
    onError: (message: string) => void;
 }
 
-/**
- * Keyframes of the active source for snapping. An explicit snapping request reads them at once. Otherwise the read waits for the preview to decode and an idle slot.
- */
-export function useKeyframes({ source, snapping, loading, preparing, videoRef, onError }: KeyframeOptions): { keyframes: number[]; reading: boolean } {
-   const [keyframes, setKeyframes] = useState<number[]>([]);
+/** Keyframes of the active source for snapping, from the shared frame index. Without a snapping request the read waits for an idle slot. */
+export function useKeyframes({ source, snapping, loading, onError }: KeyframeOptions): { keyframes: number[]; reading: boolean } {
+   const [loaded, setLoaded] = useState<{ id: string; keys: number[] } | null>(null);
    const [reading, setReading] = useState(false);
-   const ready = useRef<string | null>(null);
-   const loadedFor = useRef<string | null>(null);
+   const ready = !!source && loaded?.id === source.id;
    useEffect(() => {
-      if (loadedFor.current !== (source?.id ?? null)) {
-         loadedFor.current = source?.id ?? null;
-         setKeyframes([]);
-         setReading(false);
-      }
-      if (!source || loading || ready.current === source.id) return;
+      if (!source || loading || ready) return;
       let cancelled = false;
-      let cancelIdle = () => {};
       const read = () => {
          setReading(snapping);
-         void window.desktop
-            .keyframes(source.id)
-            .then((keys) => {
-               if (!cancelled) {
-                  ready.current = source.id;
-                  setKeyframes(keys);
-               }
+         sourceFrames(source)
+            .then(({ keys }) => {
+               if (!cancelled) setLoaded({ id: source.id, keys: Array.from(keys) });
             })
             .catch((value: unknown) => {
                if (!cancelled && snapping) onError(errorText(value));
@@ -48,22 +33,12 @@ export function useKeyframes({ source, snapping, loading, preparing, videoRef, o
                if (!cancelled) setReading(false);
             });
       };
-      const video = videoRef.current;
-      const schedule = () => {
-         cancelIdle();
-         cancelIdle = afterIdle(read);
-      };
-      // An explicit request bypasses prefetch scheduling. Otherwise let the preview decode first.
-      if (snapping) read();
-      else if (!preparing && video) {
-         if (video.readyState >= 2) schedule();
-         else video.addEventListener("loadeddata", schedule, { once: true });
-      }
+      const cancelIdle = snapping ? (read(), () => {}) : afterIdle(read);
       return () => {
          cancelled = true;
          cancelIdle();
-         video?.removeEventListener("loadeddata", schedule);
       };
-   }, [source, snapping, loading, preparing, videoRef, onError]);
-   return { keyframes, reading };
+   }, [source, snapping, loading, ready, onError]);
+   return { keyframes: ready ? loaded.keys : empty, reading };
 }
+const empty: number[] = [];

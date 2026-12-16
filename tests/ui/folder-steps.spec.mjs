@@ -9,7 +9,7 @@ async function folder(profile) {
    for (const name of ["clip 1.mp4", "clip 2.mp4", "clip 10.mp4"]) await copyFile(resolve("work/fixture.mp4"), join(path, name));
    return path;
 }
-const videoName = (page) => page.locator(".player-stage video").getAttribute("aria-label");
+const videoName = (page) => page.locator(".player-stage .player-surface").getAttribute("aria-label");
 
 test("steps through the folder in name order and keeps each video's cuts", async ({ launchApp, profile }) => {
    const recordings = await folder(profile);

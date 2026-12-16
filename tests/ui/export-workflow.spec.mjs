@@ -12,7 +12,7 @@ test("export workflow", async ({ launchApp, profile }) => {
    const waitForTime = (time) => waitForPlaybackTime(page, time);
    await waitForVideo(page);
    const scrub = await page.evaluate(async () => {
-      const sourceId = decodeURIComponent(new globalThis.URL(document.querySelector("video").currentSrc).pathname.replace(/^\//, ""));
+      const sourceId = document.querySelector(".player-surface").player.source.id;
       const data = await globalThis.desktop.scrubAudio(sourceId, [1]);
       return { sampleRate: data?.sampleRate, channels: data?.channels, bytes: data?.pcm?.byteLength ?? 0 };
    });
@@ -42,9 +42,8 @@ test("export workflow", async ({ launchApp, profile }) => {
    await waitForTime(7.2);
    await page.getByRole("button", { name: "Next cut", exact: true }).click();
    await waitForTime(9);
-   const originalUrl = await page.locator("video").getAttribute("src");
    await page.getByRole("button", { name: "Preview audio tracks", exact: true }).click();
-   // A mix of tracks needs a remuxed preview; Shift keeps the menu open to build one.
+   // Shift keeps the menu open to mix both tracks.
    await page
       .getByRole("option")
       .nth(1)
@@ -53,8 +52,6 @@ test("export workflow", async ({ launchApp, profile }) => {
       .getByRole("option")
       .nth(0)
       .click({ modifiers: ["Shift"] });
-   await expect(page.getByText(/preparing a playable preview|compatible preview/i)).toHaveCount(0);
-   await expect(page.locator("video")).not.toHaveAttribute("src", originalUrl);
    await page.getByRole("button", { name: "Snap to keyframes", exact: true }).click();
    await expect(page.getByRole("button", { name: "Snap to keyframes", exact: true })).toHaveAttribute("aria-pressed", "true");
    await expect(page.locator(".keyframe-tick").first()).toBeVisible();
@@ -63,11 +60,12 @@ test("export workflow", async ({ launchApp, profile }) => {
    await handle.press("ArrowRight");
    await expect(handle).toHaveAttribute("aria-valuenow", "10");
    // The playhead follows the snapped handle with a seek; compare against where it settles.
-   const frameTime = await page.locator("video").evaluate(async (video) => {
+   const frameTime = await page.evaluate(async () => {
+      const player = document.querySelector(".player-surface").player;
       for (;;) {
-         const time = video.currentTime;
+         const time = player.currentTime;
          await new Promise((resolve) => setTimeout(resolve, 250));
-         if (!video.seeking && video.readyState >= 2 && video.currentTime === time) return time;
+         if (!player.seeking && player.readyState >= 2 && player.currentTime === time) return player.frameTime;
       }
    });
    await page.locator('.toolbar [data-command="frame"]').click();
@@ -83,7 +81,7 @@ test("export workflow", async ({ launchApp, profile }) => {
    await page.getByRole("button", { name: "Mute preview", exact: true }).hover();
    await page.getByRole("slider", { name: "Preview volume", exact: true }).fill("0.2");
    await page.getByRole("button", { name: "Mute preview", exact: true }).click();
-   await expect(page.locator("video")).toHaveJSProperty("muted", true);
+   await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.muted)).toBe(true);
    await page.getByRole("button", { name: "Settings", exact: true }).click();
    await page.getByRole("tab", { name: "Editing" }).click();
    await page.getByRole("switch", { name: "Play kept clips only" }).check();

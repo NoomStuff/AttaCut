@@ -7,7 +7,7 @@ import { feeds, releaseDownloads } from "./release-downloads";
 import { verifyUnixPayloads } from "./verify-unix-payloads";
 import { execFileSync } from "node:child_process";
 
-const folders = ["release", "out", "resources/media", "build"];
+const folders = ["release", "out", "resources/media", "build", "work/media-tools"];
 export const receiptSchema = manifestSchema.extend({ candidateSha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 
 export async function snapshotFiles(root: string): Promise<Record<string, string>> {

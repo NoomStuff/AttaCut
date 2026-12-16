@@ -4,17 +4,16 @@ import { useStagePush } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
 import { FolderSteps } from "./FolderSteps";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties, RefObject, WheelEvent as ReactWheelEvent } from "react";
+import type { CSSProperties, WheelEvent as ReactWheelEvent } from "react";
 import type { Clip, MediaSource } from "../../../shared/types";
 import type { PlaybackClock } from "../playback/clock";
 import { useClock } from "../playback/clock";
 import { clipColor } from "../editor/colors";
-import { selectNativeAudio } from "../playback/audio";
 import type { PlaybackController, PlaybackState } from "../playback/controller";
 import type { PlaybackSeeker } from "../playback/seeker";
+import type { VideoPlayer } from "../playback/player";
 import { nextKeptTime } from "../playback/ranges";
 import { useExitValue } from "../lib/motion";
-import { presentationTime } from "../playback/presentation";
 import { connectPlayback } from "../playback/transport";
 import { clamp, formatTime } from "../../../shared/time";
 import { IconButton } from "./Controls";
@@ -50,7 +49,7 @@ const cueMs = 650;
 export function Player({
    source,
    state,
-   videoRef,
+   video,
    playback,
    clock,
    clips,
@@ -61,7 +60,6 @@ export function Player({
    muted,
    onPlaying,
    onFailure,
-   onAudioFallback,
    audioIndices,
    onAudio,
    onVolume,
@@ -81,7 +79,7 @@ export function Player({
 }: {
    source: MediaSource;
    state: PlaybackState;
-   videoRef: RefObject<HTMLVideoElement | null>;
+   video: VideoPlayer;
    playback: PlaybackController;
    clock: PlaybackClock;
    clips: Clip[];
@@ -91,8 +89,7 @@ export function Player({
    volume: number;
    muted: boolean;
    onPlaying: (playing: boolean) => void;
-   onFailure: () => void;
-   onAudioFallback: () => void;
+   onFailure: (error: unknown) => void;
    audioIndices: number[];
    onAudio: (indices: number[]) => void;
    onVolume: (value: number, restore: number) => void;
@@ -111,19 +108,27 @@ export function Player({
    folder: FolderNeighbors | null;
    onContextMenu: (at: { x: number; y: number }) => void;
 }) {
-   const { url, intent, phase, showWait: waitForPlay } = state;
-   const preparing = phase === "preparing";
-   const failed = phase === "failed";
+   const { intent, failed, showWait: waitForPlay } = state;
    const playing = intent === "playing";
    const playActive = intent !== "paused";
-   const [readyUrl, setReadyUrl] = useState<string | null>(null);
+   const [frameReady, setFrameReady] = useState(() => video.readyState >= 2 && video.source?.id === source.id);
    const playbackFailure = useEffectEvent(onFailure);
-   useEffect(() => connectPlayback(videoRef.current!, playback, seeker, () => playbackFailure()), [videoRef, playback, seeker]);
-   const [frameHeld, setFrameHeld] = useState(false);
-   const [skipFrameFade, setSkipFrameFade] = useState(false);
-   const snapshotRef = useRef<HTMLCanvasElement>(null);
-   const previewLoading = !!url && !failed && (preparing || readyUrl !== url);
-   const frameReady = !!url && readyUrl === url;
+   const playingChanged = useEffectEvent(onPlaying);
+   useEffect(() => connectPlayback(video, playback, seeker, (error) => playbackFailure(error)), [video, playback, seeker]);
+   useEffect(() => {
+      const ready = () => {
+         if (video.readyState >= 2 && video.source?.id === source.id) setFrameReady(true);
+      };
+      const fail = () => playbackFailure(video.error);
+      video.addEventListener("loadeddata", ready);
+      video.addEventListener("error", fail);
+      ready();
+      return () => {
+         video.removeEventListener("loadeddata", ready);
+         video.removeEventListener("error", fail);
+      };
+   }, [video, source.id]);
+   const previewLoading = !failed && !frameReady;
    // Captured once: a later step belongs to the next player.
    const [arrival] = useState(step);
    const stageFrame = useRef<HTMLDivElement>(null);
@@ -143,15 +148,7 @@ export function Player({
    const blocked = !failed && (seekingFrame || waitForPlay || waitingForPlayback);
    const [showBlocked, setShowBlocked] = useState(false);
    const blockedPresence = useExitValue(
-      showBlocked && blocked
-         ? seekingFrame
-            ? "Loading frame..."
-            : preparing
-              ? "Preparing preview..."
-              : previewLoading
-                ? "Loading preview..."
-                : "Waiting for playback..."
-         : null,
+      showBlocked && blocked ? (seekingFrame ? "Loading frame..." : previewLoading ? "Loading video..." : "Waiting for playback...") : null,
       240
    );
    // Fullscreen follows the native window at once. Return motion plays in the preview with the same video and frame.
@@ -183,45 +180,6 @@ export function Player({
    }, [inFullscreen, onSetFullscreen]);
    const latest = useRef({ clips, keptOnly });
    latest.current = { clips, keptOnly };
-   useLayoutEffect(() => {
-      playback.setHoldFrame(() => {
-         const video = videoRef.current;
-         const canvas = snapshotRef.current;
-         if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-            setSkipFrameFade(false);
-            return;
-         }
-         const scale = Math.min(1, 1920 / video.videoWidth, 1080 / video.videoHeight);
-         canvas.width = Math.round(video.videoWidth * scale);
-         canvas.height = Math.round(video.videoHeight * scale);
-         try {
-            const context = canvas.getContext("2d");
-            if (!context) {
-               setSkipFrameFade(false);
-               return;
-            }
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            setSkipFrameFade(true);
-            setFrameHeld(true);
-         } catch {
-            setSkipFrameFade(false);
-            setFrameHeld(false);
-         }
-      });
-      return () => playback.setHoldFrame(null);
-   }, [playback, videoRef]);
-   useEffect(() => {
-      if (!url) {
-         setFrameHeld(false);
-         setSkipFrameFade(false);
-      }
-   }, [url]);
-   const revealFrame = () => {
-      const video = videoRef.current;
-      if (!video || video.currentSrc !== url || video.readyState < 2 || video.seeking || Math.abs(video.currentTime - clock.get()) > 0.15) return;
-      setReadyUrl(url);
-      setFrameHeld(false);
-   };
    useEffect(() => {
       if (!blocked) {
          setShowBlocked(false);
@@ -232,20 +190,43 @@ export function Player({
       return () => window.clearTimeout(timer);
       // A landed frame restarts the wait, so skimming never reads as a stall.
    }, [blocked, frameProgress, playActive]);
-   useEffect(() => seeker.attach(videoRef.current!), [seeker, videoRef]);
+   useEffect(() => seeker.attach(video), [seeker, video]);
    useEffect(() => {
-      const video = videoRef.current!;
-      if (!video.requestVideoFrameCallback) return;
-      let callback = 0;
-      const presented: VideoFrameRequestCallback = (_now, metadata) => {
-         if (video.currentSrc === url && !video.seeking) clock.displayFrame(url, metadata.mediaTime);
-         callback = video.requestVideoFrameCallback(presented);
+      const started = () => {
+         playingChanged(true);
+         setWaitingForPlayback(false);
       };
-      callback = video.requestVideoFrameCallback(presented);
-      return () => video.cancelVideoFrameCallback(callback);
-   }, [url, clock, videoRef]);
+      const waiting = () => {
+         if (!video.paused) setWaitingForPlayback(true);
+      };
+      const stopped = () => {
+         playingChanged(false);
+         setWaitingForPlayback(false);
+         // A pause holds the picture on screen, which can trail the running clock by a frame.
+         if (!video.seeking && !seeker.pending) clock.set(video.currentTime);
+      };
+      const ended = () => {
+         if (playback.previewEnd === null) playback.reachedEnd = true;
+      };
+      video.addEventListener("playing", started);
+      video.addEventListener("waiting", waiting);
+      video.addEventListener("pause", stopped);
+      video.addEventListener("ended", ended);
+      return () => {
+         video.removeEventListener("playing", started);
+         video.removeEventListener("waiting", waiting);
+         video.removeEventListener("pause", stopped);
+         video.removeEventListener("ended", ended);
+      };
+   }, [video, playback, seeker, clock]);
    useEffect(() => {
-      const video = videoRef.current!;
+      const presented = () => {
+         if (!video.seeking) clock.displayFrame(video.currentSrc, video.frameTime);
+      };
+      video.addEventListener("frame", presented);
+      return () => video.removeEventListener("frame", presented);
+   }, [clock, video]);
+   useEffect(() => {
       let frame = 0;
       const update = () => {
          if (!video.paused && video.readyState >= 2 && !video.seeking && !seeker.pending) {
@@ -279,23 +260,14 @@ export function Player({
          video.removeEventListener("pause", stop);
          video.removeEventListener("ended", stop);
       };
-   }, [clock, playback, videoRef, seeker]);
+   }, [clock, playback, video, seeker]);
    useEffect(() => {
-      if (videoRef.current) {
-         videoRef.current.volume = volume;
-         videoRef.current.muted = muted || !audioIndices.length;
-      }
-   }, [volume, muted, videoRef, audioIndices.length]);
+      video.volume = volume;
+      video.muted = muted;
+   }, [volume, muted, video]);
    useLayoutEffect(() => {
-      const video = videoRef.current;
-      if (!video) return;
-      video.defaultPlaybackRate = speed;
       video.playbackRate = speed;
-      video.preservesPitch = true;
-   }, [speed, url, videoRef]);
-   useEffect(() => {
-      if (videoRef.current && audioIndices.length === 1) selectNativeAudio(videoRef.current, source, audioIndices);
-   }, [source, audioIndices, videoRef]);
+   }, [speed, video]);
    // Skips and volume steps that arrive while a cue shows update it in place.
    const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
    const [skip, setSkip] = useState<{ streak: number; pulse: number; seconds: number } | null>(null);
@@ -348,10 +320,10 @@ export function Player({
       if (!hold.current.boosted) return false;
       hold.current.boosted = false;
       setBoosted(false);
-      if (videoRef.current) videoRef.current.playbackRate = speedRef.current;
+      video.playbackRate = speedRef.current;
       return true;
-   }, [videoRef]);
-   useEffect(() => () => void endHold(), [endHold, url]);
+   }, [video]);
+   useEffect(() => () => void endHold(), [endHold]);
    // Ignore the second click of a double-click that began elsewhere, like the file that opened this video.
    const press = useRef({ at: 0, paired: false });
    const wheel = useRef({ travel: 0, at: 0 });
@@ -371,7 +343,7 @@ export function Player({
    };
    const stageClass = [
       "player-stage",
-      !frameReady && !frameHeld && !failed && !showPoster ? "pending" : "",
+      !frameReady && !failed && !showPoster ? "pending" : "",
       inFullscreen ? "fullscreen" : "",
       returningFromFullscreen ? "fullscreen-returning" : "",
       inFullscreen && !controlsShown ? "no-controls" : "",
@@ -391,8 +363,7 @@ export function Player({
             const now = performance.now();
             press.current = { at: now, paired: now - press.current.at < 500 };
             hold.current.swallowClick = false;
-            const video = videoRef.current;
-            if (!video || video.paused) return;
+            if (video.paused) return;
             window.clearTimeout(hold.current.timer);
             hold.current.timer = window.setTimeout(() => {
                hold.current.timer = 0;
@@ -440,69 +411,7 @@ export function Player({
          <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
          <div ref={stageFrame} className="stage-frame">
             {showPoster && poster && <img data-stage-poster className="stage-poster" src={poster} alt="" aria-hidden="true" />}
-            <video
-               ref={videoRef}
-               className={frameReady ? `frame-ready${skipFrameFade ? " no-fade" : ""}` : ""}
-               src={url}
-               preload="auto"
-               playsInline
-               muted={muted || !audioIndices.length}
-               aria-label={source.name}
-               onPlaying={() => {
-                  onPlaying(true);
-                  setWaitingForPlayback(false);
-                  revealFrame();
-               }}
-               onWaiting={() => {
-                  if (videoRef.current && !videoRef.current.paused) setWaitingForPlayback(true);
-               }}
-               onPause={() => {
-                  onPlaying(false);
-                  setWaitingForPlayback(false);
-               }}
-               onEnded={() => {
-                  onPlaying(false);
-                  setWaitingForPlayback(false);
-                  if (playback.previewEnd === null) playback.reachedEnd = true;
-               }}
-               onLoadedData={() => {
-                  setWaitingForPlayback(false);
-                  revealFrame();
-               }}
-               onCanPlay={revealFrame}
-               onSeeked={revealFrame}
-               onError={() => {
-                  setWaitingForPlayback(false);
-                  setFrameHeld(false);
-                  setSkipFrameFade(false);
-                  if (url) onFailure();
-               }}
-               onLoadedMetadata={() => {
-                  if (videoRef.current && videoRef.current.videoWidth === 0) {
-                     onFailure();
-                     return;
-                  }
-                  if (videoRef.current) {
-                     const resolved = clock.getResolved();
-                     const target = Math.min(resolved === null ? clock.get() : presentationTime(resolved), source.duration);
-                     if (Math.abs(videoRef.current.currentTime - target) > 0.00001) videoRef.current.currentTime = target;
-                  }
-                  if (
-                     videoRef.current &&
-                     audioIndices.length === 1 &&
-                     !selectNativeAudio(videoRef.current, source, audioIndices) &&
-                     playback.get().phase === "source"
-                  ) {
-                     const tracks = audioStreams(source);
-                     const defaultTrack = tracks.find((track) => track.disposition["default"] === 1) ?? tracks[0];
-                     if (defaultTrack && audioIndices[0] !== defaultTrack.index) {
-                        onAudioFallback();
-                        return;
-                     }
-                  }
-               }}
-            />
-            <canvas ref={snapshotRef} className={`preview-held-frame${frameHeld ? " visible" : ""}`} aria-hidden="true" />
+            <PlayerSurface video={video} ready={frameReady} label={source.name} />
          </div>
          <FolderSteps folder={folder} />
          {blockedPresence.mounted && (
@@ -593,6 +502,21 @@ export function Player({
          )}
       </div>
    );
+}
+/** Mounts the player's canvas, which outlives this component so a reload keeps its picture. */
+function PlayerSurface({ video, ready, label }: { video: VideoPlayer; ready: boolean; label: string }) {
+   const host = useRef<HTMLDivElement>(null);
+   useLayoutEffect(() => {
+      const canvas = video.canvas;
+      canvas.setAttribute("role", "img");
+      host.current!.append(canvas);
+      return () => canvas.remove();
+   }, [video]);
+   useLayoutEffect(() => {
+      video.canvas.className = `player-surface${ready ? " frame-ready" : ""}`;
+      video.canvas.setAttribute("aria-label", label);
+   }, [video, ready, label]);
+   return <div ref={host} className="player-surface-host" />;
 }
 function FullscreenTime({ clock, duration }: { clock: PlaybackClock; duration: number }) {
    const time = useClock(clock);

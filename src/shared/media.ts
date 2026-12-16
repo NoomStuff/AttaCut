@@ -29,12 +29,34 @@ export interface MediaStream {
    maxCll: string;
    dynamicHdr: boolean;
    attachedPicture: boolean;
+   /** Frames the decoder holds back for reordering; 0 means decode order is display order. */
+   videoDelay?: number;
+   /** WebCodecs codec string, when the stream is one WebCodecs can describe. */
+   webCodec?: string;
+   /** Base64 avcC/hvcC/vpcC record for WebCodecs, absent for start-code streams. */
+   description?: string;
    /** MP4 chapter text track; chapters are rewritten separately, so it is never copied as data. */
    chapterTrack?: boolean;
    disposition: Record<string, number>;
 }
+/**
+ * The primary video's clock. Source times are integer ticks of `num/den` seconds counted from the
+ * container start, which sits at `origin` ticks on the stream's own clock. Frame times are exact.
+ */
+export interface Clock {
+   num: number;
+   den: number;
+   origin: number;
+}
+export function secondsAt(clock: Clock, ticks: number): number {
+   return (ticks * clock.num) / clock.den;
+}
+export function ticksAt(clock: Clock, seconds: number): number {
+   return Math.round((seconds * clock.den) / clock.num);
+}
 export interface MediaSource {
    primaryVideoIndex?: number;
+   clock: Clock;
    videoInterval?: { start: number; end: number };
    id: string;
    path: string;

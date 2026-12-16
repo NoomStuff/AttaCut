@@ -9,6 +9,7 @@ import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { windowsDevExecutable } from "./windows-dev-identity";
+import { ensureEngine } from "./engine";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const splashFolder = join(root, "work", "splash");
@@ -57,6 +58,7 @@ async function compileSplash(): Promise<string | null> {
    return splashExe;
 }
 
+const engine = ensureEngine();
 const helperExe = await compileSplash();
 const executable = await windowsDevExecutable(root);
 let helper: ChildProcess | null = null;
@@ -73,6 +75,7 @@ try {
       shell: process.platform === "win32",
       env: {
          ...process.env,
+         ATTACUT_MEDIA_PATH: engine,
          ...(helper ? { ATTACUT_SPLASH_SIGNAL: signalPath } : {}),
          ...(executable ? { ELECTRON_EXEC_PATH: executable } : {}),
       },

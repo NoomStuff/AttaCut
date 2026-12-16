@@ -1,7 +1,8 @@
 import type { PlaybackController } from "./controller";
+import type { VideoPlayer } from "./player";
 import type { PlaybackSeeker } from "./seeker";
 
-export function connectPlayback(video: HTMLVideoElement, playback: PlaybackController, seeker: PlaybackSeeker, onFailure: () => void): () => void {
+export function connectPlayback(video: VideoPlayer, playback: PlaybackController, seeker: PlaybackSeeker, onFailure: (error: unknown) => void): () => void {
    let disposed = false;
    let starting = false;
    const start = () => {
@@ -11,26 +12,22 @@ export function connectPlayback(video: HTMLVideoElement, playback: PlaybackContr
          starting ||
          seeker.getWaiting() ||
          state.intent !== "requested" ||
-         (state.phase !== "source" && state.phase !== "preview") ||
+         state.failed ||
          !video.readyState ||
-         video.currentSrc !== state.url
+         video.source?.id !== state.sourceId
       )
          return;
       starting = true;
       void video
          .play()
          .catch((error: unknown) => {
-            // A pause or source replacement routinely aborts play(). Only the active
-            // request may trigger a fallback, and AbortError never indicates bad media.
-            const latest = playback.get();
-            if (!disposed && latest === state && !(error instanceof DOMException && error.name === "AbortError")) onFailure();
+            if (!disposed && playback.get() === state) onFailure(error);
          })
          .finally(() => {
             starting = false;
             if (playback.get() !== state) ready();
          });
    };
-   // Let metadata handlers choose audio or request a preview before trying to play.
    const ready = () => queueMicrotask(start);
    const unsubscribe = playback.subscribe(ready);
    const unwatchSeek = seeker.subscribeWaiting(ready);

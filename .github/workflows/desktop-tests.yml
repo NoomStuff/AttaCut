@@ -27,7 +27,14 @@ permissions:
    contents: read
 
 jobs:
+   media:
+      uses: ./.github/workflows/media.yml
+      with:
+         candidate_sha: ${{ inputs.revision }}
+         target: ${{ fromJSON('{"win32-x64":"win-x64","darwin-x64":"mac-x64","darwin-arm64":"mac-arm64","linux-x64":"linux-x64","linux-arm64":"linux-arm64"}')[inputs.target] }}
+
    desktop:
+      needs: media
       runs-on: ${{ fromJSON('{"win32-x64":"windows-2025","darwin-x64":"macos-15-intel","darwin-arm64":"macos-15","linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm"}')[inputs.target] }}
       timeout-minutes: 90
       env:
@@ -49,9 +56,12 @@ jobs:
               echo "Runner $RUNNER_NAME, $RUNNER_OS, $RUNNER_ARCH, $RUNNER_ENVIRONMENT" >> source-revision.txt
          - uses: ./.github/actions/setup
            with:
-              media: "true"
               builder: "true"
-         - run: bun scripts/provision-media.ts
+         - uses: actions/download-artifact@v8
+           with:
+              name: media-${{ fromJSON('{"win32-x64":"win-x64","darwin-x64":"mac-x64","darwin-arm64":"mac-arm64","linux-x64":"linux-x64","linux-arm64":"linux-arm64"}')[inputs.target] }}
+              path: work/media-build
+         - run: bun scripts/provision-media.ts --from work/media-build
          - name: Run desktop suite on Windows or macOS
            if: runner.os != 'Linux'
            env:
@@ -63,7 +73,8 @@ jobs:
            env:
               DESKTOP_SUITE: ${{ inputs.suite }}
            run: |
-              sudo apt-get update
+              # A failing third-party source on the runner image (packages.microsoft.com) stops the update but not Ubuntu's own lists.
+              sudo apt-get update || echo "::warning::apt-get update reported a failing source. Installing from the lists that did update."
               sudo apt-get install -y xvfb pulseaudio libasound2-plugins openbox x11-utils dbus-x11
               mkdir -m 700 "$RUNNER_TEMP/attacut-pulse"
               pulseaudio -n --daemonize=yes --use-pid-file=no --exit-idle-time=-1 --log-target="file:$RUNNER_TEMP/attacut-pulse.log" --load="module-native-protocol-unix socket=$RUNNER_TEMP/attacut-pulse/native auth-anonymous=1" --load="module-null-sink sink_name=attacut_test rate=48000 channels=2"

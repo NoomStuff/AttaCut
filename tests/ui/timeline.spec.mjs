@@ -29,20 +29,19 @@ test("frame stepping advances from the included end frame and can cross the cuto
    const app = await launchApp(profile, resolve("work/fixture.mp4"));
    const page = await app.firstWindow();
    await waitForVideo(page);
-   await page.locator("video").evaluate((video) => {
-      const record = (_now, metadata) => {
-         globalThis.presentedFrameTime = metadata.mediaTime;
-         video.requestVideoFrameCallback(record);
-      };
-      video.requestVideoFrameCallback(record);
+   await page.evaluate(() => {
+      const player = document.querySelector(".player-surface").player;
+      player.addEventListener("frame", () => {
+         globalThis.presentedFrameTime = player.frameTime;
+      });
+      globalThis.presentedFrameTime = player.frameTime;
    });
    const end = page.getByRole("textbox", { name: "Clip end", exact: true });
    await end.fill("00:02.00");
    await end.press("Tab");
    await page.getByRole("slider", { name: "Clip 1 end", exact: true }).click();
-   const video = page.locator("video");
    const atFrame = async (time) => {
-      await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeCloseTo(time, 4);
+      await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.currentTime)).toBeCloseTo(time, 4);
       await expect.poll(() => page.evaluate(() => globalThis.presentedFrameTime)).toBeCloseTo(time, 4);
    };
    await atFrame(2 - 1 / 30);

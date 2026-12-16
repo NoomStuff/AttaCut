@@ -13,11 +13,11 @@ describe("lossless packet check", () => {
    });
    it("stops a copy only where every kept frame decodes before every dropped one", () => {
       // I0 P3 B1 B2 P6 B4 B5 in decode order: a copy can end after I0 or after the B frames that P3 anchors.
-      const reordered = [0, 3, 1, 2, 6, 4, 5].map((time, dts) => ({ time, dts }));
+      const reordered = [0, 3, 1, 2, 6, 4, 5].map((pts, dts) => ({ pts, dts, key: false }));
       expect(cleanEnds(reordered)).toEqual([1, 4]);
-      const inOrder = [0, 1, 2, 3].map((time) => ({ time, dts: time }));
+      const inOrder = [0, 1, 2, 3].map((pts) => ({ pts, dts: pts, key: false }));
       expect(cleanEnds(inOrder)).toEqual([1, 2, 3]);
-      // Packets without a decode time, as FFprobe reports at the start of a Matroska read, are skipped.
-      expect(cleanEnds([{ time: 0, dts: Number.NaN }, ...inOrder.slice(1)])).toEqual([2, 3]);
+      // A window that opens on a keyframe can stop right before it.
+      expect(cleanEnds(reordered.map((packet, index) => ({ ...packet, key: index === 0 })))).toEqual([0, 1, 4]);
    });
 });

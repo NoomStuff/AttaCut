@@ -127,7 +127,7 @@ test("missing media can be located, while changed media and malformed projects p
    await expect(page.getByRole("alert")).toContainText("damaged or incomplete");
    await expect(page.locator(".title-filename")).toHaveText("fixture.mp4");
    await page.getByRole("button", { name: "Play", exact: true }).click();
-   await page.waitForFunction(() => document.querySelector("video").currentTime > 0.3);
+   await page.waitForFunction(() => document.querySelector(".player-surface").player.currentTime > 0.3);
 });
 
 test("closing a project saves or discards without a second prompt on quit", async ({ launchApp, profile }) => {

@@ -1,47 +1,23 @@
 import { withTemporaryOutput } from "./transaction";
-import { primaryVideo } from "../../shared/types";
 import { publishOutput } from "./publish.ts";
 import { join, resolve } from "node:path";
 import type { FrameRequest } from "../../shared/types.ts";
-import { assertSourceUnchanged, readPath } from "./probe.ts";
-import { frameTimesAround } from "./frame-times";
+import { assertSourceUnchanged, frameAt, readPath } from "./probe.ts";
 import type { ProbedSource } from "./probe.ts";
-import { ffmpegBase, runMedia } from "./process.ts";
+import { mediaCore } from "./core.ts";
 import { sanitizeName } from "../../shared/filename";
-import { isHdrTransfer, tonemapToBt709 } from "./formats.ts";
-import { resolveFrameTime } from "../../shared/frames.ts";
 
+/** Saves the exact frame shown at `request.time`, upright and tone mapped like the player shows it. */
 export async function exportFrame(source: ProbedSource, request: FrameRequest, signal?: AbortSignal): Promise<string> {
    signal?.throwIfAborted();
    await assertSourceUnchanged(source);
    const directory = resolve(request.directory);
    return withTemporaryOutput(directory, ".attacut-frame-", async (temporary) => {
       const path = join(temporary, `frame.${request.format}`);
-      const points = await frameTimesAround(source, Math.min(request.time, source.duration), signal);
-      if (!points.length) throw new Error("No frame is available at this time.");
-      const time = resolveFrameTime(points, Math.min(request.time, points.at(-1)!), source.duration);
-      const video = primaryVideo(source)!;
-      const hdr = isHdrTransfer(video.colorTransfer);
-      const filter = `trim=start=${time + source.startOffset - 0.0001},setpts=PTS-STARTPTS` + (hdr ? `,${tonemapToBt709("rgb24")}` : "");
-      await runMedia(
-         "ffmpeg",
-         [
-            ...ffmpegBase,
-            "-copyts",
-            ...(time > 5 ? ["-ss", String(time - 5)] : []),
-            "-i",
-            readPath(source),
-            "-map",
-            `0:${video.index}`,
-            "-vf",
-            filter,
-            "-frames:v",
-            "1",
-            ...(request.format === "jpg" ? ["-q:v", String(Math.round(2 + ((100 - request.quality) * 29) / 99))] : ["-compression_level", "6"]),
-            "-update",
-            "1",
-            path,
-         ],
+      const pts = (await frameAt(source, Math.min(request.time, source.duration), signal)) + source.clock.origin;
+      await mediaCore.call(
+         "still",
+         { path: readPath(source), stream: source.primaryVideoIndex, pts, format: request.format, quality: request.quality, output: path },
          { signal }
       );
       signal?.throwIfAborted();

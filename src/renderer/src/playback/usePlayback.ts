@@ -3,48 +3,38 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { MediaSource, Preferences } from "../../../shared/types";
 import type { PlaybackSpeed } from "./speed";
-import { selectNativeAudio } from "./audio";
 import { rememberAudioSelection } from "./audioSelection";
 import { PlaybackSeeker } from "./seeker";
 import { AudioScrubber } from "./scrubber";
 import { PlaybackController } from "./controller";
 import { PlaybackClock } from "./clock";
 import { PlayerFeedback, steppedVolume } from "./feedback";
-import { errorText, isCancellation } from "../lib/errors";
 import { afterIdle } from "../lib/prefetch";
-import { PreviewStream, streamingSupported } from "./stream";
+import { VideoPlayer } from "./player";
 
 export function usePlayback({
    source,
    preferences,
    setPreferences,
-   setError,
 }: {
    source: MediaSource | null;
    preferences: Preferences;
    setPreferences: Dispatch<SetStateAction<Preferences>>;
-   setError: (message: string | null) => void;
 }) {
-   const videoRef = useRef<HTMLVideoElement>(null);
+   const [video] = useState(() => new VideoPlayer());
+   useEffect(() => () => video.dispose(), [video]);
    const [speed, setSpeed] = useState<PlaybackSpeed>(1);
    const [muted, setMuted] = useState(false);
-   const [playback] = useState(() => new PlaybackController());
+   const [playback] = useState(() => new PlaybackController(video));
    const playbackState = useSyncExternalStore(playback.subscribe, playback.get);
    const playing = playbackState.intent === "playing";
    const setPlaying = (value: boolean) => {
       if (value) {
-         const state = playback.get();
-         if (state.phase !== "preparing" && videoRef.current?.currentSrc === state.url) playback.playing();
+         if (video.source?.id === playback.get().sourceId) playback.playing();
       } else if (playback.get().intent === "playing") playback.pause();
    };
-   const { url } = playbackState;
-   const preparing = playbackState.phase === "preparing";
    const playWhenReady = playbackState.intent === "requested";
    const [audioIndices, setAudioIndices] = useState<number[]>([]);
-   const audibleSelection = useRef<{ sourceId: string; tracks: number[] } | null>(null);
-   useEffect(() => {
-      if (source && audioIndices.length) audibleSelection.current = { sourceId: source.id, tracks: audioIndices };
-   }, [source, audioIndices]);
    const [clock] = useState(() => new PlaybackClock());
    const [seeker] = useState(
       () =>
@@ -54,10 +44,7 @@ export function usePlayback({
             () => playback.get().intent !== "paused"
          )
    );
-   const pause = () => {
-      playback.pause();
-      videoRef.current?.pause();
-   };
+   const pause = () => playback.pause();
    const [scrubber] = useState(() => new AudioScrubber());
    const [feedback] = useState(() => new PlayerFeedback());
    // Read from a ref, so steps faster than a render, like a held key, each build on the last.
@@ -72,14 +59,16 @@ export function usePlayback({
       feedback.show({ kind: "volume", percent: next.muted ? 0 : Math.round(next.volume * 100) });
    };
    useEffect(() => {
+      video.setAudioTracks(audioIndices);
+   }, [video, audioIndices]);
+   useEffect(() => {
       scrubber.configure(
          source && preferences.audioScrub && audioIndices.length > 0 ? (time) => window.desktop.scrubAudio(source.id, audioIndices, time) : null
       );
-      const video = videoRef.current;
       let cancelIdle = () => {};
       const warm = () => {
          cancelIdle();
-         if (!video || video.readyState < 2 || !video.paused || video.seeking || !preferences.audioScrub) return;
+         if (video.readyState < 2 || !video.paused || video.seeking || !preferences.audioScrub) return;
          cancelIdle = afterIdle(() => {
             if (video.paused && !video.seeking) scrubber.prefetch(clock.get());
          });
@@ -89,19 +78,19 @@ export function usePlayback({
          scrubber.suspend();
          void window.desktop.cancelScrub();
       };
-      video?.addEventListener("loadeddata", warm);
-      video?.addEventListener("pause", warm);
-      video?.addEventListener("play", play);
+      video.addEventListener("loadeddata", warm);
+      video.addEventListener("pause", warm);
+      video.addEventListener("play", play);
       warm();
       return () => {
          cancelIdle();
-         video?.removeEventListener("loadeddata", warm);
-         video?.removeEventListener("pause", warm);
-         video?.removeEventListener("play", play);
+         video.removeEventListener("loadeddata", warm);
+         video.removeEventListener("pause", warm);
+         video.removeEventListener("play", play);
          scrubber.reset();
          void window.desktop.cancelScrub();
       };
-   }, [source, audioIndices, preferences.audioScrub, scrubber, clock]);
+   }, [source, audioIndices, preferences.audioScrub, scrubber, clock, video]);
    useEffect(() => {
       if (muted || preferences.volume <= 0) scrubber.stop();
    }, [muted, preferences.volume, scrubber]);
@@ -113,92 +102,10 @@ export function usePlayback({
          scrubber.dispose();
       };
    }, [scrubber]);
-   // Converted previews stream by default, decoding only the watched region. A source whose stream fails falls back to a prepared file.
-   const stream = useRef<PreviewStream | null>(null);
-   const streamFailures = useRef(new Set<string>());
-   // Retire a stream once the player moves away from it. A stream created during this
-   // render has not been shown yet and must survive the url it is replacing.
-   const shownUrl = useRef("");
-   useEffect(() => {
-      const previous = shownUrl.current;
-      shownUrl.current = url;
-      const current = stream.current;
-      if (current && previous === current.url && url !== current.url) {
-         current.dispose();
-         stream.current = null;
-      }
-   }, [url]);
-   useEffect(
-      () => () => {
-         stream.current?.dispose();
-         stream.current = null;
-      },
-      []
-   );
-   const abandonStream = (target: MediaSource, tracks: number[]): boolean => {
-      if (!stream.current || playback.get().url !== stream.current.url) return false;
-      streamFailures.current.add(target.id);
-      const video = videoRef.current;
-      void preparePreview(target, tracks, true, playback.get().intent !== "paused" || (video ? !video.paused : false));
-      return true;
-   };
-   const preparePreview = async (target: MediaSource, tracks: number[], transcode = false, resume = false) => {
-      if (tracks.length) audibleSelection.current = { sourceId: target.id, tracks };
-      const video = videoRef.current;
-      if (resume || (video && !video.paused)) playback.request(false);
-      video?.pause();
-      setError(null);
-      const streamed = transcode && !streamFailures.current.has(target.id) && streamingSupported();
-      const load = streamed
-         ? async () => {
-              void window.desktop.cancelPreview();
-              // A stream replaced before it was shown never gets a url change to retire it.
-              stream.current?.dispose();
-              const next = new PreviewStream({
-                 sourceId: target.id,
-                 duration: target.duration,
-                 tracks,
-                 video: () => videoRef.current,
-                 start: clock.get(),
-                 onError: () => {
-                    if (stream.current === next) abandonStream(target, tracks);
-                 },
-              });
-              stream.current = next;
-              return next.url;
-           }
-         : () => window.desktop.preparePreview(target.id, tracks, transcode);
-      try {
-         await playback.prepare(target.id, transcode, load, () => playback.holdPreviewFrame());
-      } catch (value) {
-         const message = errorText(value);
-         if (!isCancellation(message)) setError(message);
-      }
-   };
    const changeAudio = (indices: number[]) => {
       scrubber.reset();
       setAudioIndices(indices);
-      if (source) {
-         const tracks = audioStreams(source);
-         setPreferences((current) => ({ ...current, playbackAudio: rememberAudioSelection(tracks, indices) }));
-         const video = videoRef.current;
-         if (video) video.muted = muted || !indices.length;
-         // Silence needs no recording-sized remux. Keep the existing preview ready
-         // so selecting the same tracks again only restores its audio.
-         if (!indices.length) return;
-         const previous = audibleSelection.current;
-         if (
-            !audioIndices.length &&
-            previous?.sourceId === source.id &&
-            playback.get().phase !== "failed" &&
-            previous.tracks.length === indices.length &&
-            previous.tracks.every((track, index) => track === indices[index])
-         )
-            return;
-         audibleSelection.current = { sourceId: source.id, tracks: indices };
-         if (video && (indices.length !== 1 || !selectNativeAudio(video, source, indices)))
-            void preparePreview(source, indices, playback.get().transcode, !video.paused);
-      }
+      if (source) setPreferences((current) => ({ ...current, playbackAudio: rememberAudioSelection(audioStreams(source), indices) }));
    };
    return {
       playing,
@@ -210,20 +117,16 @@ export function usePlayback({
       setMuted,
       playback,
       playbackState,
-      url,
-      preparing,
       playWhenReady,
       audioIndices,
       setAudioIndices,
-      videoRef,
+      video,
       clock,
-      getPreviewTime: () => clock.previewTime(videoRef.current, seeker.pending),
+      getPreviewTime: () => clock.previewTime(video, seeker.pending),
       seeker,
       scrubber,
       feedback,
       stepVolume,
-      preparePreview,
-      abandonStream,
       changeAudio,
    };
 }

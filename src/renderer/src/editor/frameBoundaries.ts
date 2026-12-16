@@ -4,6 +4,7 @@ import type { Dispatch } from "react";
 import type { MediaSource } from "../../../shared/types";
 import type { EditAction, EditDocument } from "./model";
 import { errorText, isCancellation } from "../lib/errors";
+import { frameTimes } from "../lib/frames";
 
 export function useFrameBoundaries(
    source: MediaSource | null,
@@ -24,8 +25,7 @@ export function useFrameBoundaries(
          return;
       }
       let current = true;
-      void window.desktop
-         .frameTimes(source.id, pending)
+      void frameTimes(source, pending)
          .then((resolved) => {
             for (const [position, time] of pending.entries()) {
                const frame = resolved[position]!;

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { primaryVideo } from "../../src/shared/types";
-import { runMedia, ffmpegBase } from "../../src/main/media/process";
+import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe";
-import { analyzeCut, exportCut } from "../../src/main/media/cut";
-import { exportCombined } from "../../src/main/media/combine";
-import { verifyOutputStructure } from "../../src/main/media/verify";
+import { analyzeCut, exportCuts } from "../../src/main/media/cut";
+import { verifyCut } from "../../src/main/media/verify";
+import { mediaCore } from "../../src/main/media/core";
 
 const folder = resolve("work/aspect-ratios");
 await mkdir(folder, { recursive: true });
@@ -43,18 +43,19 @@ for (const [codec, encoder, size] of [["h264", "libx264", "160x120"]] as const) 
             assert.equal(cut.method, index === 0 ? "copy" : "boundary");
             const output = join(folder, `trim-${sar.replace(":", "-")}-${index}.${extension}`);
             await rm(output, { force: true });
-            await exportCut(source, cut, output);
+            await exportCuts(source, [cut], output);
             assert.equal(primaryVideo(await probeSource(output))!.sampleAspectRatio, sar);
             cuts.push(cut);
          }
          const combined = join(folder, `combined-${sar.replace(":", "-")}.${extension}`);
          await rm(combined, { force: true });
-         await exportCombined(source, [cuts[0]!, cuts[2]!], combined, {});
+         await exportCuts(source, [cuts[0]!, cuts[2]!], combined);
          assert.equal(primaryVideo(await probeSource(combined))!.sampleAspectRatio, sar);
       }
       const distorted = join(folder, "distorted.mp4");
       await runMedia("ffmpeg", [...ffmpegBase, "-i", path, "-c", "copy", "-aspect", "2:1", distorted]);
-      await assert.rejects(verifyOutputStructure(source, distorted, [], source.duration), /changed video pixel proportions/);
+      const whole = await analyzeCut(source, { id: "whole", color: 0, start: 0, end: source.duration });
+      await assert.rejects(verifyCut(mediaCore, source, [whole], distorted, {}), /changed video pixel proportions/);
    }
 }
 console.log("PASS container-only square and non-square pixel proportions, copied and encoded boundaries, combined exports, and rejection of distorted output");

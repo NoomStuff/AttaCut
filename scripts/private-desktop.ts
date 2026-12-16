@@ -76,7 +76,9 @@ fi
 export PULSE_SERVER="unix:$dir/pulse/native"
 export PULSE_SINK=attacut_test
 for _ in $(seq 100); do pactl info > /dev/null 2>&1 && break; sleep 0.1; done
-pactl load-module module-null-sink sink_name=attacut_test rate=48000 channels=2 > /dev/null
+# pipewire-pulse answers before WirePlumber can create nodes, so the sink may take a few tries.
+for _ in $(seq 50); do pactl load-module module-null-sink sink_name=attacut_test rate=48000 channels=2 > /dev/null 2>&1 && break; sleep 0.1; done
+pactl list short sinks | grep -q attacut_test
 pactl set-default-sink attacut_test
 sinks="$(pactl list short sinks | cut -f2)"
 if [ "$sinks" != attacut_test ]; then

@@ -28,9 +28,7 @@ export class WaveformRenderer {
    private views = new Map<HTMLCanvasElement, { id: number; view: WaveformView; signature: string }>();
    private observer: MutationObserver;
    private colors = new Map<string, string>();
-   private region: (from: number, to: number) => void;
-   constructor(duration: number, failed: () => void, region: (from: number, to: number) => void) {
-      this.region = region;
+   constructor(duration: number, failed: () => void) {
       this.worker.onerror = () => failed();
       this.send({ type: "init", duration });
       this.observer = new MutationObserver(() => {
@@ -67,20 +65,12 @@ export class WaveformRenderer {
    }
    private sendView(canvas: HTMLCanvasElement, entry: { id: number; view: WaveformView }): void {
       this.send({ type: "view", id: entry.id, view: this.resolveView(canvas, entry.view) });
-      this.requestRegion(entry.view);
-   }
-   private requestRegion(view: WaveformView): void {
-      if (!view.bands.length) return;
-      const from = Math.min(...view.bands.map((band) => band.from));
-      const to = Math.max(...view.bands.map((band) => band.to));
-      if (to - from <= 60) this.region(from, to);
    }
    attach(canvas: HTMLCanvasElement, view: WaveformView): () => void {
       const id = ++this.sequence;
       const offscreen = canvas.transferControlToOffscreen();
       this.views.set(canvas, { id, view, signature: JSON.stringify(view) });
       this.send({ type: "attach", id, canvas: offscreen, view: this.resolveView(canvas, view) }, [offscreen]);
-      this.requestRegion(view);
       return () => {
          this.views.delete(canvas);
          this.send({ type: "remove", id });

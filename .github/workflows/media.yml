@@ -1,8 +1,9 @@
 name: Media
 
-# Builds AttaCut's ffmpeg and ffprobe from pinned sources. Each target's build is
-# cached by its recipe, so it only rebuilds when scripts/build-media.sh or
-# scripts/media-sources.json change. Dispatch it to rebuild every target directly.
+# Builds the static libav SDK (plus ffmpeg and ffprobe for the test suites) from pinned
+# sources, then links AttaCut's media engine against it. The SDK is cached by its recipe,
+# so it only rebuilds when scripts/build-media.sh or scripts/media-sources.json change;
+# the engine builds from native/ on every run. Dispatch it to rebuild every target directly.
 on:
    workflow_dispatch:
    workflow_call:
@@ -48,17 +49,25 @@ jobs:
               path: work/media-sources
               key: media-sources-${{ hashFiles('scripts/media-sources.json') }}
          - name: Install build tools
-           if: steps.built.outputs.cache-hit != 'true'
            shell: bash
+           env:
+              FULL: ${{ steps.built.outputs.cache-hit != 'true' }}
            run: |
               if [ "$RUNNER_OS" = macOS ]; then
-                 brew install nasm meson ninja autoconf automake libtool pkg-config
+                 # Intel runners get no bottles, so upgrading installed formulae rebuilds cmake and Python from source.
+                 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+                 if [ "$FULL" = true ]; then
+                    brew install nasm autoconf automake libtool pkg-config
+                    python3 -m pip install --user --break-system-packages meson ninja
+                    echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+                 else brew install pkg-config; fi
               else
-                 sudo apt-get update
-                 sudo apt-get install -y nasm meson ninja-build autoconf automake libtool pkg-config cmake xz-utils
+                 # A failing third-party source on the runner image (packages.microsoft.com) stops the update but not Ubuntu's own lists.
+                 sudo apt-get update || echo "::warning::apt-get update reported a failing source. Installing from the lists that did update."
+                 if [ "$FULL" = true ]; then sudo apt-get install -y nasm meson ninja-build autoconf automake libtool pkg-config cmake xz-utils; else sudo apt-get install -y pkg-config; fi
                  if [ "${{ matrix.target }}" = win-x64 ]; then sudo apt-get install -y gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools; fi
               fi
-         - name: Build ffmpeg and ffprobe from source
+         - name: Build the libav SDK, ffmpeg and ffprobe from source
            if: steps.built.outputs.cache-hit != 'true'
            run: bash scripts/build-media.sh ${{ matrix.target }}
          - name: Keep the pinned sources
@@ -73,17 +82,17 @@ jobs:
            with:
               path: work/media-build/${{ matrix.target }}
               key: ${{ steps.built.outputs.cache-primary-key }}
-         - name: Check the binaries run and carry every library
-           if: matrix.target != 'win-x64'
+         - name: Build the media engine
            shell: bash
            run: |
-              ffmpeg=work/media-build/${{ matrix.target }}/ffmpeg
-              "$ffmpeg" -hide_banner -version | head -3
-              for encoder in libx264 libx264rgb libx265 libvpx libvpx-vp9 libaom-av1 libopus libvorbis libmp3lame ffv1 png; do
-                 "$ffmpeg" -hide_banner -h encoder=$encoder | grep -q "^Encoder $encoder" || { echo "Missing encoder $encoder" >&2; exit 1; }
-              done
-              "$ffmpeg" -hide_banner -h filter=zscale | grep -q "^Filter zscale" || { echo "Missing zscale" >&2; exit 1; }
-              "$ffmpeg" -hide_banner -h decoder=libdav1d | grep -q "^Decoder libdav1d" || { echo "Missing libdav1d" >&2; exit 1; }
+              build=work/media-build/${{ matrix.target }}
+              host=$([ "${{ matrix.target }}" = win-x64 ] && echo x86_64-w64-mingw32 || echo "")
+              extension=$([ -n "$host" ] && echo .exe || echo "")
+              bash native/build.sh --sdk "$PWD/$build/sdk" ${host:+--host $host} --out "$PWD/$build/attacut-media$extension"
+              "${host:+$host-}strip" "$build/attacut-media$extension"
+         - name: Check the engine runs and carries every codec
+           if: matrix.target != 'win-x64'
+           run: work/media-build/${{ matrix.target }}/attacut-media --check
          - name: Package the corresponding sources
            if: matrix.target == 'linux-x64'
            run: |
@@ -93,7 +102,9 @@ jobs:
          - uses: actions/upload-artifact@v7
            with:
               name: media-${{ matrix.target }}
-              path: work/media-build/${{ matrix.target }}/
+              path: |
+                 work/media-build/${{ matrix.target }}/
+                 !work/media-build/${{ matrix.target }}/sdk/
               if-no-files-found: error
               retention-days: 14
               overwrite: true

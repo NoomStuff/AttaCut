@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { runMedia } from "../../src/main/media/process.ts";
+import { runMedia } from "../media-cli.ts";
 
 /** Per-frame checksums from framemd5 output; the hash is always the final CSV column. */
 export function frameHashes(text: string): string[] {

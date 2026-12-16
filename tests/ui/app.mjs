@@ -42,17 +42,21 @@ export async function waitForVideo(page) {
    try {
       // Cold CI runners may need to initialize software decoding and prepare audio.
       // Keep ordinary interaction timeouts short; only media startup gets this budget.
-      // The previous video stays mounted under the loading overlay, so ready means both.
-      await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2 && !document.querySelector(".loading-overlay"), undefined, {
-         timeout: process.env.CI ? 60000 : 30000,
-      });
+      // The previous picture stays on the canvas under the loading overlay, so ready means both.
+      await page.waitForFunction(
+         () => document.querySelector(".player-surface")?.player?.readyState >= 2 && !document.querySelector(".loading-overlay"),
+         undefined,
+         {
+            timeout: process.env.CI ? 60000 : 30000,
+         }
+      );
    } catch (error) {
       const state = await page
          .evaluate(() => {
-            const video = document.querySelector("video");
+            const player = document.querySelector(".player-surface")?.player;
             return {
                text: document.body.innerText,
-               video: video && { src: video.currentSrc, readyState: video.readyState, networkState: video.networkState, error: video.error?.message },
+               video: player && { src: player.currentSrc, readyState: player.readyState, error: player.error?.message },
             };
          })
          .catch(() => "Renderer unavailable");
@@ -60,14 +64,15 @@ export async function waitForVideo(page) {
    }
 }
 
-// A pending frame seek can leave video.currentTime at the previous target.
+// A pending frame seek can leave player.currentTime at the previous target.
 // Navigation commands read the app clock, so wait for both to reach the target.
 export function waitForPlaybackTime(page, time) {
    return page.waitForFunction((target) => {
-      const current = document.querySelector("video")?.currentTime;
+      const player = document.querySelector(".player-surface")?.player;
+      const current = player?.currentTime;
       const text = document.querySelector(".timeline-time time")?.textContent;
       const displayed = text ? text.split(":").reduce((seconds, part) => seconds * 60 + Number(part), 0) : NaN;
-      return Math.abs(current - target) < 0.05 && Math.abs(displayed - target) < 0.05 && !document.querySelector("video")?.seeking;
+      return Math.abs(current - target) < 0.05 && Math.abs(displayed - target) < 0.05 && !player?.seeking;
    }, time);
 }
 

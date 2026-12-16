@@ -11,7 +11,7 @@ import { assertSnapshot, sealCandidates, snapshotFiles } from "./ci-stage";
 it("detects changes to the restored app even when the original tar is unchanged", async () => {
    const root = await mkdtemp(join(tmpdir(), "attacut-snapshot-"));
    try {
-      for (const folder of ["release", "out", "resources/media", "build"]) await mkdir(join(root, folder), { recursive: true });
+      for (const folder of ["release", "out", "resources/media", "build", "work/media-tools"]) await mkdir(join(root, folder), { recursive: true });
       const app = join(root, "release", "app.exe");
       await writeFile(app, "app");
       await mkdir(join(root, "work/ci"), { recursive: true });

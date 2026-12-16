@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { VideoPlayer } from "../playback/player";
 import type { MediaSource, Preferences } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
 import { Button, Modal } from "./Controls";
@@ -14,7 +14,7 @@ export function FramePanel({
    source,
    clock,
    seeker,
-   videoRef,
+   video,
    preferences,
    onPreferences,
    onClose,
@@ -22,7 +22,7 @@ export function FramePanel({
    source: MediaSource;
    clock: PlaybackClock;
    seeker: PlaybackSeeker;
-   videoRef: RefObject<HTMLVideoElement | null>;
+   video: VideoPlayer;
    preferences: Preferences;
    onPreferences: (value: Preferences) => void;
    onClose: () => void;
@@ -33,12 +33,11 @@ export function FramePanel({
    const [thumbnail, setThumbnail] = useState(false);
    const [error, setError] = useState<string | null>(null);
    useEffect(() => {
-      const video = videoRef.current;
       let time: number | null = null;
       let captured = false;
       let closed = false;
       const capture = () => {
-         if (captured || time === null || seeker.getWaiting() || !video || video.seeking || video.readyState < 2 || !video.videoWidth) return;
+         if (captured || time === null || seeker.getWaiting() || video.seeking || video.readyState < 2 || !video.videoWidth) return;
          if (Math.abs(clock.currentFrame(video, false) - time) > 0.0001) return;
          captured = true;
          const canvas = thumbnailRef.current;
@@ -49,7 +48,7 @@ export function FramePanel({
          try {
             const context = canvas.getContext("2d");
             if (!context) return;
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            context.drawImage(video.canvas, 0, 0, canvas.width, canvas.height);
             setThumbnail(true);
          } catch {
             // Export remains available when a preview cannot be captured.
@@ -68,15 +67,15 @@ export function FramePanel({
             if (!closed) setError(errorText(value));
          });
       const unsubscribe = seeker.subscribeWaiting(capture);
-      video?.addEventListener("seeked", capture);
-      video?.addEventListener("loadeddata", capture);
+      video.addEventListener("seeked", capture);
+      video.addEventListener("loadeddata", capture);
       return () => {
          closed = true;
          unsubscribe();
-         video?.removeEventListener("seeked", capture);
-         video?.removeEventListener("loadeddata", capture);
+         video.removeEventListener("seeked", capture);
+         video.removeEventListener("loadeddata", capture);
       };
-   }, [videoRef, clock, seeker, source]);
+   }, [video, clock, seeker, source]);
    const [directory, setDirectory] = useState(preferences.outputDirectory || source.directory);
    const [format, setFormat] = useState(preferences.frameFormat);
    const [quality, setQuality] = useState(preferences.frameQuality);
