@@ -50,6 +50,15 @@ export async function runDesktopTests(suite: Suite): Promise<void> {
    const repo = match[1];
    const commit = JSON.parse(gh(["api", `repos/${repo}/commits/${revision}`])) as { sha: string };
    if (commit.sha !== revision) throw new Error("The exact local commit is not available on origin. No desktop tests ran.");
+   // A pushed branch runs its own workflow file, so workflow changes are tested before they reach main.
+   const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+   let branchHead = "";
+   try {
+      if (branch !== "HEAD") branchHead = gh(["api", `repos/${repo}/branches/${encodeURIComponent(branch)}`, "--jq", ".commit.sha"]);
+   } catch {
+      // An unpushed branch falls back to main's workflow, which still checks out the exact revision.
+   }
+   const workflowRef = branchHead === revision ? branch : "main";
    const target = `${process.platform}-${process.arch}`;
    if (!["win32-x64", "darwin-x64", "darwin-arm64", "linux-x64", "linux-arm64"].includes(target)) {
       throw new Error(`No disposable runner configured for ${target}. No desktop tests ran.`);
@@ -64,7 +73,7 @@ export async function runDesktopTests(suite: Suite): Promise<void> {
       "--repo",
       repo,
       "--ref",
-      "main",
+      workflowRef,
       "-f",
       `suite=${suite}`,
       "-f",

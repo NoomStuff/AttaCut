@@ -62,7 +62,8 @@ jobs:
                     echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
                  else brew install pkg-config; fi
               else
-                 sudo apt-get update
+                 # A failing third-party source on the runner image (packages.microsoft.com) stops the update but not Ubuntu's own lists.
+                 sudo apt-get update || echo "::warning::apt-get update reported a failing source. Installing from the lists that did update."
                  if [ "$FULL" = true ]; then sudo apt-get install -y nasm meson ninja-build autoconf automake libtool pkg-config cmake xz-utils; else sudo apt-get install -y pkg-config; fi
                  if [ "${{ matrix.target }}" = win-x64 ]; then sudo apt-get install -y gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools; fi
               fi
