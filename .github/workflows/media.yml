@@ -14,6 +14,10 @@ on:
          target:
             type: string
             required: true
+         artifact:
+            description: Artifact name, for a caller that must not share media-<target> with a concurrent build.
+            type: string
+            required: false
 
 permissions:
    contents: read
@@ -101,7 +105,7 @@ jobs:
               (cd work/media-sources && zip -q -X -r ../media-packet/AttaCut-sources.zip $(node -p 'require("./media-sources.json").sources.map((s) => s.file).join(" ")') build-media.sh media-sources.json)
          - uses: actions/upload-artifact@v7
            with:
-              name: media-${{ matrix.target }}
+              name: ${{ inputs.artifact || format('media-{0}', matrix.target) }}
               path: |
                  work/media-build/${{ matrix.target }}/
                  !work/media-build/${{ matrix.target }}/sdk/

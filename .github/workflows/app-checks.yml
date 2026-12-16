@@ -20,6 +20,7 @@ jobs:
       with:
          candidate_sha: ${{ inputs.candidate_sha }}
          target: win-x64
+         artifact: app-checks-media-win-x64
 
    media:
       name: Media
@@ -33,7 +34,7 @@ jobs:
          - uses: ./.github/actions/setup
          - uses: actions/download-artifact@v8
            with:
-              name: media-win-x64
+              name: app-checks-media-win-x64
               path: work/media-build/win-x64
          - run: bun scripts/provision-media.ts --from work/media-build/win-x64
          - run: bun run test:media
@@ -66,7 +67,7 @@ jobs:
          - uses: ./.github/actions/setup
          - uses: actions/download-artifact@v8
            with:
-              name: media-win-x64
+              name: app-checks-media-win-x64
               path: work/media-build/win-x64
          - run: bun scripts/provision-media.ts --from work/media-build/win-x64
          - run: bun run build
