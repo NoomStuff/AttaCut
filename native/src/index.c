@@ -70,7 +70,7 @@ static bool entry_count(const Box *box, size_t stride, uint32_t *count) {
  * arithmetic as libav's MOV demuxer, so the values equal the PTS of demuxed packets. Returns false for
  * layouts this reader does not model (fragments, several video tracks, complex edits).
  */
-static bool mov_table(const uint8_t *moov, size_t length, PacketTable *out) {
+static bool mov_table(const uint8_t *moov, size_t length, PacketTable *out, PacketTable *lead) {
    Box root = {moov, 0, length};
    Box probe;
    if (find_child(&root, "mvex", &probe)) return false;
@@ -107,8 +107,10 @@ static bool mov_table(const uint8_t *moov, size_t length, PacketTable *out) {
    if (!total || total > 50000000) return false;
    /* A single edit with a media start shifts every timestamp; a leading empty edit delays them. */
    int64_t media_offset = 0, empty = 0;
+   bool edited = false;
    Box edts, elst;
    if (find_child(&track, "edts", &edts) && find_child(&edts, "elst", &elst)) {
+      edited = true;
       bool wide = moov[elst.start] == 1;
       size_t stride = wide ? 20 : 12;
       uint32_t edits;
@@ -149,15 +151,38 @@ static bool mov_table(const uint8_t *moov, size_t length, PacketTable *out) {
       int64_t dts = time + (int64_t)(sample - ts) * delta;
       int32_t offset = ci < composition_count ? (int32_t)be32(moov + ctts.start + 12 + ci * 8) : 0;
       int64_t pts = dts + offset - media_offset + delay;
-      /* Samples the edit list hides before the presentation start are not frames anyone sees. */
-      if (pts >= delay) table_push(out, pts, dts - media_offset + delay, delta, key);
+      /* Samples the edit list hides before the presentation start are not frames anyone sees, but the first
+         visible frames may decode from them, so they are kept aside. */
+      table_push(pts >= delay ? out : lead, pts, dts - media_offset + delay, delta, key);
    }
    if (has_stss && key_cursor != key_count) return false;
+   /* When an edit starts between two frames, libav rebases the track so its first visible frame lands on
+      the edit start (min_corrected_pts in mov_fix_index); without this every time here would be late. */
+   if (edited && out->count) {
+      int64_t first = INT64_MAX;
+      for (size_t i = 0; i < out->count; i++) first = FFMIN(first, out->pts[i]);
+      int64_t shift = first - delay;
+      if (shift > 0) {
+         for (size_t i = 0; i < out->count; i++) out->pts[i] -= shift, out->dts[i] -= shift;
+         for (size_t i = 0; i < lead->count; i++) lead->pts[i] -= shift, lead->dts[i] -= shift;
+      }
+   }
+   /* Only the hidden frames from the last hidden keyframe on are needed to decode the first visible ones. */
+   int64_t lead_key = INT64_MIN;
+   for (size_t i = 0; i < lead->count; i++)
+      if (lead->key[i]) lead_key = FFMAX(lead_key, lead->dts[i]);
+   PacketTable hidden = *lead;
+   table_init(lead);
+   if (lead_key != INT64_MIN)
+      for (size_t i = 0; i < hidden.count; i++)
+         if (hidden.dts[i] >= lead_key) table_push(lead, hidden.pts[i], hidden.dts[i], hidden.duration[i], hidden.key[i]);
+   table_free(&hidden);
+   table_sort(lead);
    table_sort(out);
    return out->count > 0;
 }
 
-static bool read_moov(const char *path, int64_t size, PacketTable *out) {
+static bool read_moov(const char *path, int64_t size, PacketTable *out, PacketTable *lead) {
    FILE *file = open_file(path, "rb");
    if (!file) return false;
    bool ok = false;
@@ -179,7 +204,7 @@ static bool read_moov(const char *path, int64_t size, PacketTable *out) {
       size_t length = (size_t)box - (size_t)header_size;
       if (length > (256u << 20)) break;
       uint8_t *moov = malloc(length);
-      if (moov && !fseeko(file, offset + header_size, SEEK_SET) && fread(moov, 1, length, file) == length) ok = mov_table(moov, length, out);
+      if (moov && !fseeko(file, offset + header_size, SEEK_SET) && fread(moov, 1, length, file) == length) ok = mov_table(moov, length, out, lead);
       free(moov);
       break;
    }
@@ -231,6 +256,7 @@ static void store(SourceIndex *index) {
       SourceIndex *gone = *victim;
       *victim = gone->next;
       table_free(&gone->frames);
+      table_free(&gone->lead);
       free(gone->path);
       free(gone);
       count--;
@@ -294,6 +320,7 @@ SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
       index->stream = stream;
       index->users = 1;
       table_init(&index->frames);
+      table_init(&index->lead);
       if (stream < 0) {
          send_error(request, "This file does not contain a video track.");
          free(index->path);
@@ -307,10 +334,11 @@ SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
          const AVStream *video = format->streams[stream];
          AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
          int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
-         if (mov && read_moov(path, size, &index->frames)) index->complete = true;
+         if (mov && read_moov(path, size, &index->frames, &index->lead)) index->complete = true;
          else if (matroska && scan && mkv_frames(path, video_ordinal(format, stream), video->codecpar->video_delay, frame_duration, &index->frames)) index->complete = true;
          else {
             table_free(&index->frames);
+            table_free(&index->lead);
             if (scan) {
                lower_thread_priority();
                index->complete = scan_packets(request, format, stream, &index->frames);
@@ -319,6 +347,7 @@ SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
          if (request_cancelled(request)) {
             send_error(request, "Cancelled");
             table_free(&index->frames);
+            table_free(&index->lead);
             free(index->path);
             free(index);
             index = NULL;
@@ -340,6 +369,7 @@ void index_release(SourceIndex *index) {
    pthread_mutex_lock(&cache_lock);
    if (index->users < 0) {
       table_free(&index->frames);
+      table_free(&index->lead);
       free(index->path);
       free(index);
    } else index->users--;
@@ -370,7 +400,7 @@ static SourceIndex *complete_index(const char *path) {
  * The rows a cut near [from, to] needs: from the keyframe that starts the frame showing at `from`, through the
  * keyframe after `to`. Leading pictures of that keyframe show before it but decode after it, so they are kept too.
  */
-static void select_window(const PacketTable *rows, int64_t from, int64_t to, PacketTable *out) {
+static void select_window(const PacketTable *rows, const PacketTable *lead, int64_t from, int64_t to, PacketTable *out) {
    if (!rows->count) return;
    size_t first = lower_bound(rows->pts, rows->count, from);
    if (first == rows->count || rows->pts[first] > from) first = first ? first - 1 : 0;
@@ -380,6 +410,9 @@ static void select_window(const PacketTable *rows, int64_t from, int64_t to, Pac
    size_t last = lower_bound(rows->pts, rows->count, to);
    while (last < rows->count && !rows->key[last]) last++;
    if (last < rows->count) last++;
+   /* The first visible frames decode from a keyframe the edit list hides; the cut needs it to start there. */
+   if (first == 0 && !rows->key[0] && lead)
+      for (size_t i = 0; i < lead->count; i++) table_push(out, lead->pts[i], lead->dts[i], lead->duration[i], lead->key[i]);
    for (size_t i = begin; i < last; i++)
       if (i >= first || rows->dts[i] >= key_dts) table_push(out, rows->pts[i], rows->dts[i], rows->duration[i], rows->key[i]);
 }
@@ -387,7 +420,7 @@ static void select_window(const PacketTable *rows, int64_t from, int64_t to, Pac
 bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out) {
    SourceIndex *index = complete_index(path);
    if (index && index->stream == stream) {
-      select_window(&index->frames, from, to, out);
+      select_window(&index->frames, &index->lead, from, to, out);
       index_release(index);
       return true;
    }
@@ -438,7 +471,7 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
    table_sort(out);
    PacketTable rows = *out;
    table_init(out);
-   select_window(&rows, from, to, out);
+   select_window(&rows, NULL, from, to, out);
    table_free(&rows);
    return true;
 }

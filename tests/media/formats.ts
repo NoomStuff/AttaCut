@@ -22,6 +22,8 @@ interface Fixture {
    cover?: boolean;
    /** Muxer name when the extension alone does not choose it. */
    format?: string;
+   /** Stream-copy the finished file from this many seconds, so its edit list starts between two frames. */
+   trim?: number;
 }
 const fixtures: Fixture[] = [
    { name: "h264", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"] },
@@ -174,6 +176,14 @@ const fixtures: Fixture[] = [
       audio: ["-c:a", "pcm_s16le"],
    },
    { name: "cover", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], cover: true },
+   // A copy trim, as recorders and clip sites make: the first visible frames decode from a keyframe the edit list hides.
+   { name: "h264-edit", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"], trim: 0.31 },
+   // A QuickTime timecode track holds one sample for the whole file.
+   {
+      name: "quicktime-timecode",
+      extension: ".mov",
+      video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18", "-timecode", "01:00:00:00"],
+   },
 ];
 const selected = process.env["ATTACUT_FORMATS"]?.split(",");
 const outcomes: { name: string; passed: boolean; details: string; source?: string; output?: string }[] = [];
@@ -272,6 +282,12 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
             ]);
             await rm(path);
             await rename(withCover, path);
+         }
+         if (fixture.trim !== undefined) {
+            const trimmed = join(folder, `${fixture.name}-trimmed${fixture.extension}`);
+            await runMedia("ffmpeg", [...ffmpegBase, "-ss", String(fixture.trim), "-i", path, "-map", "0", "-c", "copy", trimmed]);
+            await rm(path);
+            await rename(trimmed, path);
          }
       }
       const source = await probeSource(path);

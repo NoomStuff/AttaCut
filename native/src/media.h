@@ -50,6 +50,8 @@ typedef struct SourceIndex {
    AVRational time_base;
    /** Every frame (complete) or only keyframes (when complete is false). */
    PacketTable frames;
+   /** Frames an MP4 edit list hides before the first visible one, from the last hidden keyframe on. */
+   PacketTable lead;
    bool complete;
    int users;
    struct SourceIndex *next;

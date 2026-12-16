@@ -921,15 +921,21 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          av_packet_free(&copy);
          return;
       }
-   for (int i = 0; i < e->data_count; i++)
-      if (e->data[i] == index && packet->pts >= s && packet->pts < finish) {
+   for (int i = 0; i < e->data_count; i++) {
+      if (e->data[i] != index) continue;
+      /* A sample that is still running at the cut starts the clip: a QuickTime timecode track holds
+         one sample for the whole file, so a clip after 0 would otherwise lose the track. */
+      bool spans = packet->pts < s && packet->duration > 0 && packet->pts + packet->duration > s;
+      if (spans || (packet->pts >= s && packet->pts < finish)) {
          AVPacket *copy = av_packet_clone(packet);
-         copy->pts += moved - s;
+         if (packet->duration > 0) copy->duration = FFMIN(packet->pts + packet->duration, finish) - FFMAX(packet->pts, s);
+         copy->pts = FFMAX(packet->pts, s) + moved - s;
          copy->dts = copy->pts;
          write_packet(e, copy, e->data_out[i], base);
          av_packet_free(&copy);
          return;
       }
+   }
 }
 
 typedef enum { CLIP_DONE, CLIP_RETRY, CLIP_FAILED } ClipResult;
