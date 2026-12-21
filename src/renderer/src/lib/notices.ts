@@ -8,7 +8,7 @@ export interface Notice {
    action?: { label: string; icon: IconDefinition; run: () => void };
    /** Names the problem behind the notice, so solving it can clear the notice and a repeat replaces it. */
    key?: string;
-   /** Stays until dismissed or resolved. Notices with an action always do. */
+   /** Returns after a newer notice is gone. Notices with an action always do. */
    sticky?: boolean;
    /** Survives opening another video. Notices belong to the open video otherwise. */
    global?: boolean;
@@ -25,21 +25,18 @@ export interface Notices {
    leaveVideo: () => void;
 }
 
-const infoMs = 6_000;
-const problemMs = 12_000;
+const confirmationMs = 6_000;
 
-/** How long a notice stays up, or null when it waits for the person. */
+const lasting = (notice: Notice): boolean => !!notice.sticky || !!notice.action;
+
+/** Only confirmations leave by themselves. The banner takes space above the video, so a problem that timed out would move the preview and could go unread. */
 export function noticeLifetime(notice: Notice): number | null {
-   if (notice.sticky || notice.action) return null;
-   return notice.tone === "info" ? infoMs : problemMs;
+   return notice.tone === "info" && !lasting(notice) ? confirmationMs : null;
 }
 
 /** The newest notice shows. Lasting ones wait underneath and return once it is gone. */
 export function addNotice(current: ShownNotice[], notice: ShownNotice): ShownNotice[] {
-   return [
-      ...current.filter((item) => noticeLifetime(item) === null && item.text !== notice.text && (item.key === undefined || item.key !== notice.key)),
-      notice,
-   ];
+   return [...current.filter((item) => lasting(item) && item.text !== notice.text && (item.key === undefined || item.key !== notice.key)), notice];
 }
 
 let lastId = 0;

@@ -162,8 +162,11 @@ export default function App() {
       if (!ready || loading) return;
       return prefetchModules([loadSettingsPanel, loadFramePanel, loadHelpPanel, loadAboutPanel]);
    }, [ready, loading]);
+   // Problems with the timeline stop applying once it changes.
+   const showEditProblem = useCallback((text: string, tone: "error" | "warning" = "error") => notices.show({ text, tone, key: "edit" }), [notices]);
+   useEffect(() => notices.resolve("edit"), [editor.document, notices]);
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
-   const editing = useEditorInteraction({ session, snapping, keyframes, onError: notices.error });
+   const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
    const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, video });
    useAppearance(preferences);
@@ -188,7 +191,7 @@ export default function App() {
       zoom,
       job,
       onError: notices.error,
-      onWarning: (text) => notices.show({ text, tone: "warning" }),
+      onWarning: (text) => showEditProblem(text, "warning"),
       onInfo: (text) => notices.show({ text, tone: "info" }),
       view: {
          openPanel,

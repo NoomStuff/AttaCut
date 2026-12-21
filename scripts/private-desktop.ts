@@ -102,7 +102,7 @@ const missingTools = (): string[] =>
 
 export function runOnPrivateDesktop(command: string[], extraEnv: NodeJS.ProcessEnv = {}): number {
    if (process.platform !== "linux") {
-      throw new Error("A private local desktop needs Linux with Xvfb. Use the remote commands in TESTING.md on this OS.");
+      throw new Error("A private local desktop needs Linux with Xvfb. On this OS, push the commit and use bun run test:ui or test:playback.");
    }
    const missing = missingTools();
    if (missing.length) throw new Error(`Install ${missing.join(", ")} to run desktop tests on a private display.`);

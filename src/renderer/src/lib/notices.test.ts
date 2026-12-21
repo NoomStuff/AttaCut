@@ -6,10 +6,11 @@ import type { Notice, ShownNotice } from "./notices";
 let id = 0;
 const shown = (notice: Partial<Notice>): ShownNotice => ({ id: ++id, text: `notice ${id}`, tone: "error", ...notice });
 
-it("lets passing notices expire but keeps failed saves and offered fixes up", () => {
-   expect(noticeLifetime(shown({ tone: "info" }))).toBeLessThan(noticeLifetime(shown({ tone: "error" }))!);
-   expect(noticeLifetime(shown({ sticky: true }))).toBeNull();
-   expect(noticeLifetime(shown({ tone: "warning", action: { label: "Locate", icon: faFolderOpen, run: () => {} } }))).toBeNull();
+it("lets only confirmations leave by themselves", () => {
+   expect(noticeLifetime(shown({ tone: "info" }))).toBeGreaterThan(0);
+   expect(noticeLifetime(shown({ tone: "info", action: { label: "Show", icon: faFolderOpen, run: () => {} } }))).toBeNull();
+   expect(noticeLifetime(shown({ tone: "warning" }))).toBeNull();
+   expect(noticeLifetime(shown({ tone: "error" }))).toBeNull();
 });
 
 it("returns to a lasting notice after a passing one, without stacking repeats", () => {
