@@ -5,35 +5,35 @@
    user-select: none;
 }
 .titlebar {
-   height: 30px;
-   min-height: 30px;
+   height: 1.875rem;
+   min-height: 1.875rem;
    display: flex;
    align-items: center;
-   gap: 10px;
-   padding-left: 14px;
+   gap: 0.625rem;
+   padding-left: 0.875rem;
    line-height: 1.4;
    -webkit-app-region: drag;
    color: var(--muted);
-   font-size: 12px;
+   font-size: var(--font-sm);
 }
 .titlebar.mac {
-   padding-left: 84px;
+   padding-left: 5.25rem;
 }
 .app-mark {
-   width: 19px;
-   height: 19px;
+   width: 1.25rem;
+   height: 1.25rem;
    display: grid;
    place-items: center;
    color: var(--accent);
-   font-size: 13px;
+   font-size: var(--font-md);
 }
 .app-name {
    color: var(--text);
    font-weight: 600;
-   letter-spacing: -0.15px;
+   letter-spacing: -0.01em;
 }
 .title-separator {
-   margin: 0 4px;
+   margin: 0 0.25rem;
    opacity: 0.4;
 }
 .title-filename {
@@ -49,11 +49,11 @@
    margin-left: 0;
 }
 .window-controls button {
-   width: 47px;
-   font-size: 11px;
+   width: 3rem;
+   font-size: var(--font-xs);
    transition:
-      background-color 170ms ease-out,
-      color 170ms ease-out;
+      background-color var(--fade),
+      color var(--fade);
 }
 .window-controls button:hover {
    background: var(--surface-hover);
@@ -65,9 +65,9 @@
    transition-duration: 0ms;
 }
 .toolbar {
-   height: 48px;
-   min-height: 48px;
-   padding: 0 14px 0 10px;
+   height: 3rem;
+   min-height: 3rem;
+   padding: 0 0.875rem 0 0.625rem;
    display: flex;
    align-items: center;
    justify-content: space-between;
@@ -75,19 +75,19 @@
 }
 .toolbar nav {
    display: flex;
-   gap: 3px;
+   gap: 0.25rem;
 }
 .app-menu {
    position: relative;
 }
 .app-menu > button {
-   padding: 8px 10px;
-   font-size: 13px;
-   border-radius: 5px;
+   padding: 0.5rem 0.625rem;
+   font-size: var(--font-md);
+   border-radius: var(--radius-control);
    color: var(--muted);
    transition:
-      background-color 170ms ease-out,
-      color 170ms ease-out,
+      background-color var(--fade),
+      color var(--fade),
       transform 60ms ease-out;
 }
 /* The open state rides aria-expanded, never a className: the press ripple's classes are
@@ -101,89 +101,24 @@
 .app-menu > button:active {
    transform: translateY(1px);
 }
-.dropdown {
-   position: absolute;
-   top: calc(100% + 8px);
-   left: 0;
-   z-index: 20;
-   min-width: 260px;
-   padding: 5px;
-   background: var(--surface-raised);
-   box-shadow: var(--shadow-menu);
-   border-radius: 10px;
-   transform-origin: 12px top;
-   animation: dropdown-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-.dropdown:focus {
-   outline: none;
-}
-.dropdown.closing {
-   animation: dropdown-out 110ms ease-in both;
-   pointer-events: none;
-}
-@keyframes dropdown-in {
-   from {
-      opacity: 0;
-      transform: translateY(-5px) scale(0.97);
-   }
-   to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-   }
-}
-@keyframes dropdown-out {
-   from {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-   }
-   to {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-   }
-}
-.dropdown button {
-   width: 100%;
-   padding: 10px;
-   display: flex;
-   align-items: center;
-   justify-content: space-between;
-   gap: 22px;
-   text-align: left;
-   border-radius: 6px;
-   font-size: 13px;
-   transition: background-color 150ms ease-out;
-}
-.dropdown button:hover:not(:disabled),
-.dropdown button:focus-visible {
-   background: var(--surface-hover);
-   transition-duration: 0ms;
-}
-.dropdown-divider {
-   height: 1px;
-   margin: 5px 6px;
-   background: var(--line);
-}
-.reset-confirm {
-   width: min(460px, calc(100vw - 60px));
-}
 .editor-dock {
-   margin-top: 8px;
+   margin-top: 0.5rem;
    background: var(--surface);
    border: 1px solid var(--line);
-   border-radius: 10px;
+   border-radius: var(--radius-card);
    flex: 0 0 auto;
-   padding: 0 16px;
+   padding: 0 1rem;
 }
 .editor-dock .tooltip {
    top: auto;
-   bottom: calc(100% + 10px);
+   bottom: calc(100% + 0.625rem);
 }
 .workspace {
    flex: 1;
    min-height: 0;
    display: flex;
    flex-direction: column;
-   padding: 8px 14px;
+   padding: 0.5rem 0.875rem;
    position: relative;
 }
 .preview-workspace {
@@ -192,36 +127,36 @@
    display: flex;
    position: relative;
 }
-.error-wrap {
+.notice-wrap {
    display: grid;
    grid-template-rows: 1fr;
    transition:
       grid-template-rows 190ms ease-out,
       opacity 190ms ease-out;
 }
-.error-wrap.closing {
+.notice-wrap.closing {
    grid-template-rows: 0fr;
    opacity: 0;
 }
-.error-wrap > .error-banner {
+.notice-wrap > .notice {
    min-height: 0;
    overflow: hidden;
 }
-.error-banner {
+.notice {
    display: flex;
    align-items: center;
-   gap: 10px;
-   padding: 10px 26px;
+   gap: 0.625rem;
+   padding: 0.375rem 1.5rem;
    background: color-mix(in srgb, var(--danger) 10%, var(--background));
    color: var(--danger);
-   font-size: 12px;
-   animation: banner-in 190ms cubic-bezier(0.2, 0.9, 0.3, 1);
+   font-size: var(--font-sm);
+   animation: banner-in 190ms var(--ease-out);
 }
-.error-banner.warning {
+.notice.warning {
    background: color-mix(in srgb, var(--warning) 10%, var(--background));
    color: var(--warning);
 }
-.error-banner.info {
+.notice.info {
    background: color-mix(in srgb, var(--accent) 10%, var(--background));
    color: var(--accent);
 }
@@ -235,35 +170,31 @@
       transform: translateY(0);
    }
 }
-.error-banner > span {
+.notice > span:not(.tooltip-host) {
    flex: 1;
    overflow-wrap: anywhere;
-   max-height: 70px;
+   max-height: 4.5rem;
    overflow: auto;
 }
-.error-banner > button {
-   padding: 5px;
-   border-radius: 5px;
-   transition: transform 60ms ease-out;
+.notice .button {
+   min-height: 1.75rem;
+   padding: 0 0.625rem;
+   font-size: inherit;
 }
-.error-banner > button:hover:not(:disabled) {
-   background: var(--danger-hover);
+.notice .icon-button {
+   width: 1.75rem;
+   padding: 0;
 }
-.error-banner.warning > button:hover:not(:disabled) {
-   background: var(--warning-hover);
+.notice .button:hover {
+   background: color-mix(in srgb, currentColor 16%, transparent);
 }
-.error-banner.info > button:hover:not(:disabled) {
-   background: var(--accent-press);
-}
-:root[data-keyboard] .error-banner > button:focus-visible {
+:root[data-keyboard] .notice .button:focus-visible {
    outline-color: currentColor;
-}
-.error-banner > button:active {
-   transform: translateY(1px);
+   outline-offset: -2px;
 }
 .loading-overlay {
    position: absolute;
-   inset: 8px 14px;
+   inset: 0.5rem 0.875rem;
    display: flex;
    flex-direction: column;
    background: var(--background);
@@ -277,25 +208,15 @@
    min-height: 0;
    background: var(--surface-hover);
    border: 1px solid #ffffff05;
-   border-radius: 9px;
+   border-radius: var(--radius-card);
    display: grid;
    place-items: center;
    color: var(--muted);
-   font-size: 13px;
+   font-size: var(--font-md);
 }
 /* A file coming in by a step or with a stored still looks like the player already. */
 .loading-preview.framed {
    background: var(--preview-background);
-}
-.panel-loading {
-   position: fixed;
-   right: 24px;
-   top: 90px;
-   padding: 12px 16px;
-   background: var(--surface-raised);
-   border: 1px solid var(--line);
-   border-radius: 8px;
-   z-index: 100;
 }
 @media (prefers-reduced-motion: reduce) {
    .spinner {
@@ -303,13 +224,13 @@
    }
 }
 .spinner {
-   width: 25px;
-   height: 25px;
+   width: 1.5rem;
+   height: 1.5rem;
    border: 2px solid var(--line);
    border-top-color: var(--accent);
    border-radius: 50%;
    animation: spin 700ms linear infinite;
-   margin-bottom: 10px;
+   margin-bottom: 0.625rem;
 }
 @keyframes spin {
    to {
@@ -318,23 +239,23 @@
 }
 .drop-overlay {
    position: fixed;
-   inset: 8px;
+   inset: 0.5rem;
    border: 2px dashed var(--accent);
    background: color-mix(in srgb, var(--background) 95%, transparent);
    display: flex;
    flex-direction: column;
    align-items: center;
    justify-content: center;
-   gap: 20px;
-   font-size: 24px;
+   gap: 1.25rem;
+   font-size: 1.5rem;
    z-index: 200;
    pointer-events: none;
-   border-radius: 12px;
+   border-radius: var(--radius-panel);
    color: var(--accent);
    animation: overlay-in 160ms ease-out;
 }
 .drop-overlay > svg {
-   font-size: 42px;
+   font-size: 2.625rem;
    animation: drop-invite 1.4s ease-in-out infinite;
 }
 @keyframes overlay-in {
@@ -359,83 +280,10 @@
       gap: 0;
    }
    .app-menu > button {
-      padding: 7px;
+      padding: 0.5rem;
    }
    .editor-dock {
-      padding-left: 14px;
-      padding-right: 14px;
+      padding-left: 0.875rem;
+      padding-right: 0.875rem;
    }
-}
-.dropdown button > .menu-label {
-   flex-shrink: 0;
-   display: flex;
-   align-items: center;
-   gap: 10px;
-}
-/* Menu icons sit in a fixed column so labels align. */
-.dropdown .menu-icon {
-   width: 14px;
-   flex-shrink: 0;
-   display: flex;
-   justify-content: center;
-   font-size: 12px;
-   color: var(--muted);
-}
-.dropdown button:disabled .menu-icon {
-   color: var(--faint);
-}
-.dropdown button > kbd {
-   max-width: 180px;
-}
-.dropdown-submenu {
-   position: relative;
-}
-/* The chevron springs right while its flyout is open and springs back when it closes; the
-   overshooting curve gives the bounce both ways. */
-.dropdown-submenu .submenu-chevron {
-   font-size: 10px;
-   color: var(--faint);
-   transition:
-      transform 300ms cubic-bezier(0.34, 2.2, 0.5, 1),
-      color 150ms ease-out;
-}
-.dropdown-submenu > button[aria-expanded="true"] .submenu-chevron {
-   transform: translateX(3px);
-   color: var(--muted);
-}
-.dropdown-submenu > button[aria-expanded="true"] {
-   background: var(--surface-hover);
-}
-/* The flyout overlaps the parent's padding so the pointer never crosses a gap. */
-.dropdown.dropdown-flyout {
-   top: -6px;
-   left: calc(100% + 2px);
-   min-width: 300px;
-   max-width: 380px;
-   transform-origin: left 12px;
-}
-.dropdown-flyout button > .menu-label {
-   flex-shrink: 1;
-   min-width: 0;
-}
-.dropdown-flyout .recent-menu-name {
-   min-width: 0;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-.dropdown-flyout button > kbd {
-   flex-shrink: 0;
-   max-width: 140px;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-.video-menu {
-   position: fixed;
-   z-index: 30;
-}
-.video-menu > .dropdown {
-   position: static;
-   min-width: 230px;
 }

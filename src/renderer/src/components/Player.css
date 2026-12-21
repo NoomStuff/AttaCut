@@ -7,7 +7,7 @@
    justify-content: center;
    background: var(--preview-background);
    border: 1px solid #ffffff05;
-   border-radius: 9px;
+   border-radius: var(--radius-card);
    overflow: clip;
    transition: background-color 130ms ease-out;
 }
@@ -69,7 +69,7 @@
    color: #eef0f3;
    background: #00000059;
    backdrop-filter: blur(8px);
-   font-size: 15px;
+   font-size: 1rem;
    opacity: 0;
    transition:
       opacity 160ms ease-out,
@@ -115,10 +115,10 @@
    border: 0;
    border-radius: 0;
    background: #000;
-   animation: fullscreen-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+   animation: fullscreen-in 200ms var(--ease-out);
 }
 .player-stage.fullscreen-returning {
-   animation: fullscreen-return 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+   animation: fullscreen-return 160ms var(--ease-out);
 }
 @keyframes fullscreen-in {
    from {
@@ -167,7 +167,7 @@
    left: 0;
    right: 0;
    bottom: 0;
-   height: 168px;
+   height: 10.5rem;
    background: linear-gradient(to top, #000000e6 0%, #000000b3 30%, #00000052 62%, #0000 100%);
    pointer-events: none;
 }
@@ -176,15 +176,15 @@
    flex: 1;
    display: flex;
    flex-direction: column;
-   gap: 9px;
-   padding: 10px 14px 12px;
+   gap: 0.625rem;
+   padding: 0.625rem 0.875rem 0.75rem;
    text-shadow: 0 1px 2px #000a;
 }
 .fullscreen-row {
    display: flex;
    align-items: center;
    justify-content: space-between;
-   gap: 16px;
+   gap: 1rem;
 }
 .fullscreen-progress {
    position: relative;
@@ -244,20 +244,20 @@
 .fullscreen-group {
    display: flex;
    align-items: center;
-   gap: 7px;
+   gap: 0.5rem;
 }
 /* The overlay sits on video in both themes, so its controls keep dark-surface colors. */
 .fullscreen-controls .icon-button {
-   width: 34px;
-   height: 34px;
+   width: 2.125rem;
+   height: 2.125rem;
    color: #eef0f3;
 }
 .fullscreen-controls .button:is(:hover:not(:disabled), .shortcut-active) {
    background: #ffffff21;
 }
 .fullscreen-controls .play-button {
-   width: 42px;
-   height: 42px;
+   width: 2.625rem;
+   height: 2.625rem;
    background: #ffffff1f;
 }
 .fullscreen-controls .play-button[data-playing] {
@@ -267,10 +267,10 @@
    background: #fff;
 }
 .fullscreen-controls .audio-picker .select-trigger {
-   width: 34px;
-   min-width: 34px;
-   height: 34px;
-   min-height: 34px;
+   width: 2.125rem;
+   min-width: 2.125rem;
+   height: 2.125rem;
+   min-height: 2.125rem;
    color: #eef0f3;
 }
 .fullscreen-controls .audio-picker .select-trigger:hover:not(:disabled),
@@ -282,9 +282,9 @@
 }
 .fullscreen-time {
    display: flex;
-   gap: 7px;
+   gap: 0.5rem;
    align-items: center;
-   font-size: 12px;
+   font-size: var(--font-sm);
    font-variant-numeric: tabular-nums;
    white-space: nowrap;
 }
@@ -294,7 +294,7 @@
 }
 .fullscreen-controls .tooltip {
    top: auto;
-   bottom: calc(100% + 10px);
+   bottom: calc(100% + 0.625rem);
 }
 /* White on dark, so cues read over any picture in either theme. */
 .player-flash,
@@ -317,7 +317,7 @@
    width: 64px;
    height: 64px;
    border-radius: 50%;
-   font-size: 24px;
+   font-size: 1.5rem;
    animation: player-flash 520ms ease-out both;
 }
 .player-flash > svg,
@@ -339,7 +339,7 @@
    display: flex;
    flex-direction: column;
    align-items: center;
-   gap: 8px;
+   gap: 0.5rem;
    /* The disc centers on the play flash's line; the amount hangs below it. */
    transform: translate(-50%, -32px);
 }
@@ -358,21 +358,21 @@
    width: 64px;
    height: 64px;
    border-radius: 50%;
-   font-size: 22px;
-   animation: player-skip-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+   font-size: 1.375rem;
+   animation: player-skip-in 260ms var(--ease-spring) both;
 }
 .player-skip-mark > svg {
-   animation: player-skip-nudge 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+   animation: player-skip-nudge 280ms var(--ease-out) both;
 }
 .player-skip-amount {
    color: #fff;
-   font-size: 14px;
+   font-size: 0.875rem;
    font-weight: 700;
    font-variant-numeric: tabular-nums;
    text-shadow:
       0 1px 3px #000c,
       0 0 12px #0009;
-   animation: player-skip-bump 220ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+   animation: player-skip-bump 220ms var(--ease-out) both;
 }
 .player-skip.closing .player-skip-mark {
    animation: player-skip-out 320ms ease-out forwards;
@@ -406,19 +406,19 @@
    }
 }
 .player-pill {
-   top: 16px;
+   top: 1rem;
    left: 50%;
    display: flex;
    align-items: center;
-   gap: 9px;
-   height: 32px;
-   padding: 0 13px;
-   border-radius: 16px;
-   font-size: 12px;
+   gap: 0.625rem;
+   height: 2rem;
+   padding: 0 0.75rem;
+   border-radius: 9999px;
+   font-size: var(--font-sm);
    font-weight: 700;
    font-variant-numeric: tabular-nums;
    transform: translateX(-50%);
-   animation: player-pill-in 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+   animation: player-pill-in 240ms var(--ease-spring) both;
 }
 .player-pill.closing {
    animation: player-pill-out 200ms ease-in forwards;
@@ -449,7 +449,7 @@
    border-radius: inherit;
    background: #fff;
    transform-origin: left;
-   transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+   transition: transform 150ms var(--ease-out);
 }
 /* Fixed width with tabular digits, so reaching 100% doesn't widen the pill. */
 .player-level-value {
@@ -458,12 +458,12 @@
    font-variant-numeric: tabular-nums;
 }
 .player-boost {
-   gap: 7px;
-   font-size: 13px;
+   gap: 0.5rem;
+   font-size: var(--font-md);
 }
 .player-boost-arrows {
    display: flex;
-   font-size: 9px;
+   font-size: 0.625rem;
 }
 .player-boost-arrows > svg {
    animation: player-boost-run 900ms ease-in-out infinite;
@@ -482,8 +482,8 @@
    }
 }
 .preview-loading .spinner {
-   width: 24px;
-   height: 24px;
+   width: 1.5rem;
+   height: 1.5rem;
    margin: 0;
    border-color: #ffffff35;
    border-top-color: #eef0f3;
@@ -496,10 +496,10 @@
    flex-direction: column;
    align-items: center;
    justify-content: center;
-   gap: 10px;
+   gap: 0.625rem;
    background: var(--preview-background);
    color: var(--muted);
-   font-size: 12px;
+   font-size: var(--font-sm);
    pointer-events: none;
 }
 .preview-loading.delayed {

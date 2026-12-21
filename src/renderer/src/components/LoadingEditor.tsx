@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
    faBackwardStep,
+   faChevronDown,
    faExpand,
    faForwardStep,
    faHeadphones,
@@ -25,7 +26,7 @@ import { FolderSteps } from "./FolderSteps";
 
 function Control({ icon, label, className = "" }: { icon: IconDefinition; label: string; className?: string }) {
    return (
-      <button type="button" className={`icon-button ${className}`} aria-label={label} disabled>
+      <button type="button" className={`button quiet icon-button ${className}`} aria-label={label} disabled>
          <FontAwesomeIcon icon={icon} />
       </button>
    );
@@ -85,11 +86,11 @@ export function LoadingEditor({
             <div ref={frame} className="stage-frame">
                {opening?.poster && <img key={opening.poster} data-stage-poster className="stage-poster" src={opening.poster} alt="" aria-hidden="true" />}
             </div>
-            {label && <span className="loading-preview-label">{label}</span>}
+            {label && <span>{label}</span>}
             {path && slow === path && (
                <div className="preview-loading delayed">
                   <span className="spinner" aria-hidden="true" />
-                  <span>Opening video...</span>
+                  <span>Opening video…</span>
                </div>
             )}
             <FolderSteps folder={folder} />
@@ -138,7 +139,7 @@ export function LoadingEditor({
                   </div>
                </div>
             </section>
-            <div className="transport loading-editor-transport">
+            <div className="transport">
                <div className="clip-details">
                   {selected && (
                      <>
@@ -165,29 +166,36 @@ export function LoadingEditor({
                   )}
                </div>
                <div className="playback-controls">
-                  <div>
-                     <Control icon={faBackwardStep} label="Previous cut" />
-                     <Control icon={faPlay} label="Play" className="play-button" />
-                     <Control icon={faForwardStep} label="Next cut" />
-                  </div>
+                  <Control icon={faBackwardStep} label="Previous cut" />
+                  <Control icon={faPlay} label="Play" className="play-button" />
+                  <Control icon={faForwardStep} label="Next cut" />
                </div>
-               <div className="volume-controls">
-                  {/* Slot for the audio picker, which stays mounted but disabled for single-track sources. */}
-                  <Control icon={faHeadphones} label="Preview audio tracks" />
-                  <Control icon={faVolumeHigh} label="Preview volume" />
-                  <span className="loading-editor-volume-slider" />
-                  <span className="control-divider" />
-                  <div className="zoom-controls">
-                     <Control icon={faMagnifyingGlassMinus} label="Zoom out" />
-                     <button type="button" className="button quiet zoom-percent" disabled>
-                        100%
-                     </button>
-                     <Control icon={faMagnifyingGlassPlus} label="Zoom in" />
+               <div className="transport-tools">
+                  <div className="audio-controls">
+                     <div className="speed-picker">
+                        <button type="button" className="select-trigger" aria-label="Playback speed" disabled>
+                           <span>1{"\u00d7"}</span>
+                           <FontAwesomeIcon className="select-chevron" icon={faChevronDown} />
+                        </button>
+                     </div>
+                     {/* Slot for the audio picker, which stays mounted but disabled for single-track sources. */}
+                     <Control icon={faHeadphones} label="Preview audio tracks" />
+                     <Control icon={faVolumeHigh} label="Mute preview" />
                   </div>
-                  <span className="control-divider" />
-                  <Control icon={faMagnet} label="Snap to keyframes" />
-                  <Control icon={faExpand} label="Fullscreen video" />
-                  <Control icon={faSliders} label="Playback settings" />
+                  <span className="control-divider preview-tools-divider" />
+                  <div className="view-controls">
+                     <div className="zoom-controls">
+                        <Control icon={faMagnifyingGlassMinus} label="Zoom out" />
+                        <button type="button" className="button quiet zoom-percent" disabled>
+                           100%
+                        </button>
+                        <Control icon={faMagnifyingGlassPlus} label="Zoom in" />
+                     </div>
+                     <span className="control-divider" />
+                     <Control icon={faMagnet} label="Snap to keyframes" />
+                     <Control icon={faExpand} label="Fullscreen video" />
+                     <Control icon={faSliders} label="Settings" />
+                  </div>
                </div>
             </div>
          </div>

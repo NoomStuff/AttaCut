@@ -8,7 +8,6 @@ export function OutputDirectoryField({
    disabled = false,
    id,
    label,
-   className,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -16,10 +15,9 @@ export function OutputDirectoryField({
    disabled?: boolean;
    id?: string;
    label?: string;
-   className: string;
 }) {
    return (
-      <div className={className}>
+      <div className="directory-field">
          <input id={id} aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
          <Button
             variant="secondary"

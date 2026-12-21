@@ -111,7 +111,7 @@ export function DropdownSelect({
          {tooltip ? (
             <TooltipHost>
                {triggerButton}
-               <span role="tooltip" id={tooltipId} className="tooltip">
+               <span role="tooltip" id={tooltipId} className="bubble tooltip">
                   {tooltip}
                </span>
             </TooltipHost>

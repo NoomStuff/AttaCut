@@ -1,95 +1,41 @@
-.help-modal {
-   overflow: hidden;
-}
-
-/* The body scrolls, not the dialog, so a tab switch can reset the scroll. */
-.help-modal .modal-body {
-   overflow-y: auto;
-}
-
 .help-body {
-   font-size: 13px;
-   line-height: 1.5;
+   --content-width: 38.75rem;
 }
-
-.help-body h3 {
-   margin: 22px 0 8px;
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
-}
-
-.help-list {
+.help-body > .card {
+   --content-width: 100vw;
    margin: 0;
-   border-radius: var(--radius-popover);
-   background: var(--control-background, var(--surface-raised));
 }
-
-.help-row {
-   display: grid;
-   grid-template-columns: 112px 1fr auto;
-   align-items: baseline;
-   gap: 14px;
-   padding: 11px 14px;
+.help-body > :is(p, ol, ul) + h3 {
+   margin-top: 1.5rem;
 }
-
-.help-row + .help-row {
-   box-shadow: inset 0 1px 0 var(--line);
+.help-body :is(ol, ul) {
+   margin: 0 0 0.75rem;
+   padding-left: 1.25rem;
 }
-
-.help-row dt {
-   font-weight: 600;
-}
-
-.help-row dd {
-   margin: 0;
-   color: var(--muted);
-}
-
-.help-key {
-   white-space: nowrap;
-}
-
-.help-body kbd {
-   display: inline-block;
-   padding: 1px 6px;
-   border: 1px solid var(--line);
-   border-radius: 4px;
-   background: var(--surface-raised);
-   font-size: 11px;
-   line-height: 1.5;
-   color: var(--text);
-}
-
-.help-body > p,
-.help-body > ol,
-.help-body > ul {
-   max-width: 620px;
-}
-
-.help-body ol,
-.help-body ul {
-   margin: 0 0 13px;
-   padding-left: 20px;
-}
-
 .help-body li {
-   margin-bottom: 7px;
+   margin-bottom: 0.5rem;
 }
-
 .help-body li::marker {
    color: var(--faint);
 }
-
-.help-body > p {
-   margin: 0 0 13px;
-}
-
 .help-body strong {
    color: var(--text);
    font-weight: 600;
 }
-
-.help-body > h3:first-child {
-   margin-top: 0;
+.help-row {
+   display: grid;
+   grid-template-columns: 7rem 1fr auto;
+   align-items: baseline;
+   gap: 1rem;
+   padding: 0.75rem 1rem;
+}
+.help-row dt {
+   font-weight: 600;
+}
+.help-row dd {
+   margin: 0;
+   color: var(--muted);
+}
+.help-key {
+   white-space: nowrap;
 }

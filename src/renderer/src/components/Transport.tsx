@@ -89,7 +89,7 @@ function TimeField({ label, value, onChange }: { label: string; value: number; o
             }}
          />
          {feedback && (
-            <span id={feedbackId} className="time-feedback" role="status">
+            <span id={feedbackId} className="bubble time-feedback" role="status">
                {feedback}
             </span>
          )}
@@ -162,20 +162,18 @@ export function Transport({
             )}
          </div>
          <div className="playback-controls">
-            <div>
-               <IconButton command="previous" icon={faBackwardStep} label="Previous cut" />
-               <IconButton
-                  command="play"
-                  icon={playing ? faPause : faPlay}
-                  label={playing ? "Pause" : "Play"}
-                  className="play-button"
-                  // A data attribute, because rewriting className would wipe the flash and ripple classes.
-                  data-playing={playing ? "" : undefined}
-               />
-               <IconButton command="next" icon={faForwardStep} label="Next cut" />
-            </div>
+            <IconButton command="previous" icon={faBackwardStep} label="Previous cut" />
+            <IconButton
+               command="play"
+               icon={playing ? faPause : faPlay}
+               label={playing ? "Pause" : "Play"}
+               className="play-button"
+               // A data attribute, because rewriting className would wipe the flash and ripple classes.
+               data-playing={playing ? "" : undefined}
+            />
+            <IconButton command="next" icon={faForwardStep} label="Next cut" />
          </div>
-         <div className="volume-controls">
+         <div className="transport-tools">
             <div className="audio-controls">
                <SpeedPicker speed={speed} onChange={onSpeed} />
                <AudioPicker tracks={audioStreams(source)} selected={audioIndices} onSelect={onAudio} />

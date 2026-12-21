@@ -226,7 +226,7 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
                               onPointerMove={() => setActive(position)}
                               onClick={() => choose(entry)}
                            >
-                              <span className="palette-icon" aria-hidden="true">
+                              <span className="menu-icon" aria-hidden="true">
                                  {entry.icon && <FontAwesomeIcon icon={entry.icon} />}
                               </span>
                               <span className="palette-label">
@@ -250,14 +250,14 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
          )}
          <div className="palette-footer" aria-hidden="true">
             <span>
-               <kbd>↑</kbd>
-               <kbd>↓</kbd> Select
+               <kbd className="keycap">↑</kbd>
+               <kbd className="keycap">↓</kbd> Select
             </span>
             <span>
-               <kbd>↵</kbd> Run
+               <kbd className="keycap">↵</kbd> Run
             </span>
             <span>
-               <kbd>Esc</kbd> {query ? "Clear" : "Close"}
+               <kbd className="keycap">Esc</kbd> {query ? "Clear" : "Close"}
             </span>
          </div>
       </dialog>

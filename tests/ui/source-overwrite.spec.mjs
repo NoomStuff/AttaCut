@@ -14,9 +14,9 @@ test("source replacement is explicit and reopens the exported video", async ({ l
    await page.getByRole("textbox", { name: "Clip end", exact: true }).fill("00:05.00");
    await page.getByRole("textbox", { name: "Clip end", exact: true }).press("Tab");
    await page.getByRole("button", { name: "Export", exact: true }).click();
-   await expect(page.getByRole("button", { name: "Single Video", exact: true })).toBeVisible();
-   await expect(page.getByRole("button", { name: "Single Video", exact: true })).toBeDisabled();
-   await expect(page.getByRole("button", { name: "Separate Clips", exact: true })).toBeDisabled();
+   await expect(page.getByRole("button", { name: "Single video", exact: true })).toBeVisible();
+   await expect(page.getByRole("button", { name: "Single video", exact: true })).toBeDisabled();
+   await expect(page.getByRole("button", { name: "Separate clips", exact: true })).toBeDisabled();
    await page.waitForTimeout(200);
    const filename = page.getByRole("textbox", { name: "Combined filename", exact: true });
    await filename.focus();
@@ -32,10 +32,10 @@ test("source replacement is explicit and reopens the exported video", async ({ l
    expect(iconBox.x).toBeGreaterThan(nameBox.x);
    expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(nameBox.x + nameBox.width);
    expect(Math.abs(extensionAfter.x - extensionBefore.x)).toBeLessThan(1);
-   await expect(sourceConflict.locator(".export-conflict-tooltip")).toBeHidden();
+   await expect(sourceConflict.locator(".field-warning-tooltip")).toBeHidden();
    await sourceConflict.hover();
-   await expect(sourceConflict.locator(".export-conflict-tooltip")).toBeVisible();
-   const icon = page.locator(".export-name-input .export-conflict-indicator");
+   await expect(sourceConflict.locator(".field-warning-tooltip")).toBeVisible();
+   const icon = page.locator(".field-warning");
    await icon.evaluate((element) => {
       globalThis.conflictStates = [];
       const observer = new globalThis.MutationObserver((records) => {
@@ -56,7 +56,7 @@ test("source replacement is explicit and reopens the exported video", async ({ l
    expect(await readFile(source)).toEqual(originalContent);
    await page.getByRole("checkbox", { name: "I understand this replaces the original video" }).check();
    await page.getByRole("button", { name: "Replace source and export", exact: true }).click();
-   await expect(page.getByText(/^(clip exported|\d+ clips exported)$/i)).toBeVisible({ timeout: 60000 });
+   await expect(page.getByText(/^(video exported|\d+ clips exported)$/i)).toBeVisible({ timeout: 60000 });
    await waitForVideo(page);
    await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.duration)).toBeLessThan(6);
    expect((await stat(source)).size).toBeLessThan(originalSize);
@@ -69,16 +69,16 @@ test("source replacement is explicit and reopens the exported video", async ({ l
    await page.keyboard.press("s");
    await expect(page.getByRole("slider", { name: "Clip 2 start", exact: true })).toBeVisible();
    await page.getByRole("button", { name: "Export", exact: true }).click();
-   await page.getByRole("button", { name: "Separate Clips", exact: true }).click();
+   await page.getByRole("button", { name: "Separate clips", exact: true }).click();
    await page.getByRole("textbox", { name: "Clip 1 filename", exact: true }).fill("source");
    const rowConflict = page.getByRole("img", { name: "Will replace the source video" });
    await expect(rowConflict).toBeVisible();
    await rowConflict.focus();
-   await expect(rowConflict.locator(".export-conflict-tooltip")).toBeVisible();
-   const rowIcon = page.locator(".export-row-name-input .export-conflict-indicator").first();
+   await expect(rowConflict.locator(".field-warning-tooltip")).toBeVisible();
+   const rowIcon = page.locator(".export-row .field-warning").first();
    const rowIconHandle = await rowIcon.elementHandle();
    await page.getByRole("textbox", { name: "Clip 2 filename", exact: true }).fill("different-name");
    await page.waitForTimeout(350);
-   expect(await rowIconHandle.evaluate((element) => element === document.querySelector(".export-row-name-input .export-conflict-indicator"))).toBe(true);
+   expect(await rowIconHandle.evaluate((element) => element === document.querySelector(".export-row .field-warning"))).toBe(true);
    await expect(rowIcon).toHaveAttribute("data-state", "visible");
 });

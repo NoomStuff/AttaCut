@@ -88,14 +88,14 @@ test("export workflow", async ({ launchApp, profile }) => {
    await page.keyboard.press("Escape");
    await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
    await page.getByRole("button", { name: "Export", exact: true }).click();
-   await page.getByRole("button", { name: "Single Video", exact: true }).click();
+   await page.getByRole("button", { name: "Single video", exact: true }).click();
    await page.getByLabel("Save to", { exact: true }).fill(output);
    await page.getByRole("textbox", { name: "Combined filename", exact: true }).fill("joined");
    await expect(page.getByRole("button", { name: "Audio tracks to export", exact: true })).toContainText("All audio tracks");
    await expect(page.getByRole("button", { name: "Export video", exact: true })).toBeEnabled();
    await expect(page.getByText("Cut details", { exact: true })).toHaveCount(0);
    await page.getByRole("button", { name: "Export video", exact: true }).click();
-   await page.getByText(/^(clip exported|\d+ clips exported)$/i).waitFor({ timeout: 60000 });
+   await page.getByText(/^(video exported|\d+ clips exported)$/i).waitFor({ timeout: 60000 });
    expect(await readdir(output)).toContain("joined.mp4");
    const joined = join(output, "joined.mp4");
    const media = await inspectMedia(joined);

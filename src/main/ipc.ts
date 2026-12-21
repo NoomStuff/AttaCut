@@ -151,7 +151,8 @@ export function registerIpc({
             recordDiagnostic(channel, performance.now() - started);
             return { ok: true, value: result };
          } catch (error) {
-            const failure = appFailure(error);
+            const opening = channel === "project:open" ? value : channel === "source:open" ? (value as { path?: unknown } | null)?.path : null;
+            const failure = appFailure(error, typeof opening === "string" ? { opening } : {});
             recordDiagnostic(channel, performance.now() - started, failure.code);
             // Cancellations are routine: every new open cancels the one before it.
             if (failure.code !== "cancelled") log(`${channel} failed (${failure.code}): ${failure.detail}`, failure.code === "unknown" ? "error" : "warn");

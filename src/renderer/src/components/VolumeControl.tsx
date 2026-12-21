@@ -72,7 +72,7 @@ export function VolumeControl({ volume, muted, onChange }: { volume: number; mut
       >
          <IconButton command="mute" icon={icon} label={silent ? "Unmute preview" : "Mute preview"} />
          <div className="volume-popover">
-            <div className="volume-popover-panel">
+            <div className="bubble volume-popover-panel">
                <VolumeSlider volume={volume} muted={muted} onChange={onChange} />
             </div>
          </div>

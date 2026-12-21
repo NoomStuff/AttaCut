@@ -5,6 +5,10 @@ import type { EditorState } from "./model";
 import { sessionFor } from "./session";
 import { encodeSession } from "../../../shared/session-codec";
 import { errorText } from "../lib/errors";
+import type { Notices } from "../lib/notices";
+
+/** A failed save stays up until the same save succeeds, whichever video is open by then. */
+const lasting = { sticky: true, global: true } as const;
 
 export function usePersistence({
    source,
@@ -15,7 +19,7 @@ export function usePersistence({
    pendingProjectSave,
    preferences,
    ready,
-   setError,
+   notices,
 }: {
    source: MediaSource | null;
    editor: EditorState;
@@ -26,7 +30,7 @@ export function usePersistence({
    pendingProjectSave: RefObject<Promise<boolean> | null>;
    preferences: Preferences;
    ready: boolean;
-   setError: (message: string) => void;
+   notices: Notices;
 }): void {
    const viewRef = useRef(view);
    viewRef.current = view;
@@ -45,25 +49,32 @@ export function usePersistence({
                closing: !!session?.project,
                cancelClose: !!pending && !saved,
             });
-         })().catch((value: unknown) => setError(errorText(value)));
+         })().catch((value: unknown) => notices.error(value, { key: "close", ...lasting }));
       });
       return () => {
          flush();
       };
-   }, [pendingProjectSave, setError]);
+   }, [pendingProjectSave, notices]);
    useEffect(() => {
       if (!ready) return;
       const timer = window.setTimeout(() => {
-         void window.desktop.savePreferences(preferences).catch((value: unknown) => setError(errorText(value)));
+         void window.desktop.savePreferences(preferences).then(
+            () => notices.resolve("save-preferences"),
+            (value: unknown) => notices.error(`Your settings aren't saved. ${errorText(value)}`, { key: "save-preferences", ...lasting })
+         );
       }, 100);
       return () => window.clearTimeout(timer);
-   }, [preferences, ready, setError]);
+   }, [preferences, ready, notices]);
    useEffect(() => {
       if (!source) return;
       const timer = window.setTimeout(() => {
          const snapshot = sessionFor(source, editor, null, project, viewRef.current());
-         if (snapshot) void window.desktop.saveSession(encodeSession(snapshot)).catch((value: unknown) => setError(errorText(value)));
+         if (snapshot)
+            void window.desktop.saveSession(encodeSession(snapshot)).then(
+               () => notices.resolve("save-session"),
+               (value: unknown) => notices.error(`Your cuts aren't saved. ${errorText(value)}`, { key: "save-session", ...lasting })
+            );
       }, 500);
       return () => window.clearTimeout(timer);
-   }, [source, editor, project, setError]);
+   }, [source, editor, project, notices]);
 }

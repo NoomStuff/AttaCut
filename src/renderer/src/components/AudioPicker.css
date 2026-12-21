@@ -5,11 +5,11 @@
    min-height: var(--control-height);
    padding: 0;
    justify-content: center;
-   gap: 4px;
+   gap: 0.25rem;
    border-color: transparent;
    background: transparent;
    border-radius: var(--radius-control);
-   transition: background-color 170ms ease-out;
+   transition: background-color var(--fade);
 }
 .audio-picker .select-trigger:hover:not(:disabled),
 .audio-picker .select-trigger[aria-expanded="true"] {
@@ -19,14 +19,14 @@
 .audio-picker .select-trigger > span {
    display: flex;
    align-items: center;
-   gap: 2px;
+   gap: 0.125rem;
    overflow: visible;
 }
 .audio-picker .select-trigger > span svg {
-   font-size: 14px;
+   font-size: 0.875rem;
 }
 .audio-picker .select-trigger b {
-   font-size: 9px;
+   font-size: 0.625rem;
    font-weight: 600;
    color: var(--muted);
 }

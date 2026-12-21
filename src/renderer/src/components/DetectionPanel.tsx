@@ -49,10 +49,10 @@ const blackLengthOptions = [
 ] as const;
 const noneSkipped: ReadonlySet<number> = new Set();
 const copy = {
-   scenes: { heading: "Scene cuts", scanning: "Scanning video...", empty: "No cuts found.", list: "Detected scene cuts" },
-   silence: { heading: "Silent parts", scanning: "Scanning audio...", empty: "No silence found.", list: "Detected silent parts" },
-   black: { heading: "Black parts", scanning: "Scanning video...", empty: "No black frames found.", list: "Detected black parts" },
-   chapters: { heading: "Chapters", scanning: "Reading chapters...", empty: "No chapters inside the clips.", list: "Chapter starts" },
+   scenes: { heading: "Scene cuts", scanning: "Scanning video…", empty: "No cuts found.", list: "Detected scene cuts" },
+   silence: { heading: "Silent parts", scanning: "Scanning audio…", empty: "No silence found.", list: "Detected silent parts" },
+   black: { heading: "Black parts", scanning: "Scanning video…", empty: "No black frames found.", list: "Detected black parts" },
+   chapters: { heading: "Chapters", scanning: "Reading chapters…", empty: "No chapters inside the clips.", list: "Chapter starts" },
 } as const;
 
 function runScan(source: MediaSource, request: Request, requestId: string): Promise<Found[]> {
@@ -173,17 +173,16 @@ export function DetectionPanel({
    const changed = result.document !== document;
    const text = copy[request.mode];
    const option = (label: string, control: ReactNode, wide = false) => (
-      <div className={`detection-option${wide ? " wide" : ""}`}>
+      <div className={`field${wide ? " wide" : ""}`}>
          <span className="field-label">{label}</span>
          {control}
       </div>
    );
    return (
-      <Modal title="Auto detect cuts" onClose={onClose} className="detection-modal">
-         <div className="modal-body detection-body">
+      <Modal title="Auto detect cuts" onClose={onClose} className="modal-small panel-modal detection-modal">
+         <div className="modal-body">
             <SegmentedControl
                label="Detect"
-               className="detection-mode"
                value={mode}
                onChange={setMode}
                options={[
@@ -221,7 +220,7 @@ export function DetectionPanel({
                <div className="detection-summary">
                   <h3>
                      {text.heading}
-                     {request.mode === "silence" && audio?.label && <span className="detection-track"> · {audio.label}</span>}
+                     {request.mode === "silence" && audio?.label && <span className="detection-track">: {audio.label}</span>}
                   </h3>
                   <span role="status">{items ? `${items.length} found` : ""}</span>
                </div>
@@ -229,7 +228,7 @@ export function DetectionPanel({
                   {busy ? (
                      <div className="detection-empty" role="status">
                         <span>{text.scanning}</span>
-                        <progress aria-label={text.scanning.replace("...", "")} />
+                        <progress aria-label={text.scanning.replace("…", "")} />
                      </div>
                   ) : error ? (
                      <div className="detection-empty" role="alert">
@@ -272,9 +271,9 @@ export function DetectionPanel({
                </div>
             </section>
             {result.error && (
-               <p className="detection-note error" role="alert">
+               <div className="inline-error" role="alert">
                   {result.error}
-               </p>
+               </div>
             )}
          </div>
          <div className="modal-footer detection-footer">

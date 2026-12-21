@@ -36,7 +36,7 @@
    right: 0;
    height: 22px;
    color: var(--faint);
-   font-size: 10px;
+   font-size: 0.625rem;
    font-variant-numeric: tabular-nums;
    pointer-events: none;
 }
@@ -101,9 +101,9 @@
    border-bottom: 1px solid color-mix(in srgb, var(--clip-color) 45%, transparent);
    cursor: pointer;
    transition:
-      background-color 150ms ease-out,
-      border-color 150ms ease-out,
-      box-shadow 150ms ease-out;
+      background-color var(--fade),
+      border-color var(--fade),
+      box-shadow var(--fade);
 }
 .clip-range:hover {
    --clip-fill: 27%;
@@ -186,7 +186,7 @@
    border: 1px solid var(--line);
    border-radius: 5px;
    padding: 2px 8px;
-   font-size: 10px;
+   font-size: 0.625rem;
    font-variant-numeric: tabular-nums;
    color: var(--text);
    box-shadow: var(--shadow-pop);
@@ -204,7 +204,7 @@
 }
 .clip-number {
    color: var(--text);
-   font-size: 9px;
+   font-size: 0.5625rem;
    position: absolute;
    left: 14px;
    top: 50%;
@@ -250,7 +250,7 @@
    max-width: 50%;
    transition:
       filter 150ms ease-out,
-      width 170ms cubic-bezier(0.22, 1, 0.36, 1);
+      width 170ms var(--ease-out);
 }
 .trim-handle span {
    position: absolute;
@@ -264,8 +264,8 @@
    opacity: 0;
    transform: translateX(-50%) scaleY(0.6);
    transition:
-      opacity 170ms cubic-bezier(0.22, 1, 0.36, 1),
-      transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 170ms var(--ease-out),
+      transform 170ms var(--ease-out);
 }
 .trim-handle.start {
    left: 0;
@@ -339,7 +339,7 @@
    opacity: 0;
    transition:
       opacity 130ms ease-out,
-      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 160ms var(--ease-out);
 }
 .handle-direction.start > svg {
    left: -11px;
@@ -361,8 +361,6 @@
    pointer-events: none;
    transform: translateX(-50%);
    width: 10px;
-}
-.playhead {
    transition: opacity 100ms ease-out;
 }
 .playhead[data-trimming="true"] {
@@ -400,7 +398,7 @@
    padding: 3px 9px;
    border-radius: 4px;
    background: color-mix(in srgb, var(--background) 85%, transparent);
-   font-size: 12px;
+   font-size: var(--font-sm);
    font-variant-numeric: tabular-nums;
 }
 .timeline-time span,
@@ -432,7 +430,7 @@
 }
 /* The end frames resolve --kf-o so the pop settles on the density opacity without a jump. */
 .keyframe-tick.pop {
-   animation: keyframe-pop 240ms cubic-bezier(0.34, 1.45, 0.5, 1) both;
+   animation: keyframe-pop 240ms var(--ease-spring) both;
    animation-delay: var(--pop-delay, 0ms);
 }
 @keyframes keyframe-pop {
@@ -486,7 +484,7 @@
    background: var(--surface-hover);
 }
 .timeline-pan-arrow .icon-button svg {
-   font-size: 10px;
+   font-size: 0.625rem;
 }
 .timeline-pan-arrow:has(button:disabled) {
    pointer-events: none;

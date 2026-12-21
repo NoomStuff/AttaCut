@@ -1,36 +1,19 @@
-.export-body {
+.frame-body {
    display: grid;
-   gap: 18px;
-}
-.export-body .field-label {
-   display: grid;
-   gap: 7px;
-}
-.directory-field {
-   display: flex;
-   gap: 8px;
-   align-items: center;
-   margin-top: 7px;
-}
-.directory-field input {
-   flex: 1;
-   min-width: 0;
-}
-.frame-modal {
-   width: 490px;
+   gap: 1.25rem;
 }
 .frame-thumbnail {
-   width: 100%;
-   height: 66px;
+   width: 7.25rem;
+   height: 4.125rem;
    object-fit: contain;
    background: var(--preview-background);
-   border-radius: 5px;
+   border-radius: var(--radius-control);
 }
 .frame-preview-row {
-   display: grid;
-   align-items: end;
+   display: flex;
+   align-items: center;
+   gap: 1rem;
 }
-.frame-preview-row.has-thumbnail {
-   grid-template-columns: 116px minmax(0, 1fr);
-   gap: 16px;
+.frame-preview-row > .field {
+   flex: 1;
 }

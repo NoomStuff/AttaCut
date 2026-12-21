@@ -1,53 +1,28 @@
 .detection-modal {
-   width: min(480px, calc(100vw - 40px));
-   height: min(500px, calc(100dvh - 40px));
-   max-height: none;
+   --modal-height: 31.25rem;
+}
+/* Only the results scroll, so the mode and its options stay in reach. */
+.detection-modal > .modal-body {
+   display: flex;
+   flex-direction: column;
+   gap: 1rem;
+   padding: 0 1.5rem 0.75rem;
    overflow: hidden;
-}
-.detection-modal[open],
-.detection-modal.closing {
-   display: flex;
-   flex-direction: column;
-}
-.detection-modal .modal-header,
-.detection-footer {
-   flex: 0 0 auto;
-}
-.detection-body {
-   display: flex;
-   flex-direction: column;
-   gap: 16px;
-   flex: 1;
-   min-height: 0;
-   padding-bottom: 12px;
-}
-.detection-mode {
-   flex: 0 0 auto;
-}
-.detection-mode button,
-.detection-options .segmented-control button {
-   padding-inline: 6px;
-   white-space: nowrap;
+   scrollbar-gutter: auto;
 }
 /* Options keep a fixed height so switching modes never moves the results. */
 .detection-options {
    display: grid;
    grid-template-columns: repeat(2, minmax(0, 1fr));
-   gap: 12px;
-   flex: 0 0 auto;
+   gap: 0.75rem;
 }
-.detection-option {
-   display: grid;
-   gap: 7px;
-   min-width: 0;
-}
-.detection-option.wide {
+.detection-options > .wide {
    grid-column: 1 / -1;
 }
 /* Match the segmented control's box so every mode's options row has one height. */
 .detection-hint {
    margin: 0;
-   padding: 11px 0;
+   padding: 0.625rem 0;
    border: 1px solid transparent;
    line-height: normal;
    color: var(--muted);
@@ -62,19 +37,17 @@
    display: flex;
    align-items: center;
    justify-content: space-between;
-   flex: 0 0 auto;
-   height: 32px;
+   height: 2rem;
    border-bottom: 1px solid var(--line);
 }
 .detection-summary h3 {
-   font-size: 12px;
-   font-weight: 600;
    margin: 0;
+   color: var(--text);
 }
 .detection-summary > span,
 .detection-selection {
    color: var(--muted);
-   font-size: 12px;
+   font-size: var(--font-sm);
    font-variant-numeric: tabular-nums;
 }
 .detection-content {
@@ -89,36 +62,31 @@
    flex-direction: column;
    align-items: center;
    justify-content: center;
-   gap: 10px;
-   padding: 20px 12px;
+   gap: 0.625rem;
+   padding: 1.25rem 0.75rem;
    text-align: center;
    color: var(--muted);
    line-height: 1.5;
 }
 .detection-empty progress {
-   width: 140px;
-   height: 4px;
-   accent-color: var(--accent);
+   width: 8.75rem;
 }
 .detection-list label {
    display: flex;
    align-items: center;
    justify-content: space-between;
-   gap: 12px;
-   min-height: 40px;
-   padding: 0 8px;
+   gap: 0.75rem;
+   min-height: 2.5rem;
+   padding: 0 0.5rem;
    border-bottom: 1px solid var(--line);
    cursor: pointer;
    font-weight: 400;
    font-variant-numeric: tabular-nums;
-   border-radius: 4px;
+   transition: background-color var(--fade);
 }
 .detection-list label:hover {
    background: var(--surface-hover);
-}
-.detection-list label:focus-within {
-   outline: 1px solid var(--accent);
-   outline-offset: -1px;
+   transition-duration: 0ms;
 }
 .detection-time {
    white-space: nowrap;
@@ -131,7 +99,7 @@
    white-space: nowrap;
    text-align: right;
    color: var(--muted);
-   font-size: 12px;
+   font-size: var(--font-sm);
 }
 .detection-track {
    color: var(--muted);
@@ -140,22 +108,9 @@
 .detection-list label.excluded {
    color: var(--muted);
 }
-.detection-note {
-   margin: 0;
-   height: 32px;
-   overflow-y: auto;
-   flex: 0 0 auto;
-   color: var(--muted);
-   font-size: 11px;
-   line-height: 16px;
-}
-.detection-note.error,
 .detection-empty[role="alert"] {
    color: var(--danger);
 }
 .detection-footer {
    justify-content: space-between;
-}
-.detection-footer .button {
-   min-width: 112px;
 }

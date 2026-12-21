@@ -96,7 +96,7 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
    return (
       <TooltipHost>
          {button}
-         <span role="tooltip" id={tooltipId} className="tooltip">
+         <span role="tooltip" id={tooltipId} className="bubble tooltip">
             {commandDefinitions[command].label}
             {binding && <kbd>{binding}</kbd>}
          </span>
@@ -126,7 +126,7 @@ export function IconButton({ command, shortcutFrom, icon, label, shortcut, class
    return (
       <TooltipHost>
          <Button command={command} shortcut="" {...props} aria-label={label} aria-describedby={id} icon={icon} className={`icon-button ${className}`} />
-         <span role="tooltip" id={id} className="tooltip">
+         <span role="tooltip" id={id} className="bubble tooltip">
             {label}
             {shortcut && <kbd>{shortcut}</kbd>}
          </span>

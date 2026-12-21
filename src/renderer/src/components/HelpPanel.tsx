@@ -10,12 +10,12 @@ export type HelpTab = "intro" | "start" | "clips" | "lossless" | "export";
 function Shortcut({ command }: { command: CommandId }) {
    const context = useContext(CommandContext);
    const binding = context && displayBindings(bindingsFor(command, context.overrides), context.mac);
-   return binding ? <kbd>{binding}</kbd> : null;
+   return binding ? <kbd className="keycap">{binding}</kbd> : null;
 }
 
 function HoldSnapHint() {
    const modifier = useContext(CommandContext)?.holdToSnap ?? "Alt";
-   return modifier === "none" ? <>the Hold to snap key in Settings</> : <kbd>{modifier === "Control" ? "Ctrl" : modifier}</kbd>;
+   return modifier === "none" ? <>the Hold to snap key in Settings</> : <kbd className="keycap">{modifier === "Control" ? "Ctrl" : modifier}</kbd>;
 }
 
 /** A term and its explanation, with the shortcut on the right. */
@@ -89,7 +89,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <p>A clip is a range that will be in the export. A gap is the space between clips, and everything inside a gap is left out of the export.</p>
             <p>A new video starts as one clip covering the whole recording. By trimming, splitting and deleting, you choose what to keep.</p>
             <h3>Your toolbox</h3>
-            <dl className="help-list">
+            <dl className="card">
                <Row term="Trim">
                   Drag a clip handle on the timeline, or press <Shortcut command="setStart" /> / <Shortcut command="setEnd" /> to trim left or right from the
                   playhead.
@@ -147,7 +147,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
          <>
             <h3>Saving your clips</h3>
             <p>
-               Pick a folder and a filename. <strong>Separate Clips</strong> saves each clip as its own file. <strong>Single Video</strong> joins them into one
+               Pick a folder and a filename. <strong>Separate clips</strong> saves each clip as its own file. <strong>Single video</strong> joins them into one
                file in order, leaving out the gaps.
             </p>
             <p>
@@ -170,7 +170,7 @@ export function HelpPanel({ initialTab = "intro", onClose }: { initialTab?: Help
    const [tab, setTab] = useState<HelpTab>(initialTab);
    const body = useRef<HTMLDivElement>(null);
    return (
-      <Modal title="Help" onClose={onClose} className="panel-modal help-modal">
+      <Modal title="Help" onClose={onClose} className="panel-modal">
          <TabList
             label="Help topics"
             tabs={topics}
