@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUpFromBracket, faBan, faCircleExclamation, faCheck, faXmark, faFolderOpen, faPlay } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpFromBracket, faBan, faCircleExclamation, faCheck, faXmark, faFolderOpen, faPlay, faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import type { ExportJob, ExportStage, JobItem } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
 import { Button } from "./Controls";
@@ -101,7 +101,7 @@ export function JobProgress({
                <div className="job-summary">
                   <FontAwesomeIcon className="job-summary-icon" icon={faCheck} />
                   <div className="job-summary-text">
-                     <strong>{completed.length === 1 ? "Clip exported" : `${completed.length} clips exported`}</strong>
+                     <strong>{completed.length === 1 ? "Video exported" : `${completed.length} clips exported`}</strong>
                      <small title={names}>{names}</small>
                   </div>
                   <Dismiss label="Dismiss export status" onClick={dismissSuccess} />
@@ -137,9 +137,21 @@ export function JobProgress({
                )}
                {(canLocate || canReload || canRetry) && (
                   <div className="job-actions">
-                     {canLocate && <Button onClick={() => void locate()}>Locate video</Button>}
-                     {canReload && <Button onClick={onReload}>Reload video</Button>}
-                     {canRetry && <Button onClick={retry}>Retry</Button>}
+                     {canLocate && (
+                        <Button icon={faFolderOpen} onClick={() => void locate()}>
+                           Locate video
+                        </Button>
+                     )}
+                     {canReload && (
+                        <Button icon={faRotateRight} onClick={onReload}>
+                           Reload video
+                        </Button>
+                     )}
+                     {canRetry && (
+                        <Button icon={faRotateRight} onClick={retry}>
+                           Retry
+                        </Button>
+                     )}
                   </div>
                )}
             </aside>

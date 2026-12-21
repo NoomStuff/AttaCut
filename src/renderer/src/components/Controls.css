@@ -1,25 +1,25 @@
 .control-divider {
    width: 1px;
-   height: 23px;
+   height: 1.5rem;
    background: var(--line);
-   margin: 0 8px;
+   margin: 0 0.5rem;
    flex-shrink: 0;
 }
 .button {
    display: inline-flex;
-   gap: 9px;
+   gap: 0.625rem;
    align-items: center;
    justify-content: center;
-   padding: 8px 14px;
+   padding: 0.5rem 0.875rem;
    border-radius: var(--radius-control);
    min-height: var(--control-height);
-   font-size: 13px;
+   font-size: var(--font-md);
    font-weight: 600;
    transition:
-      background-color 170ms ease-out,
-      color 170ms ease-out,
-      border-color 170ms ease-out,
-      box-shadow 170ms ease-out,
+      background-color var(--fade),
+      color var(--fade),
+      border-color var(--fade),
+      box-shadow var(--fade),
       transform 60ms ease-out;
    white-space: nowrap;
 }
@@ -27,7 +27,7 @@
    display: none;
 }
 .button svg {
-   font-size: 14px;
+   font-size: 0.875rem;
 }
 .button:is(:hover:not(:disabled), .shortcut-active) {
    background: var(--control-hover-background, var(--surface-hover));
@@ -46,7 +46,7 @@
 .button.primary {
    background: var(--control-accent-background, var(--accent));
    color: var(--accent-text);
-   padding: 8px 18px;
+   padding: 0.5rem 1.125rem;
 }
 .button.primary:is(:hover:not(:disabled), .shortcut-active) {
    background: var(--control-accent-hover-background, var(--accent-hover));
@@ -77,13 +77,29 @@
    background: var(--accent-soft);
 }
 .button kbd {
-   margin-left: 4px;
+   margin-left: 0.25rem;
    font-weight: 400;
 }
 .icon-button {
    width: var(--control-height);
    height: var(--control-height);
    padding: 0;
+}
+.bubble {
+   border: 1px solid var(--line);
+   border-radius: var(--radius-control);
+   background: var(--surface-raised);
+   box-shadow: var(--shadow-pop);
+   padding: 0.5rem 0.625rem;
+   width: max-content;
+   max-width: min(20rem, calc(100vw - 2.5rem));
+   color: var(--text);
+   font-size: var(--font-xs);
+   font-weight: 400;
+   line-height: 1.4;
+   white-space: normal;
+   overflow-wrap: anywhere;
+   pointer-events: none;
 }
 .tooltip-host {
    display: inline-flex;
@@ -92,29 +108,18 @@
 .tooltip {
    position: absolute;
    z-index: 100;
-   top: calc(100% + 10px);
+   top: calc(100% + 0.625rem);
    left: calc(50% + var(--tooltip-shift, 0px));
    transform: translateX(-50%) translateY(-3px);
    opacity: 0;
    visibility: hidden;
-   pointer-events: none;
-   background: var(--surface-raised);
-   border: 1px solid var(--line);
-   border-radius: 6px;
-   box-shadow: var(--shadow-pop);
-   padding: 7px 10px;
-   font-size: 11px;
-   width: max-content;
-   max-width: min(320px, calc(100vw - 40px));
-   white-space: normal;
-   overflow-wrap: anywhere;
    transition:
       opacity 100ms 350ms,
       transform 100ms 350ms,
       visibility 100ms 350ms;
 }
 .tooltip kbd {
-   margin-left: 12px;
+   margin-left: 0.75rem;
 }
 .tooltip-host:hover .tooltip,
 :root[data-keyboard] .tooltip-host:has(button:focus-visible) .tooltip {
@@ -122,204 +127,63 @@
    opacity: 1;
    transform: translateX(-50%);
 }
-.modal {
-   --control-background: var(--surface-hover);
-   --control-hover-background: color-mix(in srgb, var(--surface-hover) 90%, var(--text));
-   --control-selected-background: var(--surface-hover);
-   --control-well-background: var(--slot);
-   --control-accent-background: color-mix(in srgb, var(--accent) 98%, transparent);
-   --control-accent-hover-background: color-mix(in srgb, var(--accent-hover) 98%, transparent);
-   --panel-footer-background: color-mix(in srgb, var(--surface) 20%, transparent);
-   outline: none;
-   background: var(--panel-background);
-   backdrop-filter: blur(16px);
-   color: var(--text);
-   border: 0;
-   padding: 0;
-   border-radius: var(--radius-panel);
-   width: min(720px, calc(100vw - 60px));
-   max-height: calc(100vh - 70px);
-   box-shadow: var(--modal-shadow);
-   overflow: auto;
-   /* allow-discrete keeps the panel rendered through its fade after the dialog closes natively, so clicks reach the app at once. */
-   opacity: 0;
-   transform: translateY(6px) scale(0.99);
-   transition:
-      opacity 130ms ease-in,
-      transform 130ms ease-in,
-      overlay 130ms ease-in allow-discrete,
-      display 130ms ease-in allow-discrete;
-}
-.modal::backdrop {
-   background: var(--backdrop);
-   backdrop-filter: blur(3px);
-   opacity: 0;
-   transition:
-      opacity 130ms ease-in,
-      overlay 130ms ease-in allow-discrete,
-      display 130ms ease-in allow-discrete;
-}
-.modal[open] {
-   opacity: 1;
-   transform: translateY(0) scale(1);
-   transition-duration: 150ms;
-   transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-.modal[open]::backdrop {
-   opacity: 1;
-   transition-duration: 150ms;
-   transition-timing-function: ease-out;
-}
-@starting-style {
-   .modal[open] {
-      transform: translateY(8px) scale(0.99);
-      opacity: 0;
-   }
-   .modal[open]::backdrop {
-      opacity: 0;
-   }
-}
-.modal-header {
-   display: flex;
-   align-items: flex-start;
-   justify-content: space-between;
-   padding: 24px 24px 18px;
-   flex-shrink: 0;
-}
-.modal-header > div {
-   flex: 1;
+.field {
+   display: grid;
+   gap: 0.5rem;
    min-width: 0;
 }
-.modal-header h2 {
-   font-size: 21px;
-   font-weight: 600;
-   letter-spacing: -0.4px;
-   margin: 0 0 5px;
-}
-.modal-header p {
-   font-size: 12px;
-   color: var(--muted);
-   margin: 0;
-}
-.modal-tabs {
-   position: relative;
-   display: flex;
-   gap: 2px;
-   margin: 0 24px 18px;
-   flex-shrink: 0;
-   box-shadow: inset 0 -1px 0 var(--line);
-}
-.modal-tabs button {
-   position: relative;
-   padding: 9px 12px 11px;
-   font-size: 13px;
-   color: var(--muted);
-   border-radius: 6px 6px 0 0;
-   transition: color 170ms ease-out;
-}
-.modal-tabs button:hover {
-   color: var(--text);
-   transition-duration: 0ms;
-}
-.modal-tabs button[aria-selected="true"] {
-   color: var(--text);
-}
-.modal-tabs button:focus-visible {
-   outline-offset: -2px;
-}
-.tab-indicator {
-   position: absolute;
-   left: 0;
-   bottom: 0;
-   width: var(--tab-width, 0);
-   height: 2px;
-   border-radius: 2px;
-   background: var(--accent);
-   transform: translateX(var(--tab-x, 0));
-   pointer-events: none;
-}
-.modal-tabs[data-ready] .tab-indicator {
-   transition:
-      transform 260ms cubic-bezier(0.3, 1.15, 0.4, 1),
-      width 260ms cubic-bezier(0.3, 1.15, 0.4, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-   .modal-tabs[data-ready] .tab-indicator {
-      transition: none;
-   }
-}
-
-.modal-body {
-   padding: 0 24px 22px;
-   font-size: 13px;
-}
-.modal-footer {
-   display: flex;
-   justify-content: flex-end;
-   align-items: center;
-   gap: 15px;
-   padding: 17px 24px;
-   border-top: 1px solid var(--line);
-   font-size: 11px;
-   position: sticky;
-   bottom: 0;
-   background: var(--panel-footer-background, var(--surface));
-   backdrop-filter: blur(12px);
-   flex-shrink: 0;
-}
-.panel-modal {
-   height: min(620px, calc(100vh - 70px));
-   overflow: hidden;
-}
-.panel-modal[open],
-.panel-modal.closing {
-   display: flex;
-   flex-direction: column;
-}
-.modal-tabs + .modal-body {
-   animation: tab-in 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-@keyframes tab-in {
-   from {
-      opacity: 0;
-      transform: translateY(6px);
-   }
-   to {
-      opacity: 1;
-      transform: translateY(0);
-   }
-}
-.panel-modal .modal-body {
-   flex: 1;
-   min-height: 0;
-   overflow-y: auto;
-   scrollbar-gutter: stable;
-}
 .field-label {
-   display: block;
-   font-size: 12px;
-   margin: 8px 0;
+   font-size: var(--font-sm);
    font-weight: 600;
+   line-height: 1.4;
 }
 .inline-error {
-   padding: 10px 12px;
+   padding: 0.625rem 0.75rem;
    background: var(--danger-soft);
    color: var(--danger);
-   border-radius: 5px;
-   font-size: 12px;
+   border-radius: var(--radius-control);
+   font-size: var(--font-sm);
    overflow-wrap: anywhere;
-   margin-top: 14px;
-   max-height: 150px;
+   max-height: 9.375rem;
    overflow-y: auto;
+}
+.card {
+   border-radius: var(--radius-card);
+   background: var(--card);
+}
+:is(.card, .export-advanced-body) > * + * {
+   border-top: 1px solid var(--card-line);
+}
+:is(.card, .export-advanced-body) > .toggle-row {
+   transition: background-color var(--fade);
+}
+:is(.card, .export-advanced-body) > .toggle-row:first-child {
+   border-top-left-radius: inherit;
+   border-top-right-radius: inherit;
+}
+:is(.card, .export-advanced-body) > .toggle-row:last-child {
+   border-bottom-left-radius: inherit;
+   border-bottom-right-radius: inherit;
+}
+:is(.card, .export-advanced-body) > .toggle-row:hover:not(:has(input:disabled)) {
+   background: var(--card-hover);
+   transition-duration: 0ms;
+}
+.card-group + .card-group {
+   margin-top: 1.375rem;
+}
+.card-group > h3 {
+   margin-left: 0.125rem;
 }
 .toggle-row,
 .setting-row {
    display: flex;
    justify-content: space-between;
    align-items: center;
-   gap: 20px;
-   padding: 16px 0;
-   font-size: 13px;
+   gap: 1.25rem;
+   padding: 0.875rem 1rem;
+   font-size: var(--font-md);
+   line-height: 1.2;
 }
 .toggle-row {
    position: relative;
@@ -333,9 +197,9 @@
 .setting-row small {
    display: block;
    color: var(--muted);
-   font-size: 12px;
+   font-size: var(--font-sm);
    line-height: 1.5;
-   margin-top: 4px;
+   margin-top: 0.25rem;
    overflow-wrap: anywhere;
 }
 .toggle-row > span:first-of-type {
@@ -350,18 +214,18 @@
 }
 /* Icons sit 4px closer to their labels than the row gap. */
 .row-icon {
-   flex: 0 0 18px;
-   width: 18px;
+   flex: 0 0 1.125rem;
+   width: 1.125rem;
    color: var(--muted);
-   font-size: 15px;
+   font-size: 1rem;
 }
 :is(.toggle-row, .setting-row) > .row-icon {
-   margin-right: -4px;
+   margin-right: -0.25rem;
 }
 /* The invisible checkbox covers the whole switch, so either end grabs it. The selector outranks the global checkbox size. */
 .toggle-row input[type="checkbox"] {
    position: absolute;
-   right: 0;
+   right: 1rem;
    opacity: 0;
    width: 40px;
    height: var(--control-height);
@@ -376,7 +240,7 @@
    box-shadow: inset 0 0 0 1px var(--slot-ring);
    padding: 3px;
    pointer-events: none;
-   transition: background-color 150ms ease-out;
+   transition: background-color var(--fade);
 }
 .switch::before {
    content: "";
@@ -387,9 +251,9 @@
    background: var(--switch-thumb);
    box-shadow: var(--switch-thumb-shadow);
    transition:
-      transform 300ms cubic-bezier(0.34, 1.4, 0.64, 1),
-      width 200ms cubic-bezier(0.3, 1.3, 0.5, 1),
-      background-color 150ms ease-out;
+      transform 300ms var(--ease-spring),
+      width 200ms var(--ease-spring),
+      background-color var(--fade);
 }
 .toggle-row:hover:not([data-dragging], :has(input:disabled)) .switch {
    background: var(--switch-track-hover);
@@ -423,7 +287,7 @@
    background: color-mix(in srgb, var(--accent-text) var(--switch-progress), var(--switch-thumb));
    transition:
       transform 40ms linear,
-      width 200ms cubic-bezier(0.3, 1.3, 0.5, 1);
+      width 200ms var(--ease-spring);
 }
 .toggle-row input:not(:disabled) {
    cursor: pointer;
@@ -432,25 +296,6 @@
 .toggle-row input:focus-visible + .switch {
    outline: 2px solid var(--accent);
    outline-offset: 4px;
-}
-@media (prefers-reduced-transparency: reduce) {
-   .modal {
-      --control-background: var(--surface-raised);
-      --control-hover-background: var(--surface-hover);
-      --control-selected-background: var(--surface-hover);
-      --control-well-background: var(--background);
-      --control-accent-background: var(--accent);
-      --control-accent-hover-background: var(--accent-hover);
-      --panel-footer-background: var(--surface);
-      background: var(--surface);
-      backdrop-filter: none;
-   }
-   .modal::backdrop {
-      backdrop-filter: none;
-   }
-   .modal-footer {
-      backdrop-filter: none;
-   }
 }
 .mnemonic {
    text-decoration: underline;

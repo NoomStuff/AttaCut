@@ -1,4 +1,6 @@
 import type { CSSProperties } from "react";
+import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import "./SegmentedControl.css";
 
 export function SegmentedControl<T extends string>({
@@ -7,18 +9,16 @@ export function SegmentedControl<T extends string>({
    value,
    onChange,
    disabled = false,
-   className = "",
 }: {
    label: string;
-   options: readonly { value: T; label: string; disabled?: boolean; title?: string }[];
+   options: readonly { value: T; label: string; icon?: IconDefinition; disabled?: boolean; title?: string }[];
    value: T;
    onChange: (value: T) => void;
    disabled?: boolean;
-   className?: string;
 }) {
    return (
       <div
-         className={`segmented-control ${className}`}
+         className="segmented-control"
          role="group"
          aria-label={label}
          aria-disabled={disabled}
@@ -42,6 +42,7 @@ export function SegmentedControl<T extends string>({
                   if (value !== option.value) onChange(option.value);
                }}
             >
+               {option.icon && <FontAwesomeIcon icon={option.icon} />}
                {option.label}
             </button>
          ))}

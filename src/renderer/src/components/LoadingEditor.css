@@ -1,31 +1,12 @@
 .loading-editor-dock {
    width: 100%;
 }
-.loading-editor-dock .timeline-viewport,
-.loading-editor-dock .clip-range {
+.loading-editor-dock :is(.timeline-viewport, .clip-range) {
    cursor: default;
 }
-.loading-editor-dock .time-field input {
+.loading-editor-dock .time-field {
    pointer-events: none;
-}
-.loading-editor-volume-slider {
-   width: 70px;
-   height: 3px;
-   margin: 0 7px;
-   border-radius: 3px;
-   background: var(--line);
 }
 .loading-editor-dock button:disabled {
    opacity: 0.55;
-}
-@media (max-width: 1050px) {
-   .loading-editor-volume-slider {
-      width: 45px;
-   }
-}
-@media (max-width: 850px) {
-   .loading-editor-volume-slider {
-      width: 36px;
-      margin: 0 4px;
-   }
 }

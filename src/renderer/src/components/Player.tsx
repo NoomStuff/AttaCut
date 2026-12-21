@@ -148,7 +148,7 @@ export function Player({
    const blocked = !failed && (seekingFrame || waitForPlay || waitingForPlayback);
    const [showBlocked, setShowBlocked] = useState(false);
    const blockedPresence = useExitValue(
-      showBlocked && blocked ? (seekingFrame ? "Loading frame..." : previewLoading ? "Loading video..." : "Waiting for playback...") : null,
+      showBlocked && blocked ? (seekingFrame ? "Loading frame…" : previewLoading ? "Loading video…" : "Waiting for playback…") : null,
       240
    );
    // Fullscreen follows the native window at once. Return motion plays in the preview with the same video and frame.

@@ -2,7 +2,7 @@ import { useEditorCommands } from "./editor/useEditorCommands";
 import type { EditorPanel } from "./editor/useEditorCommands";
 import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
-import type { EditorNotice } from "./editor/useEditorSession";
+import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
@@ -36,7 +36,7 @@ import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
 import { useStageNudge } from "./lib/stageStep";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFolderOpen } from "@fortawesome/free-solid-svg-icons";
+import { faFolderOpen, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 
 const loadFramePanel = () => import("./components/FramePanel").then((module) => ({ default: module.FramePanel }));
 const FramePanel = lazy(loadFramePanel);
@@ -66,8 +66,7 @@ export default function App() {
    const [menu, setMenu] = useState<string | null>(null);
    const [videoMenuAt, setVideoMenuAt] = useState<{ x: number; y: number } | null>(null);
    const [confirmReset, setConfirmReset] = useState(false);
-   const [error, setError] = useState<EditorNotice | null>(null);
-   const showError = useCallback((message: string | null) => setError(message === null ? null : { text: message, tone: "error" }), []);
+   const { notice, notices } = useNotices();
    const [job, setJob] = useState<ExportJob | null>(null);
    const [notifications, setNotifications] = useState<ExportJob[]>([]);
    const receiveJob = useCallback((updated: ExportJob, starting = false) => {
@@ -85,8 +84,7 @@ export default function App() {
    const [viewRequest, setViewRequest] = useState({ id: 0, start: 0, end: 0, zoom: false });
    const [dragStore] = useState(createDraftStore);
    const session = useEditorSession({
-      setError,
-      showError,
+      notices,
       onJob: receiveJob,
       onWorkspaceReset: (reason) => {
          setMenu(null);
@@ -109,7 +107,6 @@ export default function App() {
       ready,
       platform,
       version,
-      restore,
       project,
       projectDirty,
       projectName,
@@ -141,8 +138,8 @@ export default function App() {
    const dock = useRef<HTMLDivElement>(null);
    useStageNudge(session.step, dock);
    const { setFullscreen } = fullscreen;
-   const showLatest = useCallback(() => setError({ text: "You're on the latest version of AttaCut.", tone: "info" }), []);
-   const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: showError });
+   const showLatest = useCallback(() => notices.show({ text: "You're on the latest version of AttaCut.", tone: "info" }), [notices]);
+   const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: notices.error });
    const temporarySnapping = useTemporarySnapping(!!panel || loading || !source, preferences.holdToSnap);
    const snapping = preferences.snapping || temporarySnapping;
    const [draggingFile, setDraggingFile] = useState(false);
@@ -165,8 +162,11 @@ export default function App() {
       if (!ready || loading) return;
       return prefetchModules([loadSettingsPanel, loadFramePanel, loadHelpPanel, loadAboutPanel]);
    }, [ready, loading]);
-   const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: showError });
-   const editing = useEditorInteraction({ session, snapping, keyframes, onError: showError });
+   // Problems with the timeline stop applying once it changes.
+   const showEditProblem = useCallback((text: string, tone: "error" | "warning" = "error") => notices.show({ text, tone, key: "edit" }), [notices]);
+   useEffect(() => notices.resolve("edit"), [editor.document, notices]);
+   const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
+   const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
    const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, video });
    useAppearance(preferences);
@@ -190,9 +190,9 @@ export default function App() {
       snapping,
       zoom,
       job,
-      onError: showError,
-      onWarning: (text) => setError({ text, tone: "warning" }),
-      onInfo: (text) => setError({ text, tone: "info" }),
+      onError: notices.error,
+      onWarning: (text) => showEditProblem(text, "warning"),
+      onInfo: (text) => notices.show({ text, tone: "info" }),
       view: {
          openPanel,
          openSettings,
@@ -249,7 +249,7 @@ export default function App() {
                dirty={projectDirty}
                path={project?.path}
                update={updates.update}
-               onError={showError}
+               onError={notices.error}
             />
             <header className="toolbar">
                <MenuBar
@@ -259,7 +259,7 @@ export default function App() {
                   clock={clock}
                   shortcuts={preferences.shortcuts}
                   mac={mac}
-                  recent={{ files: recent, open: (path) => void openPath(path), clear: () => void window.desktop.clearRecentFiles().catch(showError) }}
+                  recent={{ files: recent, open: (path) => void openPath(path), clear: () => void window.desktop.clearRecentFiles().catch(notices.error) }}
                />
                <TopActions commands={commands} clock={clock} />
             </header>
@@ -271,17 +271,7 @@ export default function App() {
                mac={mac}
                close={() => setMenu(null)}
             />
-            <NoticeBanner
-               notice={error}
-               onDismiss={() => setError(null)}
-               action={
-                  error?.action ? (
-                     <Button onClick={error.action.run}>{error.action.label}</Button>
-                  ) : (
-                     restore && <Button onClick={() => void choose(restore)}>Locate video</Button>
-                  )
-               }
-            />
+            <NoticeBanner notice={notice} onDismiss={notices.dismiss} />
             <main className="workspace">
                <div className="preview-workspace">
                   {source ? (
@@ -316,7 +306,12 @@ export default function App() {
                         }}
                         onFailure={() => {
                            playback.fail();
-                           showError("This video could not be played, but it can still be exported.");
+                           notices.show({
+                              key: "playback",
+                              tone: "error",
+                              sticky: true,
+                              text: "This video could not be played, but it can still be exported.",
+                           });
                         }}
                         feedback={feedback}
                         onStepVolume={stepVolume}
@@ -339,7 +334,7 @@ export default function App() {
                      onClear={() => setNotifications((current) => current.filter((item) => item.running))}
                      currentJob={job}
                      onDismiss={(id) => setNotifications((current) => current.filter((item) => item.id !== id))}
-                     onError={showError}
+                     onError={notices.error}
                      onRetry={receiveJob}
                   />
                </div>
@@ -395,7 +390,7 @@ export default function App() {
                      {loading ? (
                         <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} />
                      ) : (
-                        <LoadingEditor label="Starting..." opening={null} />
+                        <LoadingEditor label="Starting…" opening={null} />
                      )}
                   </div>
                )}
@@ -477,12 +472,15 @@ export default function App() {
                {panel === "report" && <ReportBugPanel onClose={closePanel} />}
             </Suspense>
             {confirmReset && (
-               <Modal title="Reset AttaCut?" onClose={() => setConfirmReset(false)} className="reset-confirm">
-                  <div className="modal-body">Preferences and the saved editing session return to factory defaults. Your video files are not touched.</div>
+               <Modal title="Reset AttaCut?" onClose={() => setConfirmReset(false)} className="modal-small">
+                  <div className="modal-body">
+                     <p>Your settings, recent files and saved cuts are cleared. Your videos and projects are not touched.</p>
+                  </div>
                   <div className="modal-footer">
                      <Button onClick={() => setConfirmReset(false)}>Cancel</Button>
                      <Button
                         variant="danger"
+                        icon={faTriangleExclamation}
                         onClick={() => {
                            setConfirmReset(false);
                            void factoryReset();

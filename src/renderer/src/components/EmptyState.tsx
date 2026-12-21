@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { CommandContext, bindingsFor, displayBindings } from "../editor/commands";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faScissors, faFolderOpen, faArrowRight, faFilm, faFileLines } from "@fortawesome/free-solid-svg-icons";
+import { faScissors, faFolderOpen, faFilm, faFileLines } from "@fortawesome/free-solid-svg-icons";
 import type { RecentEntry } from "../../../shared/recent";
 import { formatTime } from "../../../shared/time";
 import { Button } from "./Controls";
@@ -55,13 +55,13 @@ export function EmptyState({
             </span>
          </div>
          <h1>Cut your clips, move on.</h1>
-         <p>Drag & drop or open a video or AttaCut project.</p>
+         <p>Drop a video or AttaCut project here, or open one.</p>
          <Button command="open" shortcut="" icon={faFolderOpen} variant="primary" onClick={onImport} disabled={loading} tooltip={false}>
-            Open file <FontAwesomeIcon icon={faArrowRight} />
+            Open file
          </Button>
          {shortcut && (
             <span className="empty-shortcut">
-               or use <kbd>{shortcut}</kbd>
+               or use <kbd className="keycap">{shortcut}</kbd>
             </span>
          )}
          {recent.length ? (

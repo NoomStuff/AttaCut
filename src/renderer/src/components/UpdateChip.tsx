@@ -94,7 +94,7 @@ export function UpdateChip({ update, status, onDownload, onRestart, onRelease, o
                     ? `AttaCut ${update.version} didn't finish installing. Open the release to install it manually.`
                     : phase === "error" && status?.message
                       ? status.message
-                      : `AttaCut ${update.version} · ${label}`
+                      : `${label}: AttaCut ${update.version}`
             }
             onClick={action}
             style={{ "--update-expanded-width": `${expandedWidth}px` } as React.CSSProperties}

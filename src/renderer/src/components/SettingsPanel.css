@@ -1,371 +1,200 @@
-.theme-picker {
-   display: flex;
-   gap: 8px;
-   flex-shrink: 0;
-}
-
-.theme-picker button {
-   display: flex;
-   align-items: center;
-   justify-content: center;
-   gap: 7px;
-   padding: 0 12px;
-   height: var(--control-height);
-   border-radius: var(--radius-control);
-   background: var(--slot);
-   color: var(--muted);
-   font-size: 12px;
-   transition:
-      background-color 140ms ease-out,
-      border-color 140ms ease-out,
-      color 140ms ease-out;
-}
-
-.theme-picker button:hover {
-   background: var(--slot-hover);
-   color: var(--text);
-}
-
-.theme-picker button[aria-pressed="true"] {
-   background: var(--accent-soft);
-   color: var(--accent);
-   font-weight: 600;
-}
-
 .accent-picker {
    display: flex;
    flex-shrink: 0;
-   gap: 10px;
-   padding: 4px;
+   gap: 0.625rem;
+   padding: 0.25rem;
 }
-
 .accent-picker button {
    display: grid;
    place-items: center;
-   width: 30px;
-   height: 30px;
-   border-radius: 50%;
+   width: var(--control-height-compact);
+   height: var(--control-height-compact);
+   border-radius: 9999px;
    color: var(--accent-text);
    transition: transform 120ms ease-out;
 }
-
 .accent-picker button:hover {
    transform: scale(1.1);
 }
-
 .accent-picker button[aria-pressed="true"] {
    outline: 2px solid var(--text);
    outline-offset: 3px;
 }
-
-@media (max-width: 580px) {
-   .setting-row {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 12px;
-   }
+:root[data-keyboard] .accent-picker button:focus-visible {
+   outline: 2px solid var(--accent);
+   outline-offset: 3px;
 }
 
-.settings-group + .settings-group {
-   margin-top: 22px;
+.pattern-editor {
+   padding: 0.875rem 1rem;
 }
-
-.settings-group h3 {
-   margin: 0 0 8px 2px;
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
-}
-
-.settings-group > :is(.setting-row, .toggle-row, .pattern-editor) {
-   padding: 14px 16px;
-   background: var(--card);
-   border-bottom: 1px solid var(--card-line);
-}
-.settings-group > h3 + * {
-   border-top-left-radius: var(--radius-card);
-   border-top-right-radius: var(--radius-card);
-}
-.settings-group > :is(.setting-row, .toggle-row, .pattern-editor):last-child {
-   border-bottom: 0;
-   border-bottom-left-radius: var(--radius-card);
-   border-bottom-right-radius: var(--radius-card);
-}
-.settings-group > .toggle-row:hover:not(:has(input:disabled)) {
-   background: var(--card-hover);
-}
-.settings-group > .toggle-row input {
-   right: 16px;
-}
-
 .pattern-head {
    display: flex;
    align-items: center;
-   gap: 16px;
-   font-size: 13px;
+   gap: 1rem;
 }
-
 .pattern-head > span {
    flex: 1;
    min-width: 0;
 }
-
-.pattern-editor > :not(.pattern-head) {
-   margin-left: 34px;
+/* Lines up with the label, past the icon column. */
+.pattern-body {
+   display: grid;
+   gap: 0.625rem;
+   margin: 0.625rem 0 0 2.125rem;
 }
-
-.pattern-input {
-   position: relative;
-   display: block;
+.pattern-body input {
+   font-size: var(--font-sm);
 }
-
-.pattern-input input {
-   width: 100%;
-   margin-top: 9px;
-   padding-right: 30px;
-   font-size: 12px;
-}
-
-.pattern-warning-icon {
-   position: absolute;
-   top: 50%;
-   right: 9px;
-   transform: translateY(calc(-50% + 4px));
-   display: inline-flex;
-   align-items: center;
-   justify-content: center;
-   color: var(--danger);
-   font-size: 12px;
-   cursor: help;
-}
-.pattern-warning-icon[data-tone="warning"] {
-   color: var(--warning);
-}
-
-.pattern-warning-icon .pattern-warning-tooltip {
-   position: absolute;
-   z-index: 100;
-   right: 0;
-   bottom: calc(100% + 7px);
-   width: max-content;
-   max-width: min(260px, calc(100vw - 50px));
-   padding: 7px 10px;
-   border: 1px solid var(--line);
-   border-radius: 6px;
-   background: var(--surface-raised);
-   box-shadow: 0 6px 18px #0003;
-   color: var(--text);
-   font-size: 11px;
-   line-height: 1.4;
-   opacity: 0;
-   visibility: hidden;
-   transition: opacity 120ms ease-out;
-   pointer-events: none;
-}
-
-.pattern-warning-icon:hover .pattern-warning-tooltip,
-.pattern-warning-icon:focus .pattern-warning-tooltip {
-   opacity: 1;
-   visibility: visible;
-}
-
 .pattern-tokens {
    display: flex;
    flex-wrap: wrap;
-   gap: 6px;
-   margin-top: 9px;
+   gap: 0.375rem;
 }
-
 .pattern-tokens button {
-   padding: 5px 10px;
-   border-radius: 6px;
+   padding: 0.375rem 0.625rem;
+   border-radius: var(--radius-control);
    background: var(--slot);
    color: var(--muted);
-   font-size: 11px;
+   font-size: var(--font-xs);
+   transition:
+      background-color var(--fade),
+      color var(--fade);
 }
-
 .pattern-tokens button:hover {
    color: var(--text);
    background: var(--slot-hover);
+   transition-duration: 0ms;
 }
-
 .pattern-preview {
-   display: block;
    color: var(--muted);
-   font-size: 11px;
-   margin-top: 9px;
-   overflow-wrap: anywhere;
-}
-
-.shortcut-list {
-   margin-bottom: 20px;
-}
-
-.shortcut-row {
-   padding: 9px 0;
-   border-bottom: 1px solid var(--line);
-   font-size: 12px;
-}
-
-.shortcut-line {
-   display: flex;
-   align-items: baseline;
-   gap: 18px;
-}
-
-.shortcut-action {
-   flex-shrink: 0;
-}
-
-.shortcut-bindings {
-   flex: 1;
-   min-width: 0;
-   display: flex;
-   flex-direction: row-reverse;
-   flex-wrap: wrap;
-   justify-content: flex-start;
-   align-items: stretch;
-   gap: 5px;
-}
-
-.shortcut-chip {
-   display: inline-flex;
-   align-items: stretch;
-   max-width: 100%;
-   background: var(--control-background, var(--surface));
-   border-radius: 5px;
-   overflow: hidden;
-}
-
-.shortcut-binding {
-   padding: 3px 7px;
-   overflow-wrap: anywhere;
-}
-
-.shortcut-remove {
-   display: grid;
-   justify-content: center;
-   place-items: center;
-   width: 17px;
-   flex-shrink: 0;
-   font-size: 10px;
-   color: var(--muted);
-}
-
-.shortcut-remove:hover {
-   color: var(--danger);
-   background: var(--danger-hover);
-}
-
-.shortcut-binding:hover {
-   background: var(--accent-soft);
-}
-
-.shortcut-add {
-   display: grid;
-   place-items: center;
-   padding: 6px;
-   color: var(--muted);
-   font-size: 10px;
-   flex-shrink: 0;
-   border-radius: 5px;
-}
-
-.shortcut-add:hover {
-   color: var(--text);
-   background: var(--surface-hover);
-}
-
-.shortcut-editor {
-   margin-top: 10px;
-   padding: 12px;
-   background: var(--control-background, var(--surface));
-   border-radius: 6px;
-}
-
-.shortcut-capture {
-   display: block;
-   width: 100%;
-   padding: 14px;
-   border: 1px solid var(--accent);
-   background: var(--accent-soft);
-   border-radius: 5px;
-}
-
-.shortcut-capture kbd {
-   color: var(--text);
-}
-
-.shortcut-hint,
-.shortcut-editor .inline-error {
-   margin: 0;
-   font-size: 11px;
-   line-height: 1.5;
-}
-
-.shortcut-hint {
-   color: var(--muted);
-}
-
-.shortcut-editor-actions {
-   display: flex;
-   align-items: center;
-   gap: 8px;
-   margin-top: 10px;
-}
-
-.shortcut-editor-actions > p {
-   flex: 1;
-   min-width: 0;
+   font-size: var(--font-xs);
    overflow-wrap: anywhere;
 }
 
 .shortcut-toolbar {
    display: flex;
    align-items: center;
-   gap: 10px;
-   margin-bottom: 16px;
+   gap: 0.625rem;
+   margin-bottom: 1rem;
 }
-
+.shortcut-toolbar > .button {
+   flex-shrink: 0;
+}
 .shortcut-search {
    flex: 1;
-   padding: 7px 11px;
-   font-size: 12px;
+   font-size: var(--font-sm);
 }
 /* The search takes focus on open, so the ring shows only for keyboard focus. */
 .shortcut-search:focus-visible {
-   outline: none;
    box-shadow: none;
 }
-:root[data-keyboard] .shortcut-search:focus-visible {
-   border-color: var(--accent);
-   box-shadow: inset 0 0 0 1px var(--accent);
+.shortcut-row {
+   padding: 0.5rem 1rem;
+   font-size: var(--font-md);
 }
-.settings-reset-confirm {
-   width: min(460px, calc(100vw - 60px));
+.shortcut-line {
+   display: flex;
+   align-items: center;
+   gap: 1rem;
 }
-
-.shortcut-toolbar .button {
+.shortcut-bindings {
+   flex: 1;
+   min-width: 0;
+   display: flex;
+   flex-direction: row-reverse;
+   flex-wrap: wrap;
+   gap: 0.375rem;
+}
+.shortcut-line > .custom-select {
+   margin-left: auto;
+}
+.shortcut-chip {
+   display: inline-flex;
+   align-items: stretch;
+   max-width: 100%;
+   background: var(--control-background, var(--surface));
+   border-radius: var(--radius-control);
+   overflow: hidden;
+}
+.shortcut-chip button,
+.shortcut-add {
+   transition:
+      background-color var(--fade),
+      color var(--fade);
+}
+.shortcut-chip button:hover,
+.shortcut-add:hover {
+   transition-duration: 0ms;
+}
+.shortcut-binding {
+   padding: 0.25rem 0.5rem;
+   overflow-wrap: anywhere;
+}
+.shortcut-binding:hover {
+   background: var(--accent-soft);
+}
+.shortcut-remove,
+.shortcut-add {
+   display: grid;
+   place-items: center;
+   width: 1.25rem;
+   padding: 0;
    flex-shrink: 0;
+   font-size: 0.625rem;
+   color: var(--muted);
 }
-
-.shortcut-group + .shortcut-group {
-   margin-top: 20px;
+.shortcut-remove:hover {
+   color: var(--danger);
+   background: var(--danger-hover);
 }
-
+.shortcut-add {
+   width: 1.5rem;
+   min-height: 1.5rem;
+   border-radius: var(--radius-control);
+}
+.shortcut-add:hover {
+   color: var(--text);
+   background: var(--surface-hover);
+}
+.shortcut-editor {
+   display: grid;
+   gap: 0.625rem;
+   margin-top: 0.625rem;
+   padding: 0.75rem;
+   background: var(--control-background, var(--surface));
+   border-radius: var(--radius-popover);
+}
+.shortcut-capture {
+   padding: 0.875rem;
+   border: 1px solid var(--accent);
+   background: var(--accent-soft);
+   border-radius: var(--radius-control);
+}
+.shortcut-capture kbd {
+   color: var(--text);
+}
+.shortcut-editor-actions {
+   display: flex;
+   align-items: center;
+   gap: 0.5rem;
+}
+.shortcut-editor-actions > p {
+   flex: 1;
+   min-width: 0;
+   margin: 0;
+   overflow-wrap: anywhere;
+   font-size: var(--font-xs);
+}
+.shortcut-hint,
 .shortcut-empty {
    color: var(--muted);
-   font-size: 12px;
-   padding: 14px 0;
 }
 
-.shortcut-group h3 {
-   margin: 0 0 8px;
-   color: var(--text);
-   font-size: 13px;
-   font-weight: 600;
-}
-
-.shortcut-group .shortcut-row:last-child {
-   border-bottom: 0;
+@media (max-width: 580px) {
+   .setting-row {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 0.75rem;
+   }
 }

@@ -1,6 +1,5 @@
 import { audioStreams } from "../../../shared/media";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Dispatch, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
 import { clamp } from "../../../shared/time";
@@ -14,7 +13,9 @@ import { EditorStore } from "./store";
 import { sessionFor } from "./session";
 import { usePersistence } from "./persistence";
 import { useDesktopLifecycle } from "../lib/desktopLifecycle";
-import { errorText } from "../lib/errors";
+import type { Notices } from "../lib/notices";
+import { faArrowsRotate, faFolderOpen } from "@fortawesome/free-solid-svg-icons";
+import { isAppFailure } from "../../../shared/failure";
 import { usePlayback } from "../playback/usePlayback";
 import { resolveAudioSelection } from "../playback/audioSelection";
 import { captureFrame } from "../lib/stageStep";
@@ -30,8 +31,6 @@ export interface OpeningEditor {
    cuts: "whole" | { clips: Clip[]; selectedId: string | null } | null;
 }
 
-export type EditorNotice = { text: string; tone: "error" | "warning" | "info"; action?: { label: string; run: () => void } };
-
 export interface OpenOptions {
    /** The cuts to restore. Without them, a video restores the cuts its recent entry kept. */
    saved?: SavedSession | undefined;
@@ -46,15 +45,13 @@ export interface OpenOptions {
 const posterWaitMs = 120;
 
 export function useEditorSession({
-   setError,
-   showError,
+   notices,
    onJob,
    onWorkspaceReset,
    onDocumentReset,
    onSourceOpened,
 }: {
-   setError: Dispatch<SetStateAction<EditorNotice | null>>;
-   showError: (message: string | null) => void;
+   notices: Notices;
    onJob: (job: ExportJob) => void;
    onWorkspaceReset: (reason: "open" | "close") => void;
    onDocumentReset: () => void;
@@ -102,7 +99,6 @@ export function useEditorSession({
    const sourceRef = useRef(source);
    sourceRef.current = source;
    const [, setRelocations] = useState(0);
-   const fileNotice = useRef<EditorNotice | null>(null);
    // Banner actions outlive the render that created them, so they call the latest handlers.
    const fileActions = useRef<{ locate: () => Promise<boolean>; reload: () => Promise<void> } | null>(null);
    // Saves now as well as in usePersistence's debounced effect, so the outgoing session is on disk before another loads.
@@ -136,9 +132,10 @@ export function useEditorSession({
                setSavingProject(false);
             });
          }
+         notices.resolve("project-save");
          return true;
       } catch (value) {
-         showError(errorText(value));
+         notices.error(value, { key: "project-save", sticky: true });
          return false;
       } finally {
          savingRef.current = false;
@@ -162,7 +159,7 @@ export function useEditorSession({
          const decision = await window.desktop.confirmProject(encodeSession(snapshot));
          return decision === "save" ? saveProject() : decision === "discard";
       } catch (value) {
-         showError(errorText(value));
+         notices.error(value);
          return false;
       }
    };
@@ -222,7 +219,7 @@ export function useEditorSession({
       else listNeighbors(path, false);
       setLoading(true);
       loadingRef.current = true;
-      setError(null);
+      notices.leaveVideo();
       onWorkspaceReset("open");
       scrubber.stop();
       try {
@@ -239,7 +236,7 @@ export function useEditorSession({
             saved && (reloading || (saved.size === media.size && saved.modified === media.modified)) && saved.clips.every((item) => item.end <= media.duration)
                ? saved
                : undefined;
-         if (saved && !validSaved) setError({ text: "The original file was changed. Your timeline was reset.", tone: "warning" });
+         if (saved && !validSaved) notices.show({ text: "The original file was changed. Your timeline was reset.", tone: "warning", sticky: true });
          playback.pause();
          scrubber.reset();
          player.setSpeed(1);
@@ -286,20 +283,13 @@ export function useEditorSession({
             );
       } catch (value) {
          if (sequence === openSequence.current) {
-            const message = errorText(value);
-            const name = path.replaceAll("\\", "/").split("/").at(-1);
-            // Known failures get a plain message with the file name, not raw stat, errno or ffprobe text.
-            if (/no such file or directory/i.test(message)) {
-               setError({ text: `"${name}" was moved or changed and can't be found.`, tone: "warning" });
-            } else if (/still image/i.test(message)) {
-               setError({ text: `"${name}" is a still image. AttaCut trims videos, so still images can't be opened.`, tone: "warning" });
-            } else if (/invalid data found when processing input|moov atom not found|does not contain a video track|no usable video duration/i.test(message)) {
-               setError({
-                  text: `"${name}" doesn't look like a working video. It may be damaged, incomplete, or in a format AttaCut can't read.`,
-                  tone: "warning",
-               });
-            } else showError(message);
-            if (saved && !direction) setRestore(saved);
+            const known = isAppFailure(value) && ["source-moved", "still-image", "not-video"].includes(value.code);
+            const lost = direction ? undefined : saved;
+            notices.error(value, {
+               tone: known ? "warning" : "error",
+               ...(lost ? { action: { label: "Locate video", icon: faFolderOpen, run: () => void choose(lost) } } : {}),
+            });
+            if (lost) setRestore(lost);
             // A failed step keeps its place in the folder, so the next step skips the broken file. Other failures return to the open video.
             if (!direction) {
                setVisiting(sourceRef.current?.path ?? null);
@@ -368,7 +358,7 @@ export function useEditorSession({
          const path = await window.desktop.chooseSource();
          if (path) await openPath(path, { saved });
       } catch (value) {
-         showError(errorText(value));
+         notices.error(value);
       }
    };
    // Closing clears the workspace only. The saved session stays on disk for the next launch.
@@ -377,13 +367,13 @@ export function useEditorSession({
       openSequence.current++;
       playback.invalidate();
       onWorkspaceReset("close");
-      setError(null);
+      notices.leaveVideo();
       const view = currentView();
       keepStill(view);
       const snapshot = sessionFor(source, editor, restore, projectRef.current, view);
       setRestore(keepRecovery && preferences.resume && snapshot ? discardProjectChanges(snapshot) : null);
       setProject(undefined);
-      void window.desktop.closeSource().catch((value) => showError(errorText(value)));
+      void window.desktop.closeSource().catch(notices.error);
       setLoading(false);
       loadingRef.current = false;
       setStep(null);
@@ -408,31 +398,28 @@ export function useEditorSession({
       try {
          await window.desktop.factoryReset();
       } catch (value) {
-         showError(errorText(value));
+         notices.error(value);
          return;
       }
       closeProject(false);
       setPreferences(defaultPreferences);
    };
    useDesktopLifecycle({
-      onBootstrap: async (data, signal) => {
+      onBootstrap: async (data) => {
          setPreferences(data.preferences);
          setPlatform(data.platform);
          setVersion(data.version);
          setRestore(data.preferences.resume ? data.session : null);
          setReady(true);
+         if (data.warning) notices.show({ text: data.warning, tone: "error", sticky: true, global: true });
          if (data.initialFile)
             await openPath(data.initialFile, { playbackAudio: data.preferences.playbackAudio, confirm: false, autoPlay: data.preferences.autoPlay });
          else if (data.preferences.resume && data.session)
             await openPath(data.session.path, { saved: data.session, playbackAudio: data.preferences.playbackAudio, confirm: false, autoPlay: false });
-         if (!signal.aborted && data.warning) {
-            const warning = data.warning;
-            setError((current) => current ?? { text: warning, tone: "error" });
-         }
       },
       onError: (value) => {
          setReady(true);
-         showError(errorText(value));
+         notices.error(value);
       },
       onJob: (updated) => {
          onJob(updated);
@@ -451,13 +438,14 @@ export function useEditorSession({
       onRecovered: (items) => {
          const bin = platform === "win32" ? "Recycle Bin" : "Trash";
          const first = items[0]!;
-         setError({
+         notices.show({
             tone: "info",
+            global: true,
             text:
                items.length === 1
                   ? `AttaCut closed while saving "${first.name}". The export is in place now, and the file it replaced is in the ${bin}.`
                   : `AttaCut closed while saving ${items.length} exports. They're in place now, and the files they replaced are in the ${bin}.`,
-            action: { label: "Show in folder", run: () => void window.desktop.revealOutput(first.path).catch((value: unknown) => showError(errorText(value))) },
+            action: { label: "Show in folder", icon: faFolderOpen, run: () => void window.desktop.revealOutput(first.path).catch(notices.error) },
          });
       },
       onSourceFile: (status) => {
@@ -465,31 +453,27 @@ export function useEditorSession({
          if (replacingSourceId.current === status.sourceId || sourceRef.current?.id !== status.sourceId) return;
          relocate(status);
          const name = `"${status.name}"`;
-         if (status.state === "present") showFileNotice(null);
+         if (status.state === "present") notices.resolve("source-file");
          else if (status.state === "missing")
-            showFileNotice({
+            notices.show({
+               key: "source-file",
                tone: "warning",
                text: status.protected
                   ? `${name} was moved or deleted. You can keep editing and exporting while it stays open here.`
                   : `${name} was moved or deleted. Locate it to keep editing.`,
-               action: { label: "Locate", run: () => void fileActions.current?.locate() },
+               action: { label: "Locate", icon: faFolderOpen, run: () => void fileActions.current?.locate() },
             });
          else
-            showFileNotice({
+            notices.show({
+               key: "source-file",
                tone: "warning",
                text: status.protected
                   ? `${name} changed on disk. You're still editing the version you opened.`
                   : `${name} changed on disk. Reload it to keep editing.`,
-               action: { label: "Reload", run: () => void fileActions.current?.reload() },
+               action: { label: "Reload", icon: faArrowsRotate, run: () => void fileActions.current?.reload() },
             });
       },
    });
-   /** A file notice clears when its file returns, but leaves a newer notice alone. */
-   const showFileNotice = (notice: EditorNotice | null) => {
-      const previous = fileNotice.current;
-      fileNotice.current = notice;
-      setError((current) => notice ?? (current === previous ? null : current));
-   };
    const relocate = (status: SourceFileStatus) => {
       const current = sourceRef.current;
       if (!current || current.id !== status.sourceId || current.path === status.path) return;
@@ -506,10 +490,10 @@ export function useEditorSession({
          const status = await window.desktop.locateSource(current.id);
          if (!status) return false;
          relocate(status);
-         showFileNotice(null);
+         notices.resolve("source-file");
          return true;
       } catch (value) {
-         showError(errorText(value));
+         notices.error(value);
          return false;
       }
    };
@@ -517,11 +501,10 @@ export function useEditorSession({
       const current = sourceRef.current;
       if (!current) return;
       const snapshot = sessionFor(current, store.get(), null, projectRef.current, currentView());
-      fileNotice.current = null;
       await openPath(current.path, { saved: snapshot ?? undefined, confirm: false, autoPlay: false, reloading: true });
    };
    fileActions.current = { locate: locateSource, reload: reloadSource };
-   usePersistence({ source, editor, restore, project, view: currentView, pendingProjectSave, preferences, ready, setError: showError });
+   usePersistence({ source, editor, restore, project, view: currentView, pendingProjectSave, preferences, ready, notices });
    const beforeSourceReplace = async () => {
       if (!source) return;
       replacingSourceId.current = source.id;

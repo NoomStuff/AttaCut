@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
 import { Button, Modal } from "./Controls";
 import { errorText } from "../lib/errors";
 
@@ -14,24 +15,24 @@ export function ReportBugPanel({ onClose }: { onClose: () => void }) {
       });
    };
    return (
-      <Modal title="Report a bug" onClose={onClose} className="report-bug-modal" closeDisabled={busy}>
-         <div className="modal-body report-bug-body">
+      <Modal title="Report a bug" onClose={onClose} className="modal-small" closeDisabled={busy}>
+         <div className="modal-body">
             <p>AttaCut saves a zip of its logs to Downloads and opens the bug form on GitHub. Drag the zip into the form.</p>
-            <p className="report-bug-detail">
+            <p className="muted">
                The zip holds what AttaCut did, your system and the open video's format details. It never holds video, and the names of your videos and exports
                are replaced.
             </p>
             {error && (
-               <p className="report-bug-error" role="alert">
+               <div className="inline-error" role="alert">
                   {error}
-               </p>
+               </div>
             )}
          </div>
          <div className="modal-footer">
             <Button onClick={onClose} disabled={busy}>
                Cancel
             </Button>
-            <Button variant="primary" onClick={report} disabled={busy}>
+            <Button variant="primary" icon={faArrowUpRightFromSquare} onClick={report} disabled={busy}>
                Save logs and open GitHub
             </Button>
          </div>

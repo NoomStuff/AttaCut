@@ -55,6 +55,7 @@ const dbusConfig = (dir: string): string => `<!DOCTYPE busconfig PUBLIC "-//free
 const launcher = String.raw`
 set -euo pipefail
 dir="$ATTACUT_PRIVATE_DESKTOP"
+trap 'jobs -p | xargs -r kill 2> /dev/null || true' EXIT
 openbox --sm-disable > "$dir/openbox.log" 2>&1 &
 for _ in $(seq 100); do
    xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id #" && break
@@ -79,7 +80,12 @@ for _ in $(seq 100); do pactl info > /dev/null 2>&1 && break; sleep 0.1; done
 # pipewire-pulse answers before WirePlumber can create nodes, so the sink may take a few tries.
 for _ in $(seq 50); do pactl load-module module-null-sink sink_name=attacut_test rate=48000 channels=2 > /dev/null 2>&1 && break; sleep 0.1; done
 pactl list short sinks | grep -q attacut_test
-pactl set-default-sink attacut_test
+# Setting the default fails until WirePlumber publishes its metadata, and takes a moment to show.
+for _ in $(seq 100); do
+   pactl set-default-sink attacut_test > /dev/null 2>&1 && pactl info 2>/dev/null | grep "Default Sink: attacut_test" > /dev/null && break
+   sleep 0.1
+done
+pactl info | grep "Default Sink: attacut_test" > /dev/null
 sinks="$(pactl list short sinks | cut -f2)"
 if [ "$sinks" != attacut_test ]; then
    echo "The private audio server exposed unexpected sinks: $sinks" >&2
@@ -88,7 +94,6 @@ fi
 printf '%s' "$DISPLAY" > "$dir/display"
 status=0
 "$@" || status=$?
-jobs -p | xargs -r kill 2> /dev/null || true
 exit "$status"
 `;
 
@@ -97,7 +102,7 @@ const missingTools = (): string[] =>
 
 export function runOnPrivateDesktop(command: string[], extraEnv: NodeJS.ProcessEnv = {}): number {
    if (process.platform !== "linux") {
-      throw new Error("A private local desktop needs Linux with Xvfb. Use the remote commands in TESTING.md on this OS.");
+      throw new Error("A private local desktop needs Linux with Xvfb. On this OS, push the commit and use bun run test:ui or test:playback.");
    }
    const missing = missingTools();
    if (missing.length) throw new Error(`Install ${missing.join(", ")} to run desktop tests on a private display.`);
@@ -125,7 +130,7 @@ export function runOnPrivateDesktop(command: string[], extraEnv: NodeJS.ProcessE
       const result = spawnSync(
          "xvfb-run",
          [
-            "--auto-servernum",
+            "--auto-display",
             "--server-args=-screen 0 1920x1080x24 -nolisten tcp",
             "dbus-run-session",
             `--config-file=${join(dir, "dbus.conf")}`,

@@ -1,0 +1,136 @@
+/* Every floating list: app menus, their flyouts, select lists and the command palette's rows. */
+.dropdown,
+.select-menu {
+   position: absolute;
+   top: calc(100% + 0.5rem);
+   left: 0;
+   z-index: 40;
+   padding: 0.375rem;
+   background: var(--surface-raised);
+   border-radius: var(--radius-card);
+   box-shadow: var(--shadow-menu);
+   animation: menu-in 140ms var(--ease-out);
+}
+.dropdown {
+   min-width: 16.25rem;
+   transform-origin: 0.75rem top;
+}
+.dropdown:focus {
+   outline: none;
+}
+:is(.dropdown, .select-menu).closing {
+   animation: menu-out 110ms ease-in both;
+   pointer-events: none;
+}
+@keyframes menu-in {
+   from {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.97);
+   }
+}
+@keyframes menu-out {
+   to {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+   }
+}
+.dropdown button,
+.select-menu button,
+.palette-option {
+   width: 100%;
+   min-height: var(--control-height);
+   padding: 0.375rem 0.625rem;
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 1.25rem;
+   border-radius: var(--radius-control);
+   font-size: var(--font-md);
+   text-align: left;
+   transition: background-color var(--fade);
+}
+/* The highlight lands at once and fades out behind. */
+.dropdown button:is(:hover:not(:disabled), :focus-visible, [aria-expanded="true"]),
+.select-menu button:is(:hover:not(:disabled), :focus-visible),
+.palette-option[aria-selected="true"] {
+   background: var(--surface-hover);
+   transition-duration: 0ms;
+}
+:where(:root[data-keyboard]) :is(.dropdown, .select-menu) button:focus-visible {
+   outline-offset: -2px;
+}
+.dropdown-divider {
+   height: 1px;
+   margin: 0.375rem;
+   background: var(--line);
+}
+.dropdown button > .menu-label {
+   flex-shrink: 0;
+   display: flex;
+   align-items: center;
+   gap: 0.625rem;
+}
+/* Menu icons sit in a fixed column so labels align. */
+.menu-icon {
+   width: 0.875rem;
+   flex-shrink: 0;
+   display: flex;
+   justify-content: center;
+   font-size: var(--font-sm);
+   color: var(--muted);
+}
+.dropdown button:disabled .menu-icon {
+   color: var(--faint);
+}
+.dropdown button > kbd {
+   max-width: 11.25rem;
+}
+.dropdown-submenu {
+   position: relative;
+}
+/* The chevron springs right while its flyout is open and springs back when it closes; the
+   overshooting curve gives the bounce both ways. */
+.dropdown-submenu .submenu-chevron {
+   font-size: 0.625rem;
+   color: var(--faint);
+   transition:
+      transform 300ms cubic-bezier(0.34, 2.2, 0.5, 1),
+      color var(--fade);
+}
+.dropdown-submenu > button[aria-expanded="true"] .submenu-chevron {
+   transform: translateX(3px);
+   color: var(--muted);
+}
+/* The flyout overlaps the parent's padding so the pointer never crosses a gap. */
+.dropdown.dropdown-flyout {
+   top: -0.375rem;
+   left: calc(100% + 2px);
+   min-width: 18.75rem;
+   max-width: 23.75rem;
+   transform-origin: left 12px;
+}
+.dropdown-flyout button > .menu-label {
+   flex-shrink: 1;
+   min-width: 0;
+}
+.dropdown-flyout .recent-menu-name {
+   min-width: 0;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.dropdown-flyout button > kbd {
+   flex-shrink: 0;
+   max-width: 8.75rem;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.video-menu {
+   position: fixed;
+   z-index: 30;
+}
+.video-menu > .dropdown {
+   position: static;
+   min-width: 14.375rem;
+}

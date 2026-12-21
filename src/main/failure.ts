@@ -4,6 +4,8 @@ import type { AppFailure, FailureCode } from "../shared/failure";
 
 export interface FailureContext {
    output?: string;
+   /** The file being opened, so its own problems are told apart from an export's. */
+   opening?: string;
 }
 
 /** Converts raw errors here, so the renderer gets codes and not FFmpeg text. */
@@ -14,6 +16,16 @@ export function appFailure(value: unknown, context: FailureContext = {}): AppFai
    const result = (code: FailureCode, message: string, retryable = true): AppFailure => ({ kind: "attacut-error", code, message, detail, retryable });
    const file = context.output ? `"${basename(context.output)}"` : "The file";
    if (error?.name === "AbortError" || /^(?:Cancelled|Canceled|This operation was aborted)\.?$/i.test(detail)) return result("cancelled", "Cancelled");
+   if (/^The media engine could not start/.test(detail))
+      return result("engine", "AttaCut's media engine couldn't start. Reinstall AttaCut if this keeps happening.");
+   if (context.opening) {
+      const name = `"${basename(context.opening)}"`;
+      if (error?.code === "ENOENT" || /no such file or directory/i.test(detail))
+         return result("source-moved", `${name} was moved or changed and can't be found.`);
+      if (/still image/i.test(detail)) return result("still-image", `${name} is a still image. AttaCut trims videos, so still images can't be opened.`, false);
+      if (/invalid data found when processing input|moov atom not found|does not contain a video track|no usable video duration/i.test(detail))
+         return result("not-video", `${name} doesn't look like a working video. It may be damaged, incomplete, or in a format AttaCut can't read.`, false);
+   }
    if (error?.code === "ETRASH") return result("trash", detail, !error.permanent);
    if (error?.code === "ENOSPC" || /ENOSPC|no space left on device/i.test(detail))
       return result("disk-full", /^There isn't enough free space/.test(detail) ? detail : "The disk is full. Free up some space and try again.");

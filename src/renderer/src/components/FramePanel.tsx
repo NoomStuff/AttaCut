@@ -98,18 +98,20 @@ export function FramePanel({
       <Modal
          title="Export frame"
          closeDisabled={busy}
-         description={capturedTime === null ? "Loading frame..." : formatTime(capturedTime)}
+         description={capturedTime === null ? "Loading frame…" : formatTime(capturedTime)}
          onClose={() => {
             if (!busy) onClose();
          }}
-         className="frame-modal"
+         className="modal-small"
       >
-         <div className="modal-body export-body">
-            <label className="field-label">
-               Save to
+         <div className="modal-body frame-body">
+            <div className="field">
+               <label className="field-label" htmlFor="frame-destination">
+                  Save to
+               </label>
                <OutputDirectoryField
+                  id="frame-destination"
                   label="Save frame to"
-                  className="directory-field"
                   value={directory}
                   disabled={busy}
                   onChange={(value) => {
@@ -117,8 +119,8 @@ export function FramePanel({
                   }}
                   onError={(value) => setError(errorText(value))}
                />
-            </label>
-            <div className={`frame-preview-row${thumbnail ? " has-thumbnail" : ""}`}>
+            </div>
+            <div className="frame-preview-row">
                <canvas
                   ref={thumbnailRef}
                   className="frame-thumbnail"
@@ -126,8 +128,8 @@ export function FramePanel({
                   role="img"
                   aria-label={capturedTime === null ? "Frame preview" : `Frame at ${formatTime(capturedTime)}`}
                />
-               <label className="field-label">
-                  Filename
+               <label className="field">
+                  <span className="field-label">Filename</span>
                   <input
                      aria-label="Frame filename"
                      disabled={busy}
@@ -138,8 +140,8 @@ export function FramePanel({
                   />
                </label>
             </div>
-            <div className="field-label">
-               Format
+            <div className="field">
+               <span className="field-label">Format</span>
                <DropdownSelect
                   label="Image format"
                   disabled={busy}
@@ -155,8 +157,8 @@ export function FramePanel({
                />
             </div>
             {format === "jpg" && (
-               <label className="field-label">
-                  Quality {quality}
+               <label className="field">
+                  <span className="field-label">Quality {quality}</span>
                   <input
                      aria-label="Image quality"
                      disabled={busy}
@@ -171,7 +173,7 @@ export function FramePanel({
                </label>
             )}
             {source.streams.some((stream) => ["smpte2084", "arib-std-b67"].includes(stream.colorTransfer)) && (
-               <p className="muted">HDR is converted to standard color for this image.</p>
+               <p className="muted">HDR is converted to standard colour for this image.</p>
             )}
             {error && (
                <div role="alert" className="inline-error">
