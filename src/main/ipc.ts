@@ -208,19 +208,21 @@ export function registerIpc({
       if (warm) warmNeighbors(neighbors);
       return neighbors;
    });
-   handle("source:thumbnail", async ({ path, time }) => {
+   handle("source:thumbnail", async ({ path, time, make }) => {
       const known = await thumbnails.cached(path, time);
       if (known || time > 0) return known;
       const current = sourceSession.current;
-      return current && samePath(current.path, path) ? thumbnails.get(current, sourceSession.signal) : null;
+      if (current && samePath(current.path, path)) return thumbnails.get(current, sourceSession.signal);
+      return make ? thumbnails.peek(path).catch(() => null) : null;
    });
    // Made from the source as it was probed, so opening the next video can't pull it away.
    handle("source:keep-still", ({ sourceId, time }) => {
       void thumbnails.keep(getSource(sourceId), time).catch(() => undefined);
    });
+   handle("source:still", ({ sourceId, time, width }) => sourceSession.still(sourceId, time, width));
    handle("project:peek", async (path) => {
       const { session } = await readProject(path);
-      return { clips: session.clips, selectedId: session.selectedId, duration: session.duration ?? null };
+      return { path: session.path, clips: session.clips, selectedId: session.selectedId, duration: session.duration ?? null };
    });
    handle("project:open", async (path) => {
       const sequence = openSequence;

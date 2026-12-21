@@ -28,6 +28,7 @@ export const preferencesSchema = z.object({
    autoPlay: z.boolean().default(false),
    audioScrub: z.boolean().default(true),
    waveform: z.boolean().default(true),
+   skimming: z.boolean().default(false),
    snapping: z.boolean().default(false),
    holdToSnap: z.enum(["Alt", "Shift", "Control", "none"]).default("Alt"),
    volume: z.number().min(0).max(1).default(0.7),

@@ -53,6 +53,8 @@ export const savedSessionSchema = savedSessionSnapshotSchema.safeExtend({
 export type SavedSession = z.infer<typeof savedSessionSchema>;
 /** What a project file says about its timeline, read without opening its video. */
 export interface ProjectOutline {
+   /** The video the project cuts. */
+   path: string;
    clips: Clip[];
    selectedId: string | null;
    /** Null for projects saved before the length was recorded. */

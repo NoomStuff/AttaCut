@@ -118,6 +118,16 @@ export class SourceSession {
       this.signal.throwIfAborted();
       return index;
    }
+   async still(id: string, time: number, width: number): Promise<string | null> {
+      const source = this.get(id);
+      const chunks: Buffer[] = [];
+      await mediaCore.call(
+         "thumbnail",
+         { path: readPath(source), seconds: time, width },
+         { signal: this.signal, onChunk: (chunk) => void chunks.push(Buffer.from(chunk.data)) }
+      );
+      return chunks.length ? `data:image/jpeg;base64,${Buffer.concat(chunks).toString("base64")}` : null;
+   }
    private async frameTimes(id: string, times: number[]): Promise<number[]> {
       const source = this.get(id);
       const { frames } = await this.frames(id);

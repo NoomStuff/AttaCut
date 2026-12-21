@@ -137,6 +137,7 @@ export function Modal({
    title,
    description,
    onClose,
+   onEnter,
    children,
    className = "",
    closeDisabled = false,
@@ -144,6 +145,8 @@ export function Modal({
    title: string;
    description?: string;
    onClose: () => void;
+   /** Enter pressed while no control in the dialog has focus. */
+   onEnter?: () => void;
    children: ReactNode;
    className?: string;
    closeDisabled?: boolean;
@@ -183,6 +186,9 @@ export function Modal({
          onCancel={(event) => {
             event.preventDefault();
             requestClose();
+         }}
+         onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.repeat && !closing && event.target === event.currentTarget) onEnter?.();
          }}
          onPointerDown={(event) => {
             downOutside.current = event.target === event.currentTarget && outside(event);

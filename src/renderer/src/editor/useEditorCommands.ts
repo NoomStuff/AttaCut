@@ -143,6 +143,15 @@ export function useEditorCommands({
          const time = clock.get();
          if (target && time > target.start && time < target.end) return () => setBoundary(side, time, target);
       });
+   /** From a gap, moves the nearest edge of a neighboring clip to the playhead. */
+   const extendCommand = (side: "start" | "end") =>
+      resolvedCommand(() => {
+         if (!available() || currentClip()) return;
+         const time = clock.get();
+         const { clips } = editor.document;
+         const target = side === "end" ? clips.findLast((item) => item.end < time) : clips.find((item) => item.start > time);
+         if (target) return () => setBoundary(side, time, target);
+      });
    const commands: Commands = guardCommands({
       speedDown: {
          enabled: () => available() && session.player.speed > playbackSpeeds[0],
@@ -290,6 +299,8 @@ export function useEditorCommands({
       },
       setStart: trimCommand("start"),
       setEnd: trimCommand("end"),
+      extendPrevious: extendCommand("end"),
+      extendNext: extendCommand("start"),
       delete: resolvedCommand(() => {
          if (!available()) return;
          const target = deleteTarget();

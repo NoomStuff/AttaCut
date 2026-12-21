@@ -11,6 +11,8 @@ import { useClock } from "../playback/clock";
 import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
+import { SkimLine } from "./SkimLine";
+import type { Skimmer } from "../lib/skimmer";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
@@ -22,6 +24,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 const RULER_STEPS = Array.from({ length: 25 }, (_, index) => 0.125 * 2 ** index);
 
 interface TimelineProps {
+   skimmer: Skimmer | null;
    document: EditDocument;
    duration: number;
    frameStep: number;
@@ -42,6 +45,7 @@ interface TimelineProps {
    onDraft: (document: EditDocument | null) => void;
    onZoom: (percent: number, viewportWidth: number) => void;
    onTrimming: (active: boolean) => void;
+   onContextMenu: (at: { x: number; y: number }) => void;
    initialView?: { start: number; length: number } | undefined;
    onView?: (view: { start: number; length: number }) => void;
 }
@@ -58,6 +62,7 @@ const keyframeWaveSpeed = 3200;
 const keyframeWaveMs = 380;
 
 export function Timeline({
+   skimmer,
    document,
    duration,
    frameStep,
@@ -77,6 +82,7 @@ export function Timeline({
    onDraft,
    onZoom,
    onTrimming,
+   onContextMenu,
    initialView,
    onView,
 }: TimelineProps) {
@@ -743,6 +749,13 @@ export function Timeline({
                scrubbing.current = null;
                pressScrub.current = null;
             }}
+            onContextMenu={(event) => {
+               event.preventDefault();
+               if (drag.current || scrubbing.current !== null) return;
+               // The menu acts at the playhead, so bring it to the spot that was clicked first.
+               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               onContextMenu({ x: event.clientX, y: event.clientY });
+            }}
             onAuxClick={(event) => {
                if (event.button === 1) event.preventDefault();
             }}
@@ -750,6 +763,9 @@ export function Timeline({
             {ruler}
             {keyframeLayer}
             {track}
+            {skimmer && (
+               <SkimLine viewport={viewport} skimmer={skimmer} start={drawn.start} length={drawn.length} duration={duration} disabled={playing || !!dragging} />
+            )}
             <TimelinePlayhead
                clock={clock}
                duration={duration}

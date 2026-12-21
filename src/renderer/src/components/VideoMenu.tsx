@@ -4,6 +4,35 @@ import type { CommandId, Commands } from "../editor/commands";
 import type { PlaybackClock } from "../playback/clock";
 import { NavDropdown } from "./NavDropdown";
 
+/** Where a menu opened, and whether the video or the timeline was clicked. */
+export interface MenuPoint {
+   x: number;
+   y: number;
+   from: "video" | "timeline";
+}
+
+function timelineSections(commands: Commands): CommandId[][] {
+   const enabled = (ids: CommandId[]) => ids.filter((id) => commands[id].enabled());
+   const sections: CommandId[][] = commands.delete.enabled()
+      ? [enabled(["merge", "split"]), enabled(["setStart", "setEnd"]), enabled(["preview", "focusClip"]), ["delete"]]
+      : [enabled(["add"]), enabled(["extendPrevious", "extendNext"])];
+   return sections.filter((section) => section.length > 0);
+}
+
+/** The menu opens on the spot itself, so its wording doesn't need the playhead. */
+const timelineLabels: Partial<Record<CommandId, string>> = {
+   merge: "Join these clips",
+   split: "Split here",
+   setStart: "Start clip here",
+   setEnd: "End clip here",
+   preview: "Play this clip",
+   focusClip: "Zoom to this clip",
+   delete: "Delete clip",
+   add: "Keep this part",
+   extendPrevious: "Extend previous clip to here",
+   extendNext: "Extend next clip to here",
+};
+
 /** Actions for the frame under the playhead. Only the clip edit that applies here is listed. */
 function videoSections(commands: Commands): CommandId[][] {
    const enabled = (ids: CommandId[]) => ids.filter((id) => commands[id].enabled());
@@ -25,7 +54,7 @@ export function VideoMenu({
    mac,
    close,
 }: {
-   at: { x: number; y: number } | null;
+   at: MenuPoint | null;
    commands: Commands;
    clock: PlaybackClock;
    shortcuts: Preferences["shortcuts"];
@@ -34,8 +63,9 @@ export function VideoMenu({
 }) {
    const root = useRef<HTMLDivElement>(null);
    // The last opening stays rendered while the menu fades out.
-   const [shown, setShown] = useState<{ at: { x: number; y: number }; sections: CommandId[][] } | null>(null);
-   if (at && shown?.at !== at) setShown({ at, sections: videoSections(commands) });
+   const [shown, setShown] = useState<{ id: number; at: MenuPoint; sections: CommandId[][] } | null>(null);
+   if (at && shown?.at !== at)
+      setShown({ id: (shown?.id ?? 0) + 1, at, sections: at.from === "timeline" ? timelineSections(commands) : videoSections(commands) });
    // A click that dismisses the menu does nothing else, so closing it over the video doesn't start playback.
    const open = !!at;
    useEffect(() => {
@@ -66,11 +96,14 @@ export function VideoMenu({
    }, [at]);
    return (
       <div ref={root} className="video-menu" data-menu style={{ left: shown?.at.x, top: shown?.at.y }}>
+         {/* A fresh menu mounts in this same commit, so the layout effect above can measure it. */}
          <NavDropdown
+            key={shown?.id}
             clock={clock}
             open={!!at}
             focusLast={false}
             sections={shown?.sections ?? []}
+            labels={shown?.at.from === "timeline" ? timelineLabels : undefined}
             commands={commands}
             shortcuts={shortcuts}
             mac={mac}

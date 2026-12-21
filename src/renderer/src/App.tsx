@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams } from "../../shared/media";
 import { minClipLength } from "./editor/model";
@@ -18,7 +18,7 @@ import { Transport } from "./components/Transport";
 import { LoadingEditor } from "./components/LoadingEditor";
 import { TopActions } from "./components/TopActions";
 import { Titlebar } from "./components/Titlebar";
-import { VideoMenu } from "./components/VideoMenu";
+import { VideoMenu, type MenuPoint } from "./components/VideoMenu";
 import { MenuBar } from "./components/MenuBar";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { JobNotifications } from "./components/JobNotifications";
@@ -26,6 +26,7 @@ import { EmptyState } from "./components/EmptyState";
 import { CommandPalette } from "./components/CommandPalette";
 import type { ExportDraft } from "./export/useExport";
 import type { HelpTab } from "./components/HelpPanel";
+import { Skimmer } from "./lib/skimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { useKeyframes } from "./lib/keyframes";
 import { useWaveform } from "./lib/waveform";
@@ -64,7 +65,7 @@ export default function App() {
    const [helpTab, setHelpTab] = useState<HelpTab>("intro");
    const [exportHelp, setExportHelp] = useState(false);
    const [menu, setMenu] = useState<string | null>(null);
-   const [videoMenuAt, setVideoMenuAt] = useState<{ x: number; y: number } | null>(null);
+   const [videoMenuAt, setVideoMenuAt] = useState<MenuPoint | null>(null);
    const [confirmReset, setConfirmReset] = useState(false);
    const { notice, notices } = useNotices();
    const [job, setJob] = useState<ExportJob | null>(null);
@@ -169,6 +170,7 @@ export default function App() {
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
    const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, video });
+   const skimmer = useMemo(() => (source && preferences.skimming ? new Skimmer(source) : null), [source, preferences.skimming]);
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
    const closePanel = () => setPanel((current) => (current === panel ? null : current));
@@ -277,6 +279,7 @@ export default function App() {
                   {source ? (
                      <Player
                         key={source.id}
+                        skimmer={skimmer}
                         source={source}
                         seeker={seeker}
                         state={playbackState}
@@ -319,7 +322,7 @@ export default function App() {
                         step={session.step}
                         folder={session.folder}
                         onContextMenu={(at) => {
-                           setVideoMenuAt(at);
+                           setVideoMenuAt({ ...at, from: "video" });
                            setMenu("video");
                         }}
                      />
@@ -342,6 +345,7 @@ export default function App() {
                   <div ref={dock} className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
                      <Timeline
                         key={source.id}
+                        skimmer={menu ? null : skimmer}
                         previewTime={session.player.getPreviewTime}
                         document={timelineDocument}
                         duration={source.duration}
@@ -360,6 +364,10 @@ export default function App() {
                         onCommit={commit}
                         onSeek={seek}
                         onDraft={dragStore.set}
+                        onContextMenu={(at) => {
+                           setVideoMenuAt({ ...at, from: "timeline" });
+                           setMenu("video");
+                        }}
                         onTrimming={setTrimming}
                         initialView={session.openedView}
                         onView={session.reportView}

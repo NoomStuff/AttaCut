@@ -14,6 +14,7 @@ interface IpcResponses {
    "source:neighbors": Result<"folderNeighbors">;
    "source:thumbnail": Result<"thumbnail">;
    "source:keep-still": void;
+   "source:still": Result<"still">;
    "project:open": Result<"openProject">;
    "project:peek": Result<"peekProject">;
    "recent:list": Result<"recentFiles">;

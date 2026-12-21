@@ -77,6 +77,8 @@ export const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    autoDetectCuts: faWandMagicSparkles,
    copyChapters: faListOl,
    copyCsv: faFileCsv,
+   extendPrevious: faCaretRight,
+   extendNext: faCaretLeft,
    setStart: faCaretLeft,
    setEnd: faCaretRight,
    add: faPlus,

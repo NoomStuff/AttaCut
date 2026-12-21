@@ -14,6 +14,7 @@ export const defaultPreferences: Preferences = {
    autoPlay: false,
    audioScrub: true,
    waveform: true,
+   skimming: false,
    snapping: false,
    holdToSnap: "Alt",
    volume: 0.7,

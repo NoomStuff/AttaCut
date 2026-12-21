@@ -1,0 +1,12 @@
+.skim-line {
+   position: absolute;
+   top: 18px;
+   bottom: 2px;
+   width: 1px;
+   z-index: 7;
+   background: var(--accent);
+   pointer-events: none;
+}
+.skim-time {
+   font-variant-numeric: tabular-nums;
+}
