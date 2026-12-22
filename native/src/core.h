@@ -52,6 +52,7 @@ void op_still(Request *request);
 void op_waveform(Request *request);
 void op_pcm(Request *request);
 void op_play(Request *request);
+void op_skim(Request *request);
 void op_detect(Request *request);
 void op_export(Request *request);
 void op_verify(Request *request);

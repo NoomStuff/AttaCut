@@ -39,6 +39,8 @@ export const commandDefinitions = {
    copyCsv: { label: "Copy clip times as CSV", bindings: [], group: "Clips" },
    setStart: { label: "Trim left", bindings: ["A"], group: "Clips" },
    setEnd: { label: "Trim right", bindings: ["D"], group: "Clips" },
+   extendPrevious: { label: "Extend previous clip to playhead", bindings: [], group: "Clips" },
+   extendNext: { label: "Extend next clip to playhead", bindings: [], group: "Clips" },
    delete: { label: "Delete highlighted clip", bindings: ["Delete"], group: "Clips" },
    add: { label: "Add clip in gap", bindings: [], group: "Clips" },
    invert: { label: "Invert clips", bindings: [], group: "Clips" },

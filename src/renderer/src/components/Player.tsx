@@ -17,6 +17,8 @@ import { useExitValue } from "../lib/motion";
 import { connectPlayback } from "../playback/transport";
 import { clamp, formatTime } from "../../../shared/time";
 import { IconButton } from "./Controls";
+import { SkimFrame } from "../skim/SkimView";
+import type { Skimmer } from "../skim/skimmer";
 import { SpeedPicker } from "./SpeedPicker";
 import type { PlaybackSpeed } from "../playback/speed";
 import { AudioPicker } from "./AudioPicker";
@@ -76,7 +78,9 @@ export function Player({
    step,
    folder,
    onContextMenu,
+   skimmer,
 }: {
+   skimmer: Skimmer | null;
    source: MediaSource;
    state: PlaybackState;
    video: VideoPlayer;
@@ -413,6 +417,7 @@ export function Player({
             {showPoster && poster && <img data-stage-poster className="stage-poster" src={poster} alt="" aria-hidden="true" />}
             <PlayerSurface video={video} ready={frameReady} label={source.name} />
          </div>
+         {skimmer && <SkimFrame skimmer={skimmer} />}
          <FolderSteps folder={folder} />
          {blockedPresence.mounted && (
             <div className={`preview-loading delayed${blockedPresence.closing ? " closing" : ""}`} role="status" aria-hidden={blockedPresence.closing}>

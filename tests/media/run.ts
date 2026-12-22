@@ -7,6 +7,7 @@ const suites = [
    "architecture",
    "verification",
    "waveform",
+   "skim",
    "scenes",
    "cut-accuracy",
    "formats",

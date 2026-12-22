@@ -11,8 +11,8 @@ import {
    faPlay,
    faBolt,
    faForward,
+   faArrowPointer,
    faHeadphones,
-   faWaveSquare,
    faFilePen,
    faFileVideo,
 } from "@fortawesome/free-solid-svg-icons";
@@ -155,11 +155,11 @@ export function SettingsPanel({
                         onChange={(audioScrub) => onChange({ ...preferences, audioScrub })}
                      />
                      <Toggle
-                        icon={faWaveSquare}
-                        label="Timeline waveform"
-                        description="Show the audio waveform of the playing track inside clips."
-                        checked={preferences.waveform}
-                        onChange={(waveform) => onChange({ ...preferences, waveform })}
+                        icon={faArrowPointer}
+                        label="Timeline skimming"
+                        description="Point at the timeline to see that frame while paused. The playhead stays where it is."
+                        checked={preferences.skimming}
+                        onChange={(skimming) => onChange({ ...preferences, skimming })}
                      />
                   </CardGroup>
                   <CardGroup title="Export">

@@ -154,6 +154,9 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
                The picker at the end of a filename changes the format, for example to MP4 for an MKV recording. The video and sound are copied as they are. You
                can also choose which audio tracks to keep.
             </p>
+            <p>
+               Exporting with the same settings again? Press <Shortcut command="export" />, then <kbd className="keycap">Enter</kbd>.
+            </p>
             <h3>Advanced</h3>
             <p>Force a lossless export, add a chapter for each clip to a single video, or leave out subtitles and other extra tracks.</p>
             <h3>When AttaCut asks first</h3>

@@ -44,8 +44,8 @@ export interface DesktopApi {
    openSource(path: string, remember?: boolean): Promise<MediaSource>;
    /** The videos before and after this one in its folder. `warm` starts reading them, so stepping there is quick. */
    folderNeighbors(path: string, warm: boolean): Promise<FolderNeighbors>;
-   /** A still of the frame at `time` as a data URL, when one is stored or is being made. The open video gets a first-frame one made. */
-   thumbnail(path: string, time?: number): Promise<string | null>;
+   /** A still of the frame at `time` as a data URL, when one is stored or is being made. The open video gets a first-frame one made, and so does any other with `make`. */
+   thumbnail(path: string, time?: number, make?: boolean): Promise<string | null>;
    /** Makes a still of the frame the open video is left on, which it reopens with. */
    keepStill(sourceId: string, time: number): Promise<void>;
    openProject(path: string): Promise<{ source: MediaSource; session: SavedSession } | null>;

@@ -52,3 +52,63 @@ test("frame stepping advances from the included end frame and can cross the cuto
    await page.keyboard.press(".");
    await atFrame(2);
 });
+
+test("skimming is off until it is turned on, and never moves the playhead", async ({ launchApp, profile }) => {
+   const app = await launchApp(profile, resolve("work/fixture.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const bar = await page.locator(".timeline-viewport").boundingBox();
+   const hover = async (at) => {
+      await page.mouse.move(bar.x + bar.width * at, bar.y - 60);
+      await page.mouse.move(bar.x + bar.width * at, bar.y + 36);
+   };
+   await hover(0.5);
+   await page.waitForTimeout(400);
+   await expect(page.locator(".skim-line")).toHaveCount(0);
+   await page.getByRole("button", { name: "Settings", exact: true }).click();
+   await page.getByRole("tab", { name: "Editing" }).click();
+   await page.getByRole("switch", { name: "Timeline skimming" }).check();
+   await page.keyboard.press("Escape");
+   await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
+   await hover(0.5);
+   await expect(page.locator(".skim-line.active")).toBeVisible();
+   await expect(page.locator(".skim-time")).toBeVisible();
+   await expect(page.locator(".skim-frame.showing")).toHaveCount(1);
+   await expect.poll(() => page.evaluate(() => document.querySelector(".skim-frame").skimmer.shown?.exact)).toBe(true);
+   expect(await page.evaluate(() => document.querySelector(".player-surface").player.currentTime)).toBe(0);
+   await page.mouse.move(bar.x + bar.width * 0.5, bar.y - 60);
+   await expect(page.locator(".skim-line.active")).toHaveCount(0);
+   await expect(page.locator(".skim-time")).toHaveCount(0);
+   await expect(page.locator(".skim-frame.showing")).toHaveCount(0);
+   // The strip between the preview and the timeline counts as timeline.
+   await page.mouse.move(bar.x + bar.width * 0.3, bar.y - 14);
+   await page.mouse.move(bar.x + bar.width * 0.3 + 4, bar.y - 14);
+   await expect(page.locator(".skim-line.active")).toBeVisible();
+   await hover(0.7);
+   await expect.poll(() => page.evaluate(() => document.querySelector(".skim-frame").skimmer.shown?.exact)).toBe(true);
+   const wanted = await page.evaluate(() => {
+      const { skimmer } = document.querySelector(".skim-frame");
+      return skimmer.wanted / skimmer.source.clock.den;
+   });
+   await page.mouse.down();
+   await page.mouse.up();
+   await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.frameTime)).toBeCloseTo(wanted, 3);
+   await expect(page.locator(".skim-frame.showing")).toHaveCount(0);
+});
+
+test("the timeline menu extends a clip to the spot that was clicked in a gap", async ({ launchApp, profile }) => {
+   const app = await launchApp(profile, resolve("work/fixture.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const end = page.getByRole("textbox", { name: "Clip end", exact: true });
+   await end.fill("00:02.00");
+   await end.press("Tab");
+   const handle = page.getByRole("slider", { name: "Clip 1 end", exact: true });
+   await expect(handle).toHaveAttribute("aria-valuenow", "2");
+   const bar = await page.locator(".timeline-viewport").boundingBox();
+   await page.mouse.click(bar.x + bar.width * 0.5, bar.y + 36, { button: "right" });
+   await expect(page.getByRole("menuitem", { name: "Keep this part", exact: true })).toBeVisible();
+   await expect(page.getByRole("menuitem", { name: "Extend next clip to here", exact: true })).toHaveCount(0);
+   await page.getByRole("menuitem", { name: "Extend previous clip to here", exact: true }).click();
+   await expect.poll(async () => Number(await handle.getAttribute("aria-valuenow"))).toBeGreaterThan(8);
+});

@@ -221,8 +221,8 @@ select {
 :where(input:not([type="range"], [type="checkbox"]), select) {
    min-height: var(--control-height);
 }
-input:not([type="range"], [type="checkbox"]):hover:not(:disabled, :focus),
-select:hover:not(:disabled, :focus) {
+/* Low specificity on purpose: fields whose wrapper draws the hover opt out with their own background. */
+:where(input:not([type="range"], [type="checkbox"]), select):hover:where(:not(:disabled, :focus)) {
    background: var(--slot-hover);
 }
 /* A focused field stays a slot for full text contrast. The accent ring sits inside the slot, so cards and scroll areas never clip it. */

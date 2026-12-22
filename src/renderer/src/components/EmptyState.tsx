@@ -1,9 +1,12 @@
 import { useContext } from "react";
+import type { CSSProperties } from "react";
 import { CommandContext, bindingsFor, displayBindings } from "../editor/commands";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faScissors, faFolderOpen, faFilm, faFileLines } from "@fortawesome/free-solid-svg-icons";
 import type { RecentEntry } from "../../../shared/recent";
 import { formatTime } from "../../../shared/time";
+import { clipColor } from "../editor/colors";
+import { useRecentPreview } from "../lib/recentPreview";
 import { Button } from "./Controls";
 
 const HERO_HOLES = [15, 27, 39, 51, 63, 75, 87];
@@ -69,19 +72,7 @@ export function EmptyState({
                <h2>Recent</h2>
                <ul>
                   {recent.slice(0, 4).map((item) => (
-                     <li key={item.path}>
-                        <button
-                           disabled={loading || item.missing}
-                           data-missing={item.missing || undefined}
-                           onClick={() => onOpenRecent(item.path)}
-                           title={item.missing ? `Not found: ${item.path}` : item.path}
-                        >
-                           <FontAwesomeIcon icon={item.kind === "project" ? faFileLines : faFilm} />
-                           <span className="recent-name">{item.name}</span>
-                           <span className="recent-folder">{item.directory.split(/[\\/]/).filter(Boolean).pop()}</span>
-                           {item.missing ? <span className="recent-missing">Not found</span> : <time>{formatTime(item.duration, 0)}</time>}
-                        </button>
-                     </li>
+                     <RecentCard key={item.path} item={item} disabled={loading} onOpen={() => onOpenRecent(item.path)} />
                   ))}
                </ul>
             </section>
@@ -95,5 +86,41 @@ export function EmptyState({
             </div>
          )}
       </div>
+   );
+}
+function RecentCard({ item, disabled, onOpen }: { item: RecentEntry; disabled: boolean; onOpen: () => void }) {
+   const preview = useRecentPreview(item);
+   const place = (seconds: number) => `${(100 * seconds) / item.duration}%`;
+   return (
+      <li>
+         <button
+            disabled={disabled || item.missing}
+            data-missing={item.missing || undefined}
+            onClick={onOpen}
+            title={item.missing ? `Not found: ${item.path}` : item.path}
+         >
+            <span className="recent-picture">
+               {preview?.image ? <img src={preview.image} alt="" /> : <FontAwesomeIcon icon={item.kind === "project" ? faFileLines : faFilm} />}
+               {item.kind === "project" && preview?.image && (
+                  <span className="recent-kind">
+                     <FontAwesomeIcon icon={faFileLines} />
+                     Project
+                  </span>
+               )}
+               {!item.missing && <time>{formatTime(item.duration, 0)}</time>}
+            </span>
+            <span className="recent-cuts" aria-hidden="true">
+               {item.duration > 0 &&
+                  preview?.clips.map((clip) => (
+                     <i
+                        key={clip.id}
+                        style={{ left: place(clip.start), width: place(clip.end - clip.start), "--clip-color": clipColor(clip.color) } as CSSProperties}
+                     />
+                  ))}
+            </span>
+            <span className="recent-name">{item.name}</span>
+            <span className="recent-folder">{item.missing ? "Not found" : item.directory.split(/[\\/]/).filter(Boolean).pop()}</span>
+         </button>
+      </li>
    );
 }

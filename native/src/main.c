@@ -157,7 +157,8 @@ static const struct {
    {"version", op_version},
    {"probe", op_probe},       {"index", op_index},         {"window", op_window}, {"thumbnail", op_thumbnail},
    {"still", op_still},       {"waveform", op_waveform},   {"pcm", op_pcm},       {"play", op_play},
-   {"detect", op_detect},     {"export", op_export},       {"verify", op_verify}, {"hash", op_hash},
+   {"skim", op_skim},         {"detect", op_detect},       {"export", op_export}, {"verify", op_verify},
+   {"hash", op_hash},
 };
 
 static void unregister(Request *request) {

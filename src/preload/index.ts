@@ -28,7 +28,7 @@ const api: DesktopApi = {
    chooseSource: () => invoke("source:choose"),
    openSource: (path, remember = true) => invoke("source:open", { path, remember }),
    folderNeighbors: (path, warm) => invoke("source:neighbors", { path, warm }),
-   thumbnail: (path, time = 0) => invoke("source:thumbnail", { path, time }),
+   thumbnail: (path, time = 0, make = false) => invoke("source:thumbnail", { path, time, make }),
    keepStill: (sourceId, time) => invoke("source:keep-still", { sourceId, time }),
    openProject: (path) => invoke("project:open", path),
    peekProject: (path) => invoke("project:peek", path),

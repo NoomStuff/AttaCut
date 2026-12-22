@@ -132,6 +132,9 @@ typedef struct {
    AVPacket *out;
    Batch *batch;
    bool configured;
+   /** Source time of a picture encoded on its own. Those arrive in any order, so the encoder counts them instead. */
+   int64_t stamp;
+   int64_t count;
 } Preview;
 
 static bool drain_preview(Preview *preview) {
@@ -142,7 +145,7 @@ static bool drain_preview(Preview *preview) {
          str_printf(&preview->batch->config, "{\"codec\":\"%s\",\"width\":%d,\"height\":%d}", codec, preview->encoder->width, preview->encoder->height);
          preview->configured = true;
       }
-      bool ok = batch_add(preview->batch, preview->out, preview->out->pts);
+      bool ok = batch_add(preview->batch, preview->out, preview->stamp != AV_NOPTS_VALUE ? preview->stamp : preview->out->pts);
       av_packet_unref(preview->out);
       if (!ok) return false;
    }
@@ -169,6 +172,7 @@ static bool open_encoder(Preview *preview, const AVFrame *frame) {
    av_dict_set(&options, "preset", "ultrafast", 0);
    av_dict_set(&options, "tune", "zerolatency", 0);
    av_dict_set(&options, "crf", "20", 0);
+   av_dict_set(&options, "forced-idr", "1", 0);
    int code = avcodec_open2(encoder, codec, &options);
    av_dict_free(&options);
    if (code < 0) {
@@ -177,6 +181,19 @@ static bool open_encoder(Preview *preview, const AVFrame *frame) {
       return false;
    }
    preview->encoder = encoder;
+   return true;
+}
+
+static bool encode_filtered(Preview *preview) {
+   bool alone = preview->stamp != AV_NOPTS_VALUE;
+   while (av_buffersink_get_frame(preview->graph.sink, preview->filtered) >= 0) {
+      bool ok = preview->encoder || open_encoder(preview, preview->filtered);
+      preview->filtered->pict_type = alone ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+      if (alone) preview->filtered->pts = preview->count++;
+      if (ok && avcodec_send_frame(preview->encoder, preview->filtered) >= 0) ok = drain_preview(preview);
+      av_frame_unref(preview->filtered);
+      if (!ok) return false;
+   }
    return true;
 }
 
@@ -193,14 +210,7 @@ static bool preview_frame(Preview *preview, AVFrame *frame) {
    }
    frame->pts = frame_time(frame);
    if (av_buffersrc_add_frame(preview->graph.source, frame) < 0) return true;
-   while (av_buffersink_get_frame(preview->graph.sink, preview->filtered) >= 0) {
-      bool ok = preview->encoder || open_encoder(preview, preview->filtered);
-      preview->filtered->pict_type = AV_PICTURE_TYPE_NONE;
-      if (ok && avcodec_send_frame(preview->encoder, preview->filtered) >= 0) ok = drain_preview(preview);
-      av_frame_unref(preview->filtered);
-      if (!ok) return false;
-   }
-   return true;
+   return encode_filtered(preview);
 }
 
 /**
@@ -216,7 +226,7 @@ static void play_encode(Request *request, const char *path, int index, int64_t f
    batch_begin(&batch);
    str_init(&batch.config);
    Preview preview = {
-      .request = request, .stream = reader.stream, .decoder = reader.decoder, .max_height = max_height, .filtered = av_frame_alloc(), .out = av_packet_alloc(), .batch = &batch};
+      .request = request, .stream = reader.stream, .decoder = reader.decoder, .max_height = max_height, .filtered = av_frame_alloc(), .out = av_packet_alloc(), .batch = &batch, .stamp = AV_NOPTS_VALUE};
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader.stream->time_base);
    /* Pictures before `from` are only decoded. The last of them is on screen at `from` unless one starts exactly there. */
    AVFrame *held = av_frame_alloc();
@@ -262,7 +272,7 @@ void op_play(Request *request) {
    const char *mode = json_string(args, "mode");
    if (mode && !strcmp(mode, "encode")) play_encode(request, path, (int)json_int(args, "stream", -1), from, to, (int)json_int(args, "maxHeight", 1080));
    else {
-      AVFormatContext *format = open_source(request, path);
+      AVFormatContext *format = open_packets(request, path);
       if (!format) return;
       int index = (int)json_int(args, "stream", primary_video_index(format));
       if (index < 0 || index >= (int)format->nb_streams) {
@@ -273,6 +283,125 @@ void op_play(Request *request) {
       play_copy(request, format, index, from, to);
       avformat_close_input(&format);
    }
+   if (request_cancelled(request)) return send_error(request, "Cancelled");
+   Str done;
+   str_init(&done);
+   str_append(&done, "{}", 2);
+   send_result(request, &done);
+   str_free(&done);
+}
+
+/** Finds the stored keyframe at or before `time`. False when there is none to read. */
+static bool read_keyframe(Request *request, AVFormatContext *format, int index, int64_t time, AVPacket *packet, AVPacket *held) {
+   AVStream *stream = format->streams[index];
+   int64_t second = av_rescale_q(1, (AVRational){1, 1}, stream->time_base);
+   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   for (int64_t back = 0;; back = back ? back * 4 : second) {
+      bool at_start = time - back <= start, found = false;
+      seek_before(format, index, time - back);
+      while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
+         int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+         if (packet->stream_index != index || !(packet->flags & AV_PKT_FLAG_KEY) || pts == AV_NOPTS_VALUE) {
+            av_packet_unref(packet);
+            continue;
+         }
+         bool late = pts > time;
+         if (late && (found || !at_start)) {
+            av_packet_unref(packet);
+            break;
+         }
+         packet->pts = pts;
+         av_packet_unref(held);
+         av_packet_move_ref(held, packet);
+         found = true;
+         if (late || !back) break;
+      }
+      /* A seek in an unindexed stream can land after the target: read again from further back. */
+      if (found || at_start || request_cancelled(request)) return found;
+   }
+}
+
+/** The stored keyframe at or before each wanted time. */
+static void skim_copy(Request *request, const char *path, int index, const Json *times, Batch *batch) {
+   AVFormatContext *format = open_packets(request, path);
+   if (!format) return;
+   if (index < 0) index = primary_video_index(format);
+   if (index < 0 || index >= (int)format->nb_streams) {
+      avformat_close_input(&format);
+      return send_error(request, "Video track not found");
+   }
+   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   AVPacket *packet = av_packet_alloc(), *held = av_packet_alloc();
+   int64_t last = AV_NOPTS_VALUE;
+   bool ok = true;
+   for (const Json *time = times->child; ok && time && !request_cancelled(request); time = time->next) {
+      if (!read_keyframe(request, format, index, (int64_t)time->number, packet, held)) continue;
+      if (held->pts != last) ok = batch_add(batch, held, held->pts) && batch_flush(batch);
+      last = held->pts;
+      av_packet_unref(held);
+   }
+   av_packet_free(&packet);
+   av_packet_free(&held);
+   avformat_close_input(&format);
+}
+
+/** Pictures the browser cannot decode as stored, each sent as its own H.264 keyframe stamped with its source time. */
+static void skim_encode(Request *request, const char *path, int index, const Json *times, bool exact, int max_height, Batch *batch) {
+   FrameReader reader;
+   if (!reader_open(&reader, request, path, index, 0)) return;
+   if (!exact) reader.decoder->skip_frame = AVDISCARD_NONKEY;
+   const AVCodecParameters *p = reader.stream->codecpar;
+   Preview preview = {.request = request, .stream = reader.stream, .decoder = reader.decoder, .filtered = av_frame_alloc(), .out = av_packet_alloc(), .batch = batch};
+   bool interlaced = p->field_order != AV_FIELD_UNKNOWN && p->field_order != AV_FIELD_PROGRESSIVE;
+   char tonemap[512], scale[64], chain[1200];
+   tonemap_filters(p, "yuv420p", tonemap, sizeof tonemap);
+   int height = p->height > max_height ? max_height : p->height;
+   snprintf(scale, sizeof scale, "scale=-2:%d:flags=bilinear,", height & ~1);
+   /* Small pictures shrink before the costly tone mapping. An exact one is processed in the player's order, so both match. */
+   snprintf(chain, sizeof chain, "%s%s%sformat=yuv420p", interlaced ? "bwdif=send_frame:auto," : "", exact ? tonemap : scale, exact ? scale : tonemap);
+   bool ok = true;
+   for (const Json *time = times->child; ok && time && !request_cancelled(request); time = time->next) {
+      AVFrame *frame;
+      if (exact) frame = reader_frame_at(&reader, (int64_t)time->number);
+      else {
+         reader_seek(&reader, (int64_t)time->number);
+         AVFrame *next = reader_next(&reader);
+         frame = next && frame_time(next) <= (int64_t)time->number ? av_frame_clone(next) : reader_frame_at(&reader, (int64_t)time->number);
+      }
+      if (!frame) continue;
+      frame->pts = preview.stamp = frame_time(frame);
+      ok = video_graph_open(&preview.graph, request, preview.stream, preview.decoder, chain);
+      if (ok && av_buffersrc_add_frame(preview.graph.source, frame) >= 0 && av_buffersrc_add_frame(preview.graph.source, NULL) >= 0)
+         ok = encode_filtered(&preview) && batch_flush(batch);
+      video_graph_close(&preview.graph);
+      av_frame_free(&frame);
+   }
+   av_frame_free(&preview.filtered);
+   av_packet_free(&preview.out);
+   avcodec_free_context(&preview.encoder);
+   reader_close(&reader);
+}
+
+/**
+ * Single pictures across the timeline, in the order asked for, as chunks like op_play's. Each packet decodes alone.
+ * Copy mode sends the keyframe at or before each time. Encode mode does too, or the exact picture with `exact`.
+ */
+void op_skim(Request *request) {
+   const Json *args = request->args;
+   const char *path = json_string(args, "path");
+   const char *mode = json_string(args, "mode");
+   const Json *times = json_get(args, "times");
+   if (!path || !times) return send_error(request, "Missing path or times");
+   int index = (int)json_int(args, "stream", -1);
+   Batch batch = {.request = request};
+   batch_begin(&batch);
+   str_init(&batch.config);
+   if (mode && !strcmp(mode, "encode")) skim_encode(request, path, index, times, json_bool(args, "exact", false), (int)json_int(args, "maxHeight", 1080), &batch);
+   else skim_copy(request, path, index, times, &batch);
+   batch_flush(&batch);
+   str_free(&batch.meta);
+   str_free(&batch.data);
+   str_free(&batch.config);
    if (request_cancelled(request)) return send_error(request, "Cancelled");
    Str done;
    str_init(&done);

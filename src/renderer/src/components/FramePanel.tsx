@@ -80,6 +80,7 @@ export function FramePanel({
    const [format, setFormat] = useState(preferences.frameFormat);
    const [quality, setQuality] = useState(preferences.frameQuality);
    const [busy, setBusy] = useState(false);
+   const ready = !busy && capturedTime !== null && !!name.trim() && !!directory.trim();
    const save = async () => {
       if (capturedTime === null) return;
       setBusy(true);
@@ -101,6 +102,9 @@ export function FramePanel({
          description={capturedTime === null ? "Loading frame…" : formatTime(capturedTime)}
          onClose={() => {
             if (!busy) onClose();
+         }}
+         onEnter={() => {
+            if (ready) void save();
          }}
          className="modal-small"
       >
@@ -185,7 +189,7 @@ export function FramePanel({
             <Button
                variant="primary"
                icon={faCamera}
-               disabled={busy || capturedTime === null || !name.trim() || !directory.trim()}
+               disabled={!ready}
                onClick={() => {
                   void save();
                }}

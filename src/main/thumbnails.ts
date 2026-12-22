@@ -40,6 +40,15 @@ export class Thumbnails {
       this.pending.set(key, work);
       return work;
    }
+   /** Makes the first frame of a file that isn't open, for a list that shows it. */
+   async peek(path: string): Promise<string | null> {
+      const key = await this.key(path, 0);
+      const running = this.pending.get(key);
+      if (running) return running;
+      const work = this.read(path, key, 0).finally(() => this.pending.delete(key));
+      this.pending.set(key, work);
+      return work;
+   }
    async keep(source: ProbedSource, time: number): Promise<void> {
       const key = this.keyFor(source.path, source.size, source.modified, time);
       if (this.memory.has(key) || this.pending.has(key) || (await this.cached(source.path, time))) return;
@@ -59,16 +68,17 @@ export class Thumbnails {
       await rm(this.folder, { recursive: true, force: true });
    }
    private async make(source: ProbedSource, key: string, time: number, signal?: AbortSignal): Promise<string | null> {
-      const video = primaryVideo(source);
-      if (!video) return null;
+      return primaryVideo(source) ? this.read(source.path, key, time, signal) : null;
+   }
+   private async read(path: string, key: string, time: number, signal?: AbortSignal): Promise<string | null> {
       // Square pixels at the display size, upright and in SDR, like the player shows them.
       // Reads the original, not a snapshot: the still may be made after the video was closed.
       const chunks: Buffer[] = [];
-      await mediaCore.call("thumbnail", { path: source.path, seconds: time, width }, { signal, onChunk: (chunk) => void chunks.push(Buffer.from(chunk.data)) });
+      await mediaCore.call("thumbnail", { path, seconds: time, width }, { signal, onChunk: (chunk) => void chunks.push(Buffer.from(chunk.data)) });
       const data = Buffer.concat(chunks);
       if (!data.length) return null;
       // A file that changed while it was read must not be stored under its old identity.
-      if (key !== (await this.key(source.path, time).catch(() => null))) return null;
+      if (key !== (await this.key(path, time).catch(() => null))) return null;
       await mkdir(this.folder, { recursive: true });
       const target = join(this.folder, `${key}.jpg`);
       await writeFile(`${target}.tmp`, data);

@@ -56,6 +56,7 @@ export function NavDropdown({
    open,
    focusLast,
    sections,
+   labels,
    commands,
    shortcuts,
    mac,
@@ -67,6 +68,8 @@ export function NavDropdown({
    open: boolean;
    focusLast: boolean;
    sections: CommandId[][];
+   /** Wording for this menu alone. */
+   labels?: Partial<Record<CommandId, string>> | undefined;
    commands: Commands;
    shortcuts: Preferences["shortcuts"];
    mac: boolean;
@@ -80,6 +83,7 @@ export function NavDropdown({
          closing={presence.closing}
          focusLast={focusLast}
          sections={sections}
+         labels={labels}
          commands={commands}
          shortcuts={shortcuts}
          mac={mac}
@@ -94,6 +98,7 @@ function NavDropdownItems({
    closing,
    focusLast,
    sections,
+   labels,
    commands,
    shortcuts,
    mac,
@@ -105,6 +110,8 @@ function NavDropdownItems({
    closing: boolean;
    focusLast: boolean;
    sections: CommandId[][];
+   /** Wording for this menu alone. */
+   labels?: Partial<Record<CommandId, string>> | undefined;
    commands: Commands;
    shortcuts: Preferences["shortcuts"];
    mac: boolean;
@@ -179,7 +186,7 @@ function NavDropdownItems({
                            commands[id].run();
                         }}
                      >
-                        <MenuLabel icon={menuIcons[id]}>{commands[id].label?.() ?? commandDefinitions[id].label}</MenuLabel>
+                        <MenuLabel icon={menuIcons[id]}>{labels?.[id] ?? commands[id].label?.() ?? commandDefinitions[id].label}</MenuLabel>
                         <BindingKeys bindings={bindingsFor(id, shortcuts)} mac={mac} />
                      </button>
                      {id === "open" && recent && <RecentSubmenu recent={recent} close={close} />}

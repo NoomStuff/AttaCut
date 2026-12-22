@@ -121,3 +121,35 @@ test("export workflow", async ({ launchApp, profile }) => {
       ])
          await expectAudioMatches(resolve("work/fixture.mp4"), original, joined, result, track);
 });
+
+test("Enter exports from the panel, but not from a field or past a replace warning", async ({ launchApp, profile }) => {
+   const output = join(profile, "exports");
+   await mkdir(output);
+   const app = await launchApp(profile, resolve("work/fixture.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const openPanel = async () => {
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Export video", exact: true })).toBeEnabled();
+   };
+   await openPanel();
+   await page.getByLabel("Save to", { exact: true }).fill(output);
+   const name = page.getByRole("textbox", { name: "Combined filename", exact: true });
+   await name.fill("entered");
+   await name.press("Enter");
+   await page.waitForTimeout(300);
+   await expect(page.getByRole("dialog", { name: "Export video", exact: true })).toBeVisible();
+   await page.getByRole("heading", { name: "Export video", exact: true }).click();
+   await page.keyboard.press("Enter");
+   await page.getByText("Video exported", { exact: true }).waitFor({ timeout: 60000 });
+   expect(await readdir(output)).toEqual(["entered.mp4"]);
+   await openPanel();
+   await page.getByRole("textbox", { name: "Combined filename", exact: true }).fill("entered");
+   await page.getByRole("heading", { name: "Export video", exact: true }).click();
+   await page.keyboard.press("Enter");
+   const warning = page.getByRole("dialog", { name: "Replace existing file?", exact: true });
+   await warning.waitFor();
+   await page.keyboard.press("Enter");
+   await page.waitForTimeout(300);
+   await expect(warning).toBeVisible();
+});

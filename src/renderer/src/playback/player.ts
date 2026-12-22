@@ -1,5 +1,7 @@
 import { primaryVideo, secondsAt, ticksAt } from "../../../shared/media";
 import type { MediaSource, MediaStream } from "../../../shared/media";
+import { drawUpright, stageShape } from "./stage";
+import type { StageShape } from "./stage";
 import { AudioFeed, audioRate } from "./audioFeed";
 import { VideoFeed } from "./videoFeed";
 import type { FeedMode } from "./videoFeed";
@@ -18,13 +20,8 @@ function base64(value: string): Uint8Array {
    return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
 }
 
-function aspect(stream: MediaStream): number {
-   const [num = 1, den = 1] = (stream.sampleAspectRatio ?? "1:1").split(":").map(Number);
-   return num > 0 && den > 0 ? num / den : 1;
-}
-
 /** Stored packets decode in the renderer unless WebCodecs lacks the codec or the picture needs the engine's tone mapping or deinterlacing. */
-async function playbackMode(stream: MediaStream): Promise<{ mode: FeedMode; config: VideoDecoderConfig | null }> {
+export async function playbackMode(stream: MediaStream): Promise<{ mode: FeedMode; config: VideoDecoderConfig | null }> {
    const hdr = stream.colorTransfer === "smpte2084" || stream.colorTransfer === "arib-std-b67";
    const interlaced = !!stream.fieldOrder && stream.fieldOrder !== "progressive" && stream.fieldOrder !== "unknown";
    if (!stream.webCodec || hdr || interlaced) return { mode: "encode", config: null };
@@ -82,8 +79,7 @@ export class VideoPlayer extends EventTarget {
    private running: Running | null = null;
    private resumeAfterSeek = false;
    private end = 0;
-   private turn = 0;
-   private drawSize = { width: 0, height: 0 };
+   private shape: StageShape = { width: 0, height: 0, turn: 0 };
    private animation = 0;
    private audioContext: AudioContext | null = null;
    private gain: GainNode | null = null;
@@ -159,14 +155,9 @@ export class VideoPlayer extends EventTarget {
       this.mode = mode;
       this.config = config;
       this.end = ticksAt(source.clock, source.duration);
-      this.turn = ((-stream.rotation % 360) + 360) % 360;
-      const width = Math.round(stream.width * aspect(stream));
-      const height = stream.height;
-      const scale = Math.min(1, 3840 / Math.max(width, height));
-      this.drawSize = { width: Math.round(width * scale), height: Math.round(height * scale) };
-      const sideways = this.turn === 90 || this.turn === 270;
-      this.videoWidth = sideways ? this.drawSize.height : this.drawSize.width;
-      this.videoHeight = sideways ? this.drawSize.width : this.drawSize.height;
+      this.shape = stageShape(stream);
+      this.videoWidth = this.shape.width;
+      this.videoHeight = this.shape.height;
       // Resizing clears the canvas, so a reload of the same video keeps its picture until the next one draws.
       if (this.canvas.width !== this.videoWidth) this.canvas.width = this.videoWidth;
       if (this.canvas.height !== this.videoHeight) this.canvas.height = this.videoHeight;
@@ -284,7 +275,7 @@ export class VideoPlayer extends EventTarget {
          url,
          config: this.config,
          origin: source.clock.origin,
-         limit: frameLimit(this.drawSize.width, this.drawSize.height),
+         limit: frameLimit(this.shape.width, this.shape.height),
          onChange: () => {
             if (this.feed === feed) this.update();
          },
@@ -293,13 +284,7 @@ export class VideoPlayer extends EventTarget {
    }
 
    private draw(frame: VideoFrame): void {
-      const { width, height } = this.drawSize;
-      const context = this.context2d;
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      if (this.turn === 90) context.setTransform(0, 1, -1, 0, height, 0);
-      else if (this.turn === 180) context.setTransform(-1, 0, 0, -1, width, height);
-      else if (this.turn === 270) context.setTransform(0, -1, 1, 0, 0, width);
-      context.drawImage(frame, 0, 0, width, height);
+      drawUpright(this.context2d, frame, this.shape.turn, this.shape);
       this.shown = frame.timestamp;
       this.feedRetried = false;
       this.frameTime = this.seconds(frame.timestamp);

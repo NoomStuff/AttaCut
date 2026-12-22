@@ -11,6 +11,11 @@
 AVFormatContext *open_source(Request *request, const char *path);
 /** Like open_source without sending an error; returns the libav error code in `error`. */
 AVFormatContext *open_source_quiet(Request *request, const char *path, int *error);
+/**
+ * Like open_source for reading stored packets only. Containers that describe their streams up front skip the probe,
+ * which decodes pictures and takes about 100 ms on 1440p H.264.
+ */
+AVFormatContext *open_packets(Request *request, const char *path);
 /** The main picture: the first video stream that is not cover art, or -1. */
 int primary_video_index(const AVFormatContext *format);
 /** Seeks so the next packet read is the stream's first. Returns true when it rewound by bytes. */

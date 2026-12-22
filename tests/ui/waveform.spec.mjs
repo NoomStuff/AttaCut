@@ -61,7 +61,7 @@ async function trackFixture(profile) {
 
 test("maps a higher source track, persists peaks and reuses them after restart", async ({ launchApp, profile }) => {
    const path = await trackFixture(profile);
-   await preferences(profile, { waveform: true, playbackAudio: { mode: "tracks", sourceTrackCount: 3, tracks: [{ position: 2, title: "", language: "" }] } });
+   await preferences(profile, { playbackAudio: { mode: "tracks", sourceTrackCount: 3, tracks: [{ position: 2, title: "", language: "" }] } });
    const app = await launchApp(profile, path);
    const page = await app.firstWindow();
    await waitForVideo(page);

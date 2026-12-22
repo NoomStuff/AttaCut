@@ -97,6 +97,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
               allAudio: sourceAudio.every((stream) => audioTracks.includes(stream.index)),
            })
          : null;
+   const ready = !starting && valid && note?.tone !== "problem";
    const exported = new Map(checked.map((item) => [item.clip.id, item.clip]));
    const keptOther = otherStreams.filter((stream) => !excludedStreams.includes(stream.index));
    const formatLabel = (value: ContainerChoice) =>
@@ -135,6 +136,9 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
             title={mode === "combined" ? "Export video" : selectedCount === 1 ? "Export clip" : "Export clips"}
             onClose={() => {
                if (!starting) onClose();
+            }}
+            onEnter={() => {
+               if (ready) void start();
             }}
             className="panel-modal export-modal"
          >
@@ -357,7 +361,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
                <Button
                   variant="primary"
                   icon={faArrowUpFromBracket}
-                  disabled={starting || !valid || note?.tone === "problem"}
+                  disabled={!ready}
                   onClick={() => {
                      void start();
                   }}

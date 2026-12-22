@@ -11,6 +11,8 @@ import { useClock } from "../playback/clock";
 import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
+import { SkimLine } from "../skim/SkimView";
+import type { Skimmer } from "../skim/skimmer";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
@@ -22,6 +24,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 const RULER_STEPS = Array.from({ length: 25 }, (_, index) => 0.125 * 2 ** index);
 
 interface TimelineProps {
+   skimmer: Skimmer | null;
    document: EditDocument;
    duration: number;
    frameStep: number;
@@ -42,6 +45,7 @@ interface TimelineProps {
    onDraft: (document: EditDocument | null) => void;
    onZoom: (percent: number, viewportWidth: number) => void;
    onTrimming: (active: boolean) => void;
+   onContextMenu: (at: { x: number; y: number }) => void;
    initialView?: { start: number; length: number } | undefined;
    onView?: (view: { start: number; length: number }) => void;
 }
@@ -58,6 +62,7 @@ const keyframeWaveSpeed = 3200;
 const keyframeWaveMs = 380;
 
 export function Timeline({
+   skimmer,
    document,
    duration,
    frameStep,
@@ -77,6 +82,7 @@ export function Timeline({
    onDraft,
    onZoom,
    onTrimming,
+   onContextMenu,
    initialView,
    onView,
 }: TimelineProps) {
@@ -743,6 +749,13 @@ export function Timeline({
                scrubbing.current = null;
                pressScrub.current = null;
             }}
+            onContextMenu={(event) => {
+               event.preventDefault();
+               if (drag.current || scrubbing.current !== null) return;
+               // The menu acts at the playhead, so bring it to the spot that was clicked first.
+               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               onContextMenu({ x: event.clientX, y: event.clientY });
+            }}
             onAuxClick={(event) => {
                if (event.button === 1) event.preventDefault();
             }}
@@ -750,6 +763,17 @@ export function Timeline({
             {ruler}
             {keyframeLayer}
             {track}
+            {skimmer && (
+               <SkimLine
+                  viewport={viewport}
+                  skimmer={skimmer}
+                  start={drawn.start}
+                  length={drawn.length}
+                  width={viewportWidth}
+                  disabled={playing || !!dragging}
+                  timeAt={scrubTarget}
+               />
+            )}
             <TimelinePlayhead
                clock={clock}
                duration={duration}
@@ -844,6 +868,7 @@ function TimelineWaveform({
    dragging: Drag | null;
    drawEdge: number;
 }) {
+   const host = useRef<HTMLDivElement>(null);
    const canvasRef = useRef<HTMLCanvasElement>(null);
    const ratio = window.devicePixelRatio || 1;
    const px = (width * ratio) / (to - from);
@@ -870,15 +895,25 @@ function TimelineWaveform({
    };
    const latestView = useRef(view);
    latestView.current = view;
+   // A canvas can be handed to a worker only once, and hot reload runs this again, so every run makes its own.
    useLayoutEffect(() => {
-      const canvas = canvasRef.current!;
-      return waveform.attach(canvas, latestView.current);
+      const canvas = document.createElement("canvas");
+      canvas.className = "clip-waveform";
+      canvas.setAttribute("aria-hidden", "true");
+      host.current!.append(canvas);
+      canvasRef.current = canvas;
+      const detach = waveform.attach(canvas, latestView.current);
+      return () => {
+         detach();
+         canvas.remove();
+      };
    }, [waveform]);
    useLayoutEffect(() => {
       const canvas = canvasRef.current!;
+      canvas.style.width = `${width}px`;
       waveform.update(canvas, view);
    });
-   return <canvas key={waveform.id} ref={canvasRef} className="clip-waveform" aria-hidden="true" style={{ width: `${width}px` }} />;
+   return <div ref={host} className="clip-waveform-host" />;
 }
 // Playback re-renders only this leaf. While a handle is dragged, it mirrors the drag follower so the playhead and moving edge stay aligned.
 function TimelinePlayhead({
