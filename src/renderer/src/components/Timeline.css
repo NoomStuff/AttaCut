@@ -15,6 +15,9 @@
    mask-clip: no-clip;
 }
 /* One shared canvas keeps long clip lists from competing with video playback for canvas textures. */
+.clip-waveform-host {
+   display: contents;
+}
 .clip-waveform {
    position: absolute;
    bottom: 2px;

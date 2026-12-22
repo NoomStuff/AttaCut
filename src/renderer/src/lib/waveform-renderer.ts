@@ -22,7 +22,6 @@ export type WaveformMessage =
 
 /** Peaks and pixels belong to a worker. React only holds this stable handle. */
 export class WaveformRenderer {
-   readonly id = crypto.randomUUID();
    private worker = new Worker(new URL("./waveform-render-worker.ts", import.meta.url), { type: "module" });
    private sequence = 0;
    private views = new Map<HTMLCanvasElement, { id: number; view: WaveformView; signature: string }>();

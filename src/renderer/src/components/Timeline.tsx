@@ -868,6 +868,7 @@ function TimelineWaveform({
    dragging: Drag | null;
    drawEdge: number;
 }) {
+   const host = useRef<HTMLDivElement>(null);
    const canvasRef = useRef<HTMLCanvasElement>(null);
    const ratio = window.devicePixelRatio || 1;
    const px = (width * ratio) / (to - from);
@@ -894,15 +895,25 @@ function TimelineWaveform({
    };
    const latestView = useRef(view);
    latestView.current = view;
+   // A canvas can be handed to a worker only once, and hot reload runs this again, so every run makes its own.
    useLayoutEffect(() => {
-      const canvas = canvasRef.current!;
-      return waveform.attach(canvas, latestView.current);
+      const canvas = document.createElement("canvas");
+      canvas.className = "clip-waveform";
+      canvas.setAttribute("aria-hidden", "true");
+      host.current!.append(canvas);
+      canvasRef.current = canvas;
+      const detach = waveform.attach(canvas, latestView.current);
+      return () => {
+         detach();
+         canvas.remove();
+      };
    }, [waveform]);
    useLayoutEffect(() => {
       const canvas = canvasRef.current!;
+      canvas.style.width = `${width}px`;
       waveform.update(canvas, view);
    });
-   return <canvas key={waveform.id} ref={canvasRef} className="clip-waveform" aria-hidden="true" style={{ width: `${width}px` }} />;
+   return <div ref={host} className="clip-waveform-host" />;
 }
 // Playback re-renders only this leaf. While a handle is dragged, it mirrors the drag follower so the playhead and moving edge stay aligned.
 function TimelinePlayhead({
