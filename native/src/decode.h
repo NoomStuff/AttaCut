@@ -17,6 +17,11 @@ typedef struct {
    AVFrame *frame;
    bool draining;
    bool finished;
+   /** The last frame at or before the latest target, and the one decoded after it. */
+   AVFrame *held;
+   AVFrame *ahead;
+   /** Frames shown before this that nothing else refers to are not decoded. */
+   int64_t skip_before;
 } FrameReader;
 
 /** Opens the stream (`index` < 0 picks the primary video). Sends an error and returns false on failure. */
@@ -26,8 +31,10 @@ void reader_close(FrameReader *reader);
 void reader_seek(FrameReader *reader, int64_t pts);
 /** The next decoded frame, owned by the reader until the following call; NULL at the end or on cancel. */
 AVFrame *reader_next(FrameReader *reader);
+/** Lets the decoder pass over frames no other frame refers to. Only H.264 marks those reliably. */
+void skip_unreferenced(AVCodecContext *decoder, const AVPacket *packet, int64_t before);
 /**
- * Decodes to the frame shown at `pts`: the last frame starting at or before it, or the first frame
+ * Decodes to the frame shown at `pts`, continuing from the previous target when that is closer than a keyframe: the last frame starting at or before it, or the first frame
  * when `pts` precedes every frame. The result is a new reference the caller frees.
  */
 AVFrame *reader_frame_at(FrameReader *reader, int64_t pts);

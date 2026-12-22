@@ -42,6 +42,8 @@ bool send_chunk(Request *request, const Str *json, const void *data, size_t leng
 void send_av_error(Request *request, int code, const char *what);
 /** Sets the calling thread to background priority for long scans. */
 void lower_thread_priority(void);
+/** Logical processors, for splitting long scans. */
+int processors(void);
 
 /* Operations. */
 void op_probe(Request *request);

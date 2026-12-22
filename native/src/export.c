@@ -1044,6 +1044,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   s->feeding = true;
                }
                if (s->feeding) {
+                  skip_unreferenced(s->decoder, packet, s->start);
                   /* A damaged packet is skipped like players skip it; the frame check catches a visible change. */
                   (void)avcodec_send_packet(s->decoder, packet);
                   receive_frames(e, s, shift);
@@ -1106,12 +1107,14 @@ static void measure_reorder(Export *e, const Json *clips) {
       table_init(&table);
       if (read_window(e->request, json_string(e->args, "path"), e->video, json_int(item, "start", 0), json_int(item, "start", 0), &table)) {
          /* Rows are in presentation order; a packet decoded k-th that ranks r-th needs a depth of k - r. */
-         for (size_t i = 0; i < table.count; i++) {
-            size_t decoded = 0;
-            for (size_t j = 0; j < table.count; j++) decoded += table.dts[j] < table.dts[i];
+         int64_t *order = av_memdup(table.dts, table.count * sizeof *order);
+         if (order) table_sort_values(order, table.count);
+         for (size_t i = 0; order && i < table.count; i++) {
+            size_t decoded = lower_bound(order, table.count, table.dts[i]);
             if ((int64_t)decoded - (int64_t)i > frames) frames = (int)(decoded - i);
             if (i && table.pts[i] - table.pts[i - 1] > 0 && table.pts[i] - table.pts[i - 1] < step) step = table.pts[i] - table.pts[i - 1];
          }
+         av_free(order);
       }
       table_free(&table);
    }

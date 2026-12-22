@@ -376,7 +376,7 @@ void index_release(SourceIndex *index) {
    pthread_mutex_unlock(&cache_lock);
 }
 
-static size_t lower_bound(const int64_t *values, size_t count, int64_t target) {
+size_t lower_bound(const int64_t *values, size_t count, int64_t target) {
    size_t low = 0, high = count;
    while (low < high) {
       size_t middle = (low + high) / 2;

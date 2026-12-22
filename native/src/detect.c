@@ -4,156 +4,193 @@
 #include <libavfilter/buffersrc.h>
 #include "decode.h"
 
-typedef struct {
-   Str events;
-   int count;
-   bool overflow;
-} Events;
+/* What a video event means to the client. */
+enum { EVENT_CUT, EVENT_BLACK_START, EVENT_BLACK_END };
+enum { MOST_PARTS = 8, SILENCE_BLOCK = 64 };
 
-static void add_event(Events *events, const char *kind, double value) {
-   if (events->count >= 20000) {
-      events->overflow = true;
-      return;
-   }
-   js_begin_array(&events->events);
-   js_string(&events->events, kind);
-   js_number(&events->events, value);
-   js_end_array(&events->events);
-   events->count++;
+typedef struct {
+   Request *request;
+   const char *path;
+   int threads;
+   int64_t first, last;
+   Str events; /* [kind, timestamp, score] as doubles */
+   bool failed;
+} Part;
+
+static void add_event(Part *part, int kind, int64_t time, double score) {
+   const double event[3] = {kind, (double)time, score};
+   str_append(&part->events, (const char *)event, sizeof event);
 }
 
-static void finish(Request *request, Events *events) {
+static void add_frame(Part *part, const AVFrame *frame) {
+   if (frame->pts < part->first || frame->pts >= part->last) return;
+   const AVDictionaryEntry *score = av_dict_get(frame->metadata, "lavfi.scd.score", NULL, 0);
+   double value = score ? strtod(score->value, NULL) : 0;
+   /* Thresholds start at 1, and most frames score close to 0. */
+   if (value >= 1) add_event(part, EVENT_CUT, frame->pts, value);
+   if (av_dict_get(frame->metadata, "lavfi.black_start", NULL, 0)) add_event(part, EVENT_BLACK_START, frame->pts, 0);
+   if (av_dict_get(frame->metadata, "lavfi.black_end", NULL, 0)) add_event(part, EVENT_BLACK_END, frame->pts, 0);
+}
+
+/** Runs the filters over the part. False when too few frames led into it to score its first ones. */
+static bool scan_frames(Part *part, FrameReader *reader, int64_t from, bool from_start) {
+   VideoGraph graph = {0};
+   AVFrame *output = av_frame_alloc();
+   int lead = 0;
+   bool ended = false;
+   part->events.length = 0;
+   reader_seek(reader, from);
+   while (!ended) {
+      AVFrame *frame = reader_next(reader);
+      if (frame) frame->pts = frame_time(frame);
+      if (frame && frame->pts < part->first) lead++;
+      ended = !frame || frame->pts >= part->last;
+      if (!ended && lead < 2 && !from_start && frame->pts >= part->first) break;
+      if (!graph.graph) {
+         if (ended) break;
+         if (!video_graph_open(&graph, part->request, reader->stream, reader->decoder,
+                               "scale=w='min(320,iw)':h='min(320,ih)':force_original_aspect_ratio=decrease,scdet=threshold=100,blackdetect=d=0")) {
+            part->failed = true;
+            break;
+         }
+      }
+      if (av_buffersrc_add_frame(graph.source, frame) < 0) break;
+      while (av_buffersink_get_frame(graph.sink, output) >= 0) {
+         add_frame(part, output);
+         av_frame_unref(output);
+      }
+   }
+   av_frame_free(&output);
+   video_graph_close(&graph);
+   return from_start || lead >= 2 || part->failed || request_cancelled(part->request);
+}
+
+static void *scan_part(void *data) {
+   Part *part = data;
+   lower_thread_priority();
+   FrameReader reader;
+   if (!reader_open(&reader, part->request, part->path, -1, part->threads)) {
+      part->failed = true;
+      return NULL;
+   }
+   int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader.stream->time_base);
+   int64_t start = reader.stream->start_time == AV_NOPTS_VALUE ? 0 : reader.stream->start_time;
+   for (int64_t back = second;; back *= 4) {
+      /* A frame scores against the two before it, and black that began earlier must be known. */
+      bool from_start = part->first == INT64_MIN || part->first - back <= start;
+      if (scan_frames(part, &reader, from_start ? start : part->first - back, from_start)) break;
+   }
+   reader_close(&reader);
+   return NULL;
+}
+
+/** Splits the video at keyframes, so no part decodes frames another part already covers. */
+static int split_video(Request *request, const char *path, Part *parts, int most) {
+   int64_t bounds[MOST_PARTS + 1] = {INT64_MIN};
+   int count = 1;
+   SourceIndex *index = index_acquire(request, path, true);
+   if (!index) return 0;
+   const PacketTable *frames = &index->frames;
+   /* Below about ten seconds each, starting a part costs more than it saves. */
+   int wanted = (int)FFMIN((size_t)most, frames->count / 600 + 1);
+   for (int i = 1; i < wanted; i++) {
+      size_t at = frames->count * (size_t)i / (size_t)wanted;
+      while (at < frames->count && !frames->key[at]) at++;
+      if (at < frames->count && frames->pts[at] > bounds[count - 1]) bounds[count++] = frames->pts[at];
+   }
+   index_release(index);
+   bounds[count] = INT64_MAX;
+   for (int i = 0; i < count; i++) {
+      parts[i] = (Part){.request = request, .path = path, .threads = FFMAX(1, most / count), .first = bounds[i], .last = bounds[i + 1]};
+      str_init(&parts[i].events);
+   }
+   return count;
+}
+
+/**
+ * Every possible scene cut with its score, and where black starts and ends, from one pass over the primary video.
+ * The client picks a sensitivity from the scores, so changing it never decodes again.
+ */
+static void scan_video(Request *request, const char *path) {
+   Part parts[MOST_PARTS];
+   pthread_t workers[MOST_PARTS];
+   bool threaded[MOST_PARTS] = {0};
+   int count = split_video(request, path, parts, av_clip(processors() / 2, 1, MOST_PARTS));
+   if (!count) return;
+   for (int i = 1; i < count; i++) threaded[i] = !pthread_create(&workers[i], NULL, scan_part, &parts[i]);
+   for (int i = 0; i < count; i++)
+      if (!threaded[i]) scan_part(&parts[i]);
+   bool failed = false;
+   Str none;
+   str_init(&none);
+   for (int i = 0; i < count; i++) {
+      if (threaded[i]) pthread_join(workers[i], NULL);
+      failed |= parts[i].failed;
+      if (!failed && !request_cancelled(request)) send_chunk(request, &none, parts[i].events.data, parts[i].events.length);
+      str_free(&parts[i].events);
+   }
+   if (request_cancelled(request)) return send_error(request, "Cancelled");
+   if (!failed) send_result(request, &none);
+}
+
+/**
+ * The loudest sample of any channel in every block of one audio track, from the container start. The client finds
+ * silence in it at any level and length.
+ */
+static void scan_silence(Request *request, const char *path, int track) {
+   AudioMix mix;
+   lower_thread_priority();
+   if (!audio_mix_open(&mix, request, path, &track, 1, 0, 0, "", "fltp", "")) return;
+   int rate = av_buffersink_get_sample_rate(mix.sink);
+   Str peaks;
+   str_init(&peaks);
+   float peak = 0;
+   int filled = 0;
+   int64_t samples = 0;
+   AVFrame *frame;
+   while ((frame = audio_mix_next(&mix))) {
+      samples += frame->nb_samples;
+      for (int at = 0; at < frame->nb_samples;) {
+         int count = FFMIN(SILENCE_BLOCK - filled, frame->nb_samples - at);
+         for (int c = 0; c < frame->ch_layout.nb_channels; c++) {
+            const float *values = (const float *)frame->extended_data[c] + at;
+            for (int i = 0; i < count; i++) peak = FFMAX(peak, fabsf(values[i]));
+         }
+         at += count;
+         filled += count;
+         if (filled == SILENCE_BLOCK) {
+            str_append(&peaks, (const char *)&peak, sizeof peak);
+            peak = 0;
+            filled = 0;
+         }
+      }
+   }
+   if (filled) str_append(&peaks, (const char *)&peak, sizeof peak);
+   audio_mix_close(&mix);
    if (request_cancelled(request)) send_error(request, "Cancelled");
-   else if (events->overflow) send_error(request, "Too many parts found. Change the settings and scan again.");
    else {
       Str json;
       str_init(&json);
       js_begin_object(&json);
-      js_key(&json, "events");
-      js_begin_array(&json);
-      if (events->events.data) str_append(&json, events->events.data, events->events.length);
-      js_end_array(&json);
+      js_key(&json, "blockSeconds");
+      js_number(&json, (double)SILENCE_BLOCK / rate);
+      js_key(&json, "seconds");
+      js_number(&json, (double)samples / rate);
       js_end_object(&json);
+      Str none;
+      str_init(&none);
+      send_chunk(request, &none, peaks.data, peaks.length);
       send_result(request, &json);
       str_free(&json);
    }
-   str_free(&events->events);
-}
-
-/** Scene cuts or black frames of the primary video, as frame timestamps in its ticks. */
-static void scan_video(Request *request, const char *path, bool scenes, double threshold) {
-   FrameReader reader;
-   if (!reader_open(&reader, request, path, -1, 2)) return;
-   lower_thread_priority();
-   char chain[256];
-   snprintf(chain, sizeof chain, "scale=w='min(320,iw)':h='min(320,ih)':force_original_aspect_ratio=decrease,%s",
-            scenes ? "" : "blackdetect=d=0");
-   if (scenes) {
-      size_t length = strlen(chain);
-      snprintf(chain + length, sizeof chain - length, "scdet=threshold=%.3f:sc_pass=1", threshold);
-   }
-   VideoGraph graph;
-   bool graph_ready = false;
-   Events events = {0};
-   str_init(&events.events);
-   events.events.comma = false;
-   AVFrame *output = av_frame_alloc();
-   int64_t duration = reader.stream->duration != AV_NOPTS_VALUE ? reader.stream->duration
-                                                               : av_rescale_q(reader.format->duration, AV_TIME_BASE_Q, reader.stream->time_base);
-   int64_t start = reader.stream->start_time == AV_NOPTS_VALUE ? 0 : reader.stream->start_time;
-   int64_t reported = 0;
-   reader_seek(&reader, start);
-   AVFrame *frame;
-   bool ended = false;
-   while (!ended) {
-      frame = reader_next(&reader);
-      if (frame && !graph_ready) {
-         if (!video_graph_open(&graph, request, reader.stream, reader.decoder, chain)) break;
-         graph_ready = true;
-      }
-      if (!graph_ready) break;
-      if (frame) {
-         frame->pts = frame_time(frame);
-         if (av_buffersrc_add_frame(graph.source, frame) < 0) break;
-         if (duration > 0 && frame->pts - start - reported > duration / 100) {
-            reported = frame->pts - start;
-            send_progress(request, (double)reported / duration, NULL);
-         }
-      } else {
-         ended = true;
-         if (av_buffersrc_add_frame(graph.source, NULL) < 0) break;
-      }
-      while (av_buffersink_get_frame(graph.sink, output) >= 0) {
-         if (scenes) add_event(&events, "cut", (double)output->pts);
-         else {
-            if (av_dict_get(output->metadata, "lavfi.black_start", NULL, 0)) add_event(&events, "start", (double)output->pts);
-            if (av_dict_get(output->metadata, "lavfi.black_end", NULL, 0)) add_event(&events, "end", (double)output->pts);
-         }
-         av_frame_unref(output);
-      }
-      if (events.overflow) break;
-   }
-   av_frame_free(&output);
-   if (graph_ready) video_graph_close(&graph);
-   reader_close(&reader);
-   finish(request, &events);
-}
-
-/**
- * Silent stretches of one audio track: every channel below `noise` dB for at least `minimum` seconds.
- * Times are source seconds from the container start, at full precision.
- */
-static void scan_silence(Request *request, const char *path, int track, double noise, double minimum) {
-   AVFormatContext *format = open_source(request, path);
-   if (!format) return;
-   if (track < 0 || track >= (int)format->nb_streams || format->streams[track]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) {
-      avformat_close_input(&format);
-      return send_error(request, "This video has no audio to scan.");
-   }
-   int rate = format->streams[track]->codecpar->sample_rate;
-   double total = format->duration > 0 ? (double)format->duration / AV_TIME_BASE : 0;
-   avformat_close_input(&format);
-   lower_thread_priority();
-   AudioMix mix;
-   if (!audio_mix_open(&mix, request, path, &track, 1, 0, rate > 0 ? rate : 48000, "", "fltp", "")) return;
-   rate = rate > 0 ? rate : 48000;
-   const float threshold = (float)pow(10, noise / 20);
-   Events events = {0};
-   str_init(&events.events);
-   int64_t position = 0, run_start = -1, reported = 0;
-   AVFrame *frame;
-   while ((frame = audio_mix_next(&mix)) && !events.overflow) {
-      int channels = frame->ch_layout.nb_channels;
-      for (int i = 0; i < frame->nb_samples; i++, position++) {
-         bool quiet = true;
-         for (int c = 0; c < channels && quiet; c++) quiet = fabsf(((const float *)frame->extended_data[c])[i]) < threshold;
-         if (quiet && run_start < 0) run_start = position;
-         else if (!quiet && run_start >= 0) {
-            if (position - run_start >= minimum * rate) {
-               add_event(&events, "start", (double)run_start / rate);
-               add_event(&events, "end", (double)position / rate);
-            }
-            run_start = -1;
-         }
-      }
-      if (total > 0 && position - reported > total * rate / 100) {
-         reported = position;
-         send_progress(request, (double)position / (total * rate), NULL);
-      }
-   }
-   /* Silence that runs to the end of the file has no end sample. */
-   if (run_start >= 0 && position - run_start >= minimum * rate && !request_cancelled(request)) add_event(&events, "start", (double)run_start / rate);
-   audio_mix_close(&mix);
-   finish(request, &events);
+   str_free(&peaks);
 }
 
 void op_detect(Request *request) {
    const char *path = json_string(request->args, "path");
    const char *kind = json_string(request->args, "kind");
    if (!path || !kind) return send_error(request, "Invalid detection request");
-   if (!strcmp(kind, "scenes")) scan_video(request, path, true, json_number(request->args, "threshold", 10));
-   else if (!strcmp(kind, "black")) scan_video(request, path, false, 0);
-   else if (!strcmp(kind, "silence"))
-      scan_silence(request, path, (int)json_int(request->args, "track", -1), json_number(request->args, "noise", -50), json_number(request->args, "minimum", 1));
+   if (!strcmp(kind, "video")) scan_video(request, path);
+   else if (!strcmp(kind, "silence")) scan_silence(request, path, (int)json_int(request->args, "track", -1));
    else send_error(request, "Unknown detection %s", kind);
 }

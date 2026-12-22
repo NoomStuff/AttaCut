@@ -7,6 +7,7 @@ import { secondsAt } from "../../shared/types.ts";
 import { lowerBound } from "../../shared/sorted";
 import { outputExtension } from "./formats.ts";
 import { mediaCore } from "./core.ts";
+import { waitForWork } from "./shared-work";
 import type { MediaCore } from "./core.ts";
 
 const dictionary = z.record(z.string(), z.string());
@@ -199,6 +200,13 @@ export interface FrameIndex {
    frames: Float64Array;
    keys: Float64Array;
 }
+/** A column of `count` little-endian doubles starting at column `column` of an engine table. */
+function doubles(data: Buffer, column: number, count: number, origin = 0): Float64Array {
+   const start = data.byteOffset + column * count * 8;
+   const values = new Float64Array(data.buffer.slice(start, start + count * 8));
+   if (origin) for (let index = 0; index < count; index++) values[index]! -= origin;
+   return values;
+}
 const indexes = new WeakMap<ProbedSource, Promise<FrameIndex>>();
 /**
  * The engine reads MP4 sample tables and Matroska block headers directly and scans packets for other containers,
@@ -212,28 +220,16 @@ export function frameIndex(source: ProbedSource, signal?: AbortSignal): Promise<
       pending = mediaCore
          .call("index", { path: readPath(source), scan: true }, { onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) })
          .then(() => {
-            const count = meta.count;
-            const frames = new Float64Array(count);
-            const keys: number[] = [];
-            const origin = source.clock.origin;
-            for (let i = 0; i < count; i++) {
-               frames[i] = data.readDoubleLE(i * 8) - origin;
-               if (data[count * 8 + i]) keys.push(frames[i]!);
-            }
-            return { frames, keys: Float64Array.from(keys) };
+            const frames = doubles(data, 0, meta.count, source.clock.origin);
+            const flags = data.subarray(meta.count * 8);
+            return { frames, keys: frames.filter((_, index) => flags[index] === 1) };
          });
       pending.catch(() => {
          if (indexes.get(source) === pending) indexes.delete(source);
       });
       indexes.set(source, pending);
    }
-   if (!signal) return pending;
-   return new Promise((resolvePromise, reject) => {
-      const abort = () => reject(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
-      if (signal.aborted) return abort();
-      signal.addEventListener("abort", abort, { once: true });
-      pending.then(resolvePromise, reject).finally(() => signal.removeEventListener("abort", abort));
-   });
+   return waitForWork(pending, signal);
 }
 
 /** One video packet: times in source ticks. */
@@ -253,13 +249,11 @@ export async function packetWindow(source: ProbedSource, from: number, to: numbe
       { path: readPath(source), stream: source.primaryVideoIndex, from: from + origin, to: to + origin },
       { signal, onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) }
    );
-   const count = meta.count;
-   return Array.from({ length: count }, (_, i) => ({
-      pts: data.readDoubleLE(i * 8) - origin,
-      dts: data.readDoubleLE((count + i) * 8) - origin,
-      duration: data.readDoubleLE((2 * count + i) * 8),
-      key: data[count * 24 + i] === 1,
-   }));
+   const { count } = meta;
+   const pts = doubles(data, 0, count, origin);
+   const dts = doubles(data, 1, count, origin);
+   const durations = doubles(data, 2, count);
+   return Array.from({ length: count }, (_, i) => ({ pts: pts[i]!, dts: dts[i]!, duration: durations[i]!, key: data[count * 24 + i] === 1 }));
 }
 
 /** Source ticks for a time in seconds: the frame showing then, so a round trip through seconds is exact. */

@@ -10,6 +10,7 @@
 
 bool reader_open(FrameReader *reader, Request *request, const char *path, int index, int threads) {
    memset(reader, 0, sizeof *reader);
+   reader->skip_before = AV_NOPTS_VALUE;
    reader->request = request;
    reader->path = path;
    reader->format = open_source(request, path);
@@ -36,6 +37,8 @@ bool reader_open(FrameReader *reader, Request *request, const char *path, int in
 }
 
 void reader_close(FrameReader *reader) {
+   av_frame_free(&reader->held);
+   av_frame_free(&reader->ahead);
    av_frame_free(&reader->frame);
    av_packet_free(&reader->packet);
    avcodec_free_context(&reader->decoder);
@@ -48,6 +51,15 @@ void reader_seek(FrameReader *reader, int64_t pts) {
    avcodec_flush_buffers(reader->decoder);
    reader->draining = false;
    reader->finished = false;
+   av_frame_free(&reader->held);
+   av_frame_free(&reader->ahead);
+}
+
+void skip_unreferenced(AVCodecContext *decoder, const AVPacket *packet, int64_t before) {
+   /* A decoder set to keyframes only already skips more than this. */
+   if (decoder->skip_frame > AVDISCARD_NONREF) return;
+   bool skip = decoder->codec_id == AV_CODEC_ID_H264 && packet->pts != AV_NOPTS_VALUE && packet->pts < before;
+   decoder->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 }
 
 int64_t frame_time(const AVFrame *frame) { return frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts; }
@@ -71,34 +83,64 @@ AVFrame *reader_next(FrameReader *reader) {
          avcodec_send_packet(reader->decoder, NULL);
          continue;
       }
-      if (reader->packet->stream_index == reader->index) avcodec_send_packet(reader->decoder, reader->packet);
+      if (reader->packet->stream_index == reader->index) {
+         skip_unreferenced(reader->decoder, reader->packet, reader->skip_before);
+         avcodec_send_packet(reader->decoder, reader->packet);
+      }
       av_packet_unref(reader->packet);
    }
    return NULL;
 }
 
+/** Whether decoding on reaches `pts` without passing a keyframe a seek could start from. */
+static bool reader_continues(const FrameReader *reader, int64_t pts, int64_t second) {
+   if (!reader->held || frame_time(reader->held) > pts) return false;
+   if (pts - frame_time(reader->held) <= second) return true;
+   const AVIndexEntry *key = avformat_index_get_entry_from_timestamp(reader->stream, pts, AVSEEK_FLAG_BACKWARD);
+   return key && key->timestamp <= frame_time(reader->held);
+}
+
+/** Decodes until a frame after `pts`, keeping the last one at or before it. */
+static void reader_advance(FrameReader *reader, int64_t pts) {
+   for (;;) {
+      if (!reader->ahead) {
+         AVFrame *frame = reader_next(reader);
+         if (!frame) return;
+         if (frame_time(frame) == AV_NOPTS_VALUE) continue;
+         reader->ahead = av_frame_clone(frame);
+         if (!reader->ahead) return;
+      }
+      if (frame_time(reader->ahead) > pts) return;
+      av_frame_free(&reader->held);
+      FFSWAP(AVFrame *, reader->held, reader->ahead);
+      if (frame_time(reader->held) == pts) return;
+   }
+}
+
 AVFrame *reader_frame_at(FrameReader *reader, int64_t pts) {
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader->stream->time_base);
    int64_t start = reader->stream->start_time == AV_NOPTS_VALUE ? 0 : reader->stream->start_time;
+   bool continues = reader_continues(reader, pts, second);
+   reader->skip_before = reader->decoder->skip_frame > AVDISCARD_NONREF ? AV_NOPTS_VALUE : pts - second / 4;
+   if (continues) {
+      reader_advance(reader, pts);
+      if (frame_time(reader->held) >= reader->skip_before) return av_frame_clone(reader->held);
+   }
    for (int64_t back = 0;; back = back ? back * 4 : second) {
       bool from_start = pts - back <= start;
       reader_seek(reader, from_start ? start : pts - back);
-      AVFrame *held = NULL;
-      AVFrame *frame;
-      while ((frame = reader_next(reader))) {
-         int64_t time = frame_time(frame);
-         if (time == AV_NOPTS_VALUE) continue;
-         /* A frame after the target with none before it is right only when nothing precedes it. */
-         if (time > pts) {
-            if (!held && from_start) held = av_frame_clone(frame);
-            break;
-         }
-         av_frame_free(&held);
-         held = av_frame_clone(frame);
-         if (time == pts) break;
+      reader_advance(reader, pts);
+      if (reader->held && frame_time(reader->held) < reader->skip_before) {
+         /* The frame showing at `pts` may be one that was passed over. */
+         reader->skip_before = AV_NOPTS_VALUE;
+         reader_seek(reader, from_start ? start : pts - back);
+         reader_advance(reader, pts);
       }
+      if (reader->held) return av_frame_clone(reader->held);
+      /* A frame after the target with none before it is right only when nothing precedes it. */
+      if (from_start) return reader->ahead ? av_frame_clone(reader->ahead) : NULL;
       /* Seeks in unindexed streams can land after the target, or past every frame near the end. */
-      if (held || from_start || request_cancelled(reader->request)) return held;
+      if (request_cancelled(reader->request)) return NULL;
    }
 }
 

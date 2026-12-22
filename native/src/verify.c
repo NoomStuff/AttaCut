@@ -61,6 +61,18 @@ static AVFrame *frame_near(FrameReader *reader, int64_t pts, int64_t tolerance) 
    return frame;
 }
 
+typedef struct {
+   FrameReader reader;
+   int64_t pts, tolerance;
+   AVFrame *frame;
+} Side;
+
+static void *find_side(void *data) {
+   Side *side = data;
+   side->frame = frame_near(&side->reader, side->pts, side->tolerance);
+   return NULL;
+}
+
 /**
  * Compares output frames with the source frames they came from. Copied frames must match to the
  * bit; encoded frames must keep the picture (SSIM). Times are in each stream's own ticks.
@@ -70,21 +82,26 @@ void op_verify(Request *request) {
    const char *source_path = json_string(args, "source"), *output_path = json_string(args, "output");
    const Json *checks = json_get(args, "checks");
    if (!source_path || !output_path || !checks) return send_error(request, "Missing source, output or checks");
-   FrameReader source, output;
-   if (!reader_open(&source, request, source_path, (int)json_int(args, "sourceStream", -1), 0)) return;
-   if (!reader_open(&output, request, output_path, (int)json_int(args, "outputStream", -1), 0)) {
-      reader_close(&source);
+   Side source, output;
+   if (!reader_open(&source.reader, request, source_path, (int)json_int(args, "sourceStream", -1), 0)) return;
+   if (!reader_open(&output.reader, request, output_path, (int)json_int(args, "outputStream", -1), 0)) {
+      reader_close(&source.reader);
       return;
    }
-   /* Copied frames are compared exactly, so neither decoder may reuse frames across threads differently. */
    Str json;
    str_init(&json);
    js_begin_object(&json);
    js_key(&json, "checks");
    js_begin_array(&json);
    for (const Json *check = checks->child; check && !request_cancelled(request); check = check->next) {
-      AVFrame *a = frame_near(&source, json_int(check, "source", 0), json_int(check, "sourceTolerance", 0));
-      AVFrame *b = frame_near(&output, json_int(check, "output", 0), json_int(check, "outputTolerance", 0));
+      source.pts = json_int(check, "source", 0), source.tolerance = 0;
+      output.pts = json_int(check, "output", 0), output.tolerance = json_int(check, "outputTolerance", 0);
+      pthread_t thread;
+      bool threaded = !pthread_create(&thread, NULL, find_side, &output);
+      find_side(&source);
+      if (threaded) pthread_join(thread, NULL);
+      else find_side(&output);
+      AVFrame *a = source.frame, *b = output.frame;
       bool encoded = json_bool(check, "encoded", false);
       js_begin_object(&json);
       js_key(&json, "found");
@@ -107,8 +124,8 @@ void op_verify(Request *request) {
    }
    js_end_array(&json);
    js_end_object(&json);
-   reader_close(&source);
-   reader_close(&output);
+   reader_close(&source.reader);
+   reader_close(&output.reader);
    if (request_cancelled(request)) send_error(request, "Cancelled");
    else send_result(request, &json);
    str_free(&json);

@@ -41,6 +41,8 @@ void table_push(PacketTable *table, int64_t pts, int64_t dts, int64_t duration, 
 /** Sorts by presentation time and drops duplicate timestamps. */
 void table_sort(PacketTable *table);
 void table_sort_values(int64_t *values, size_t count);
+/** How many of the sorted values are below `target`. */
+size_t lower_bound(const int64_t *values, size_t count, int64_t target);
 /**
  * Every frame of the `ordinal`th Matroska video track from block headers, without reading payloads. Decode times are
  * synthesized from `delay` reorder frames. False for laced or malformed files, which need a full demux.

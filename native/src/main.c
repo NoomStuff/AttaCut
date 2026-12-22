@@ -132,6 +132,16 @@ void lower_thread_priority(void) {
 #endif
 }
 
+int processors(void) {
+#ifdef _WIN32
+   const char *value = getenv("NUMBER_OF_PROCESSORS");
+   return value ? atoi(value) : 2;
+#else
+   long count = sysconf(_SC_NPROCESSORS_ONLN);
+   return count > 0 ? (int)count : 2;
+#endif
+}
+
 /** Engine and library versions, for diagnostics. */
 static void op_version(Request *request) {
    Str json;

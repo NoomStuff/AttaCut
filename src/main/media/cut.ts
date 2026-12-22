@@ -65,18 +65,14 @@ export function cleanEnds(packets: readonly Pick<PacketPoint, "pts" | "dts" | "k
    for (let index = sorted.length - 1; index >= 0; index--) laterDts[index] = Math.min(laterDts[index + 1]!, sorted[index]!.dts);
    const ends: number[] = [];
    let earlierDts = Number.NEGATIVE_INFINITY;
+   // A window opens on a keyframe with its leading pictures, so frames shown before it and left out decode before it.
+   const opens = sorted.some((packet) => packet.key && packet.dts === laterDts[0]);
    for (const [index, packet] of sorted.entries()) {
-      // A window opens on a keyframe with its leading pictures, so frames shown before it and left out decode before it.
-      const opening = index === 0 && packet.key && packet.dts === laterDts[0];
+      const opening = index === 0 && opens;
       if ((index > 0 || opening) && earlierDts < laterDts[index]!) ends.push(packet.pts);
       earlierDts = Math.max(earlierDts, packet.dts);
    }
    return ends;
-}
-/** The first frame at or after `end` that a copy can stop on, so every kept frame decodes without what follows. */
-function copyEndBefore(packets: readonly PacketPoint[], key: PacketPoint): number {
-   const dependent = packets.filter((packet) => packet.pts < key.pts && packet.dts >= key.dts).map((packet) => packet.pts);
-   return dependent.length ? Math.min(...dependent) : key.pts;
 }
 
 export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
@@ -210,9 +206,9 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    }
    const keyBefore = (packets: PacketPoint[], time: number) => packets.filter((packet) => packet.key && packet.pts <= time).at(-1);
    const nextKey = startPackets.find((packet) => packet.key && packet.pts >= start)?.pts;
-   const joinKey = keyBefore(endPackets, stop);
    const copyStart = nextKey ?? stop;
-   const copyEnd = stop >= end ? stop : joinKey ? Math.min(stop, copyEndBefore(endPackets, joinKey)) : start;
+   // Copying up to the last clean point leaves only the few frames reordered across the cut to encode.
+   const copyEnd = stop >= end ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);
    const decodeFrom = (time: number) => keyBefore(points, time)?.pts ?? points[0]!.pts;
    const spans: Span[] = [];
@@ -257,7 +253,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          );
    }
    if (encodedTicks && video.dynamicHdr)
-      return unsupported("This file uses dynamic HDR metadata. Encoding its cuts without changing HDR is not supported yet.");
+      return unsupported("This file uses dynamic HDR metadata. Re-encoding the cuts would change it. Turn on Force lossless export or Snap to keyframes.");
    if (encodedTicks && video.codec !== "hevc" && (video.masterDisplay || video.maxCll))
       return unsupported("Re-encoding the cuts would lose this video's HDR brightness information. Turn on Force lossless export or Snap to keyframes.");
    if (encodedTicks && video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder) && !supportsInterlacedEncoding(video.codec))
