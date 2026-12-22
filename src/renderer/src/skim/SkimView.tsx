@@ -31,19 +31,19 @@ export function SkimLine({
 }) {
    const line = useRef<HTMLSpanElement>(null);
    const pointer = useRef({ x: 0, active: false });
-   const place = useEffectEvent(() => {
+   const place = useEffectEvent((fades = false) => {
       const time = timeAt(pointer.current.x);
       const ratio = window.devicePixelRatio || 1;
       // Between two device pixels a line this thin blurs and changes brightness as it moves.
       const x = Math.round(((time - start) / length) * width * ratio) / ratio;
       line.current!.style.transform = `translateX(${x}px)`;
-      skimmer.show(time);
+      skimmer.show(time, fades);
    });
-   const enter = useEffectEvent(() => {
+   const enter = useEffectEvent((fades: boolean) => {
       if (!line.current) return;
       pointer.current.active = true;
       line.current.classList.add("active");
-      place();
+      place(fades);
    });
    useEffect(() => {
       if (disabled) return;
@@ -55,12 +55,13 @@ export function SkimLine({
          pointer.current.x = event.clientX;
          if (pressedAt !== null && Math.abs(event.clientX - pressedAt) < resumePx) return;
          if (pointer.current.active) place();
-         else if (pressedAt !== null) enter();
+         // Right after a click the video already shows this spot, so a fade would only blur the first move.
+         else if (pressedAt !== null) enter(false);
          else {
             // Crossing the timeline on the way to a button shouldn't change the picture.
             const crossing = Math.abs(event.movementY) > Math.abs(event.movementX);
             if (crossing) window.clearTimeout(timer);
-            if (crossing || !timer) timer = window.setTimeout(enter, enterMs);
+            if (crossing || !timer) timer = window.setTimeout(() => enter(true), enterMs);
          }
          pressedAt = null;
       };

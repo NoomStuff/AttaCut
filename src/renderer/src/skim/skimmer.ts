@@ -80,6 +80,8 @@ export class Skimmer {
    private endHandover: (() => void) | null = null;
    private pointed: number | null = null;
    private readonly listeners = new Set<() => void>();
+   /** Waiting for the first picture to fade in over the video. */
+   private fading = false;
 
    constructor(source: MediaSource, video: VideoPlayer, { frames, keys }: SourceFrames) {
       this.source = source;
@@ -140,9 +142,10 @@ export class Skimmer {
       }).catch(() => undefined);
    }
 
-   /** Shows the frame nearest `time`, the one a click there would stop on. */
-   show(time: number): void {
+   /** Shows the frame nearest `time`, the one a click there would stop on. With `fades`, the first picture fades in over the video. */
+   show(time: number, fades = false): void {
       this.endHandover?.();
+      if (fades) this.fading = true;
       this.point(time);
       if (this.wanted === null) this.resize();
       const wanted = this.ticks(resolveFrameTime(this.frames, time, this.source.duration));
@@ -241,6 +244,7 @@ export class Skimmer {
    private stop(): void {
       this.point(null);
       this.wanted = null;
+      this.fading = false;
       this.stopExact();
       this.dropNext();
    }
@@ -334,6 +338,10 @@ export class Skimmer {
    private reveal(visible: boolean): void {
       if (!visible) this.shown = null;
       this.canvas.classList.toggle("showing", visible);
+      // Later pictures land on the same canvas, so skimming carries on under the fade. Back at the playhead's frame there is nothing to fade.
+      if (!visible) this.canvas.classList.remove("fade-in");
+      else if (this.fading) this.canvas.classList.add("fade-in");
+      this.fading = false;
    }
 
    /** Matches the canvas to the size on screen. Resizing clears it, so this only runs before a picture is drawn. */

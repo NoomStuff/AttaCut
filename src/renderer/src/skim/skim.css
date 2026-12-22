@@ -10,6 +10,19 @@
 .skim-frame.showing {
    visibility: visible;
 }
+.skim-frame.fade-in {
+   animation: skim-in 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes skim-in {
+   from {
+      opacity: 0;
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .skim-frame.fade-in {
+      animation: none;
+   }
+}
 /* Moved with a transform, so following the pointer never lays out the timeline. */
 .skim-line {
    position: absolute;

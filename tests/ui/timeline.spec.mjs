@@ -80,6 +80,10 @@ test("skimming is off until it is turned on, and never moves the playhead", asyn
    await expect(page.locator(".skim-line.active")).toHaveCount(0);
    await expect(page.locator(".skim-time")).toHaveCount(0);
    await expect(page.locator(".skim-frame.showing")).toHaveCount(0);
+   // The strip between the preview and the timeline counts as timeline.
+   await page.mouse.move(bar.x + bar.width * 0.3, bar.y - 14);
+   await page.mouse.move(bar.x + bar.width * 0.3 + 4, bar.y - 14);
+   await expect(page.locator(".skim-line.active")).toBeVisible();
    await hover(0.7);
    await expect.poll(() => page.evaluate(() => document.querySelector(".skim-frame").skimmer.shown?.exact)).toBe(true);
    const wanted = await page.evaluate(() => {
