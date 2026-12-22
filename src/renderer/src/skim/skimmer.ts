@@ -78,6 +78,8 @@ export class Skimmer {
    private next: { frame: VideoFrame; ticks: number } | null = null;
    private painting = 0;
    private endHandover: (() => void) | null = null;
+   private pointed: number | null = null;
+   private readonly listeners = new Set<() => void>();
 
    constructor(source: MediaSource, video: VideoPlayer, { frames, keys }: SourceFrames) {
       this.source = source;
@@ -102,6 +104,14 @@ export class Skimmer {
       cancelAnimationFrame(this.painting);
       this.canvas.remove();
    }
+
+   /** The time under the pointer in seconds, or null while not skimming. */
+   readonly time = (): number | null => this.pointed;
+
+   readonly subscribe = (listener: () => void): (() => void) => {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+   };
 
    /** Prepares pictures for the part of the timeline on screen. */
    prepare(view: View): void {
@@ -133,6 +143,7 @@ export class Skimmer {
    /** Shows the frame nearest `time`, the one a click there would stop on. */
    show(time: number): void {
       this.endHandover?.();
+      this.point(time);
       if (this.wanted === null) this.resize();
       const wanted = this.ticks(resolveFrameTime(this.frames, time, this.source.duration));
       if (wanted === this.wanted) return;
@@ -142,7 +153,7 @@ export class Skimmer {
       else this.stopExact();
    }
 
-   /** Fades back to the video. */
+   /** Goes back to the video. */
    hide(): void {
       if (this.wanted === null || this.endHandover) return;
       this.stop();
@@ -158,10 +169,7 @@ export class Skimmer {
          window.clearTimeout(timer);
          this.video.removeEventListener("seeked", finish);
          this.endHandover = null;
-         this.canvas.classList.add("instant");
          this.reveal(false);
-         void this.canvas.offsetWidth;
-         this.canvas.classList.remove("instant");
       };
       const timer = window.setTimeout(finish, handoverMs);
       this.video.addEventListener("seeked", finish);
@@ -224,7 +232,14 @@ export class Skimmer {
       return this.video.readyState >= 2 && !this.video.seeking ? this.ticks(this.video.frameTime) : null;
    }
 
+   private point(time: number | null): void {
+      if (time === this.pointed) return;
+      this.pointed = time;
+      for (const listener of this.listeners) listener();
+   }
+
    private stop(): void {
+      this.point(null);
       this.wanted = null;
       this.stopExact();
       this.dropNext();

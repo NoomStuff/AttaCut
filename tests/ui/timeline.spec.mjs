@@ -71,12 +71,14 @@ test("skimming is off until it is turned on, and never moves the playhead", asyn
    await page.keyboard.press("Escape");
    await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
    await hover(0.5);
-   await expect(page.locator(".skim-line > time")).toBeVisible();
+   await expect(page.locator(".skim-line.active")).toBeVisible();
+   await expect(page.locator(".skim-time")).toBeVisible();
    await expect(page.locator(".skim-frame.showing")).toHaveCount(1);
    await expect.poll(() => page.evaluate(() => document.querySelector(".skim-frame").skimmer.shown?.exact)).toBe(true);
    expect(await page.evaluate(() => document.querySelector(".player-surface").player.currentTime)).toBe(0);
    await page.mouse.move(bar.x + bar.width * 0.5, bar.y - 60);
-   await expect(page.locator(".skim-line > time")).toBeHidden();
+   await expect(page.locator(".skim-line.active")).toHaveCount(0);
+   await expect(page.locator(".skim-time")).toHaveCount(0);
    await expect(page.locator(".skim-frame.showing")).toHaveCount(0);
    await hover(0.7);
    await expect.poll(() => page.evaluate(() => document.querySelector(".skim-frame").skimmer.shown?.exact)).toBe(true);

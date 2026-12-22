@@ -763,6 +763,17 @@ export function Timeline({
             {ruler}
             {keyframeLayer}
             {track}
+            {skimmer && (
+               <SkimLine
+                  viewport={viewport}
+                  skimmer={skimmer}
+                  start={drawn.start}
+                  length={drawn.length}
+                  width={viewportWidth}
+                  disabled={playing || !!dragging}
+                  timeAt={scrubTarget}
+               />
+            )}
             <TimelinePlayhead
                clock={clock}
                duration={duration}
@@ -795,18 +806,6 @@ export function Timeline({
                   );
                })()}
          </div>
-         {skimmer && (
-            <SkimLine
-               viewport={viewport}
-               skimmer={skimmer}
-               start={drawn.start}
-               length={drawn.length}
-               width={viewportWidth}
-               disabled={playing || !!dragging}
-               timeAt={scrubTarget}
-               playhead={clock.get}
-            />
-         )}
          <div className="timeline-handle-directions" aria-hidden="true">
             {visible.clips.flatMap((clip) =>
                (["start", "end"] as const).map((side) => {
