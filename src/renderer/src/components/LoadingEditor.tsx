@@ -37,6 +37,8 @@ function Control({ icon, label, className = "" }: { icon: IconDefinition; label:
 const unknownTime = "-:--.--";
 /** Opens shorter than this show no progress at all. */
 const slowOpenMs = 800;
+/** The old dock stays for this long, since most videos open sooner and go straight to the editor. */
+const dockWaitMs = 200;
 
 /**
  * Draws the editor as it will look once the file opens, with the live timeline and transport
@@ -48,18 +50,28 @@ export function LoadingEditor({
    opening,
    step = null,
    folder = null,
+   opened = false,
 }: {
    /** Shown while the app itself starts. An opening file shows its first frame when one is stored. */
    label?: string;
    opening: OpeningEditor | null;
    step?: StageStep | null;
    folder?: FolderNeighbors | null;
+   /** The editor is ready below, and only the pictures still have to finish passing. */
+   opened?: boolean;
 }) {
    const frame = useRef<HTMLDivElement>(null);
    const outgoing = useRef<HTMLCanvasElement>(null);
    const dock = useRef<HTMLDivElement>(null);
    useStagePush(step, frame, outgoing);
-   useDockFade(step, dock);
+   const [late, setLate] = useState<StageStep | null>(null);
+   useEffect(() => {
+      if (!step || opened) return;
+      const timer = window.setTimeout(() => setLate(step), dockWaitMs);
+      return () => window.clearTimeout(timer);
+   }, [step, opened]);
+   const held = !!step && late !== step;
+   useDockFade(step, dock, !held);
    const [slow, setSlow] = useState<string | null>(null);
    const path = opening?.path;
    useEffect(() => {
@@ -96,7 +108,7 @@ export function LoadingEditor({
             )}
             <FolderSteps folder={folder} />
          </div>
-         <div ref={dock} className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} aria-hidden="true">
+         <div ref={dock} className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} data-held={held || undefined} aria-hidden="true">
             <section className="timeline-section">
                <div className="timeline-viewport">
                   <div className="timeline-ruler">

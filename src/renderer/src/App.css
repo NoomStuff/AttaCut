@@ -201,6 +201,16 @@
    background: var(--background);
    z-index: 10;
 }
+/* The editor's own dock shows through until the loading one is needed. */
+.loading-overlay:has(> .editor-dock[data-held]) {
+   background: none;
+}
+.editor-dock[data-held] {
+   visibility: hidden;
+}
+.loading-overlay.opened {
+   pointer-events: none;
+}
 /* Matches the player while its first frame loads, so the swap to it changes nothing. */
 .loading-preview {
    position: relative;

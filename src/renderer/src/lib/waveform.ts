@@ -120,5 +120,7 @@ export function useWaveform({ source, audioIndices, video }: { source: MediaSour
          if (started) void window.desktop.cancelWaveform(requestId).catch(() => undefined);
       };
    }, [source, signature, selection, tracks, video]);
-   return waveformState?.signature === signature ? waveformState.value : null;
+   if (waveformState?.signature === signature) return waveformState.value;
+   // The effect above runs a frame later, which would show the clips without their waveform.
+   return (signature && selection && finished.get(selection)?.renderer) || null;
 }

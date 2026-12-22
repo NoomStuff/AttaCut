@@ -205,7 +205,7 @@ export function useEditorSession({
          duration: saved?.duration ?? null,
          cuts: saved ? { clips: saved.clips, selectedId: saved.selectedId } : project ? null : "whole",
       });
-      setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing } : null);
+      setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing, dockShown: null } : null);
       setVisiting(path);
       // A project file reads faster than its video probes, so its cuts show while the probe runs.
       if (project)

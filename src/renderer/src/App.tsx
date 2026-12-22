@@ -32,7 +32,7 @@ import { useKeyframes } from "./lib/keyframes";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
-import { useDockFade } from "./lib/stageStep";
+import { useDockFade, useStepRunning } from "./lib/stageStep";
 import { useUpdates } from "./lib/updates";
 import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
@@ -137,7 +137,9 @@ export default function App() {
    } = session.player;
    const fullscreen = useFullscreen(!!source);
    const dock = useRef<HTMLDivElement>(null);
-   useDockFade(session.step, dock, source?.id);
+   useDockFade(session.step, dock, !loading);
+   // The loading view plays the whole push, so the pictures never change hands while the editor mounts.
+   const pushing = useStepRunning(session.step) && !!session.opening?.poster;
    const { setFullscreen } = fullscreen;
    const showLatest = useCallback(() => notices.show({ text: "You're on the latest version of AttaCut.", tone: "info" }), [notices]);
    const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: notices.error });
@@ -394,10 +396,14 @@ export default function App() {
                      />
                   </div>
                )}
-               {(loading || !ready) && (
-                  <div className="loading-overlay" role="status" aria-label={loading ? "Opening video" : "Starting"}>
-                     {loading ? (
-                        <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} />
+               {(loading || pushing || !ready) && (
+                  <div
+                     className={`loading-overlay${loading || !ready ? "" : " opened"}`}
+                     role="status"
+                     aria-label={loading || pushing ? "Opening video" : "Starting"}
+                  >
+                     {loading || pushing ? (
+                        <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} opened={!loading} />
                      ) : (
                         <LoadingEditor label="Starting…" opening={null} />
                      )}

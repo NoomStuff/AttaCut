@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { RefObject } from "react";
 
 /**
@@ -9,10 +9,13 @@ export interface StageStep {
    direction: -1 | 1;
    started: number;
    frame: HTMLCanvasElement | null;
+   /** When the dock began to show the new video. A slow open shows the loading dock first. */
+   dockShown: number | null;
 }
 
 const easing = "cubic-bezier(.22,.8,.3,1)";
-export const stepPushMs = 320;
+const stepPushMs = 320;
+const dockFadeMs = 260;
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -41,16 +44,71 @@ export function captureFrame(element: HTMLImageElement | HTMLCanvasElement | nul
    }
 }
 
-/** The dock's contents fade in from the side the video comes from. The panel itself stays solid. Pass the source, whose arrival replaces the timeline mid-fade. */
-export function useDockFade(step: StageStep | null, node: RefObject<HTMLElement | null>, source?: string): void {
-   useLayoutEffect(() => {
-      if (!step || !node.current || reducedMotion()) return;
-      const from = { opacity: 0.2, transform: `translateX(${step.direction}rem)` };
-      const animations = [...node.current.children].map((part) => play(part, [from, { opacity: 1, transform: "none" }], stepPushMs, step));
-      return () => {
-         for (const animation of animations) animation?.cancel();
+/** True until a step's pictures have passed and its dock has faded in, which can take longer than opening the video. */
+export function useStepRunning(step: StageStep | null): boolean {
+   const [finished, setFinished] = useState<StageStep | null>(null);
+   useEffect(() => {
+      if (!step) return;
+      let timer = 0;
+      const wait = () => {
+         const end = Math.max(step.started + stepPushMs, (step.dockShown ?? 0) + dockFadeMs) + 40;
+         const left = end - performance.now();
+         if (left > 0) timer = window.setTimeout(wait, left);
+         else setFinished(step);
       };
-   }, [step, node, source]);
+      wait();
+      return () => window.clearTimeout(timer);
+   }, [step]);
+   return !!step && finished !== step && !reducedMotion();
+}
+
+/** Runs once two frames in a row are on time. Mounting a video holds up frames, and motion started then would jump. */
+function onSteadyFrames(run: () => void): () => void {
+   const begun = performance.now();
+   let previous = begun;
+   let steady = 0;
+   let frame = requestAnimationFrame(function check() {
+      const now = performance.now();
+      steady = now - previous < 34 ? steady + 1 : 0;
+      previous = now;
+      if (steady >= 2 || now - begun > 200) run();
+      else frame = requestAnimationFrame(check);
+   });
+   return () => cancelAnimationFrame(frame);
+}
+
+/** The dock fades in from the side the video comes from, once, when it is ready to show the new video. */
+export function useDockFade(step: StageStep | null, node: RefObject<HTMLElement | null>, ready: boolean): void {
+   useLayoutEffect(() => {
+      const dock = node.current;
+      if (!step || !dock || !ready || reducedMotion()) return;
+      const elapsed = step.dockShown === null ? 0 : performance.now() - step.dockShown;
+      if (elapsed >= dockFadeMs) return;
+      const animation = dock.animate(
+         [
+            { opacity: 0.3, transform: `translateX(${step.direction}rem)` },
+            { opacity: 1, transform: "none" },
+         ],
+         {
+            duration: dockFadeMs,
+            easing,
+            fill: "backwards",
+         }
+      );
+      animation.currentTime = elapsed;
+      let cancel = () => {};
+      if (step.dockShown === null) {
+         animation.pause();
+         cancel = onSteadyFrames(() => {
+            step.dockShown = performance.now();
+            animation.play();
+         });
+      }
+      return () => {
+         cancel();
+         animation.cancel();
+      };
+   }, [step, node, ready]);
 }
 
 export function useStagePush(step: StageStep | null, frame: RefObject<HTMLElement | null>, outgoing: RefObject<HTMLCanvasElement | null>): void {
