@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { EditDocument } from "../editor/model";
 import type { Clip } from "../../../shared/types";
+import { useTimelinePush } from "../lib/stageStep";
+import type { StageStep } from "../lib/stageStep";
 import { clipChanges } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
@@ -49,6 +51,7 @@ interface TimelineProps {
    onContextMenu: (at: { x: number; y: number }) => void;
    initialView?: { start: number; length: number } | undefined;
    onView?: (view: { start: number; length: number }) => void;
+   step?: StageStep | null;
 }
 interface Drag {
    pointerId: number;
@@ -86,8 +89,11 @@ export function Timeline({
    onContextMenu,
    initialView,
    onView,
+   step = null,
 }: TimelineProps) {
    const section = useRef<HTMLElement>(null);
+   const [arrival] = useState(step);
+   useTimelinePush(arrival, section);
    const keyboardGesture = useRef<string | null>(null);
    const viewport = useRef<HTMLDivElement>(null);
    const [view, setView] = useState(() => {
@@ -171,7 +177,8 @@ export function Timeline({
    const pressScrub = useRef<number | null>(null);
    const latest = useRef({ view, duration, playing });
    const latestDrawn = useRef({ start: 0, length: duration });
-   const [viewportWidth, setViewportWidth] = useState(0);
+   // The loading screen draws the same timeline, so its width gives the first frame the right handles.
+   const [viewportWidth, setViewportWidth] = useState(() => window.document.querySelector(".timeline-viewport")?.clientWidth ?? 0);
    const [chipWidth, setChipWidth] = useState(0);
    // Middle-button panning stays 1:1. Every other view change chases its target.
    const drawn = useTimelineMotion(view, {
@@ -193,7 +200,7 @@ export function Timeline({
       key: dragging ? "drag:" + dragging.id + ":" + dragging.side : "idle",
    });
    const drawEdge = dragging ? dragDrawTime : 0;
-   useEffect(() => {
+   useLayoutEffect(() => {
       const element = viewport.current!;
       const measure = () => {
          setViewportWidth(element.clientWidth);
@@ -556,7 +563,7 @@ export function Timeline({
                      key={clip.id}
                      data-clip-id={clip.id}
                      data-compact={(end - start) * pxPerSecond < 40}
-                     data-sliver={(end - start) * pxPerSecond < 10}
+                     data-sliver={pxPerSecond > 0 && (end - start) * pxPerSecond < 10}
                      className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : presence.entering.includes(clip.id) ? " entering" : ""}`}
                      onAnimationEnd={(event) => {
                         if (event.target !== event.currentTarget || !["clip-flash", "clip-enter"].includes(event.animationName)) return;
@@ -577,7 +584,7 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
-                           "--edge-limit": `${((end - start) * pxPerSecond) / 3}px`,
+                           "--edge-limit": pxPerSecond > 0 ? `${((end - start) * pxPerSecond) / 3}px` : undefined,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
                      }

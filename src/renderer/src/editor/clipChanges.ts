@@ -26,7 +26,6 @@ export function clipChanges(previous: Clip[], next: Clip[]) {
       if (nextIds.has(clip.id)) return;
       const merged = next.find((item) => contains(item, clip));
       if (merged) {
-         flashes.set(merged.id, []);
          for (const time of [clip.start, clip.end]) {
             if (time > merged.start && time < merged.end && !seams.some((seam) => seam.time === time)) seams.push({ time, color: clip.color });
          }

@@ -18,7 +18,7 @@ import { faArrowsRotate, faFolderOpen } from "@fortawesome/free-solid-svg-icons"
 import { isAppFailure } from "../../../shared/failure";
 import { usePlayback } from "../playback/usePlayback";
 import { resolveAudioSelection } from "../playback/audioSelection";
-import { captureFrame } from "../lib/stageStep";
+import { captureFrame, captureTimeline } from "../lib/stageStep";
 import { frameTime, sourceFrames } from "../lib/frames";
 import type { StageStep } from "../lib/stageStep";
 
@@ -184,6 +184,9 @@ export function useEditorSession({
             : ((video.readyState >= 2 ? captureFrame(video.canvas) : null) ??
               captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
          : null;
+      const outgoingTimeline = direction
+         ? captureTimeline(document.querySelector<HTMLElement>(`${loadingRef.current ? ".loading-overlay" : ".workspace >"} .editor-dock > .timeline-section`))
+         : null;
       // Save the outgoing video first, so reopening the same file sees its latest edit.
       const leavingView = currentView();
       keepStill(leavingView);
@@ -205,7 +208,7 @@ export function useEditorSession({
          duration: saved?.duration ?? null,
          cuts: saved ? { clips: saved.clips, selectedId: saved.selectedId } : project ? null : "whole",
       });
-      setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing } : null);
+      setStep(direction ? { id: sequence, direction, started: performance.now(), frame: outgoing, timeline: outgoingTimeline } : null);
       setVisiting(path);
       // A project file reads faster than its video probes, so its cuts show while the probe runs.
       if (project)

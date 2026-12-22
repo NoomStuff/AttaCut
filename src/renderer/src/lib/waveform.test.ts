@@ -25,6 +25,7 @@ it("preserves RMS energy when a pixel spans loud and silent buckets", () => {
    const context = {
       clearRect: vi.fn(),
       fill: vi.fn(),
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
       fillStyle: "",
       globalAlpha: 1,
    } as unknown as CanvasRenderingContext2D;

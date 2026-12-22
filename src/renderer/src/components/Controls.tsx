@@ -74,7 +74,8 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
    const tooltipId = useId();
    const action = command && context ? context.commands[command] : null;
    const disabled = useRef<boolean>(undefined);
-   if (!context?.trimming) disabled.current = action ? !action.enabled() : undefined;
+   const available = action?.enabled();
+   if (!context?.held || available || disabled.current === undefined) disabled.current = available === undefined ? undefined : !available;
    if (command && context) shortcut ??= displayBindings(bindingsFor(command, context.overrides).slice(0, 1), context.mac);
    // A single-key shortcut found in the label is underlined there instead of shown as a key cap.
    const found = shortcut?.length === 1 && typeof children === "string" ? children.toUpperCase().indexOf(shortcut.toUpperCase()) : -1;

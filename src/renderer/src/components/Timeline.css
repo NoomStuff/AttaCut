@@ -141,13 +141,11 @@
    background: var(--clip-surface) padding-box;
    box-shadow: var(--shadow-clip);
    cursor: pointer;
+   /* The fill never fades. Its waveform is drawn separately and switches at once, so the two would come apart. */
    transition:
-      background-color var(--fade),
       box-shadow 180ms var(--ease-out),
       --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out),
-      --start-color var(--fade),
-      --end-color var(--fade);
+      --end-edge 170ms var(--ease-out);
 }
 /* The outline and handles sit above the waveform and are cut to the clip's rounded shape. */
 .clip-sides {
@@ -185,7 +183,12 @@
 }
 .clip-range:hover {
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-hover));
-   transition-duration: 0ms, 180ms, 170ms, 170ms, 160ms, 160ms;
+   transition:
+      box-shadow 180ms var(--ease-out),
+      --start-edge 170ms var(--ease-out),
+      --end-edge 170ms var(--ease-out),
+      --start-color var(--fade),
+      --end-color var(--fade);
 }
 .clip-range.selected {
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-selected));
@@ -210,7 +213,7 @@
    --end-color: var(--clip-held);
 }
 .clip-range.flash {
-   animation: clip-flash 650ms ease-out;
+   animation: clip-flash 450ms ease-out;
 }
 .merging-seam {
    position: absolute;
@@ -235,38 +238,29 @@
    }
 }
 .clip-range.entering {
-   animation: clip-enter 140ms ease-out;
+   animation: clip-enter 120ms ease-out;
 }
 .clip-range.leaving {
    pointer-events: none;
-   animation: clip-leave 120ms ease-in forwards;
+   animation: clip-leave 100ms ease-out forwards;
 }
+/* Half visible at once, so the waveform never shows without its clip or the clip without its waveform. */
 @keyframes clip-enter {
    from {
-      opacity: 0;
-      scale: 0.96 0.8;
-   }
-   to {
-      opacity: 1;
-      scale: 1;
+      opacity: 0.5;
    }
 }
 @keyframes clip-leave {
    from {
-      opacity: 1;
-      scale: 1;
+      opacity: 0.5;
    }
    to {
       opacity: 0;
-      scale: 0.96 0.8;
    }
 }
 @keyframes clip-flash {
-   0% {
-      background-color: color-mix(in oklab, var(--clip-color) 60%, white);
-   }
-   100% {
-      background-color: var(--clip-surface);
+   from {
+      background-color: color-mix(in oklab, var(--clip-color) 35%, var(--clip-surface));
    }
 }
 .drag-duration {
@@ -579,12 +573,14 @@
 }
 @keyframes split-start {
    from {
-      --start-edge: min(17px, var(--edge-limit, 1rem));
+      --start-edge: min(14px, var(--edge-limit, 1rem));
+      --start-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }
 @keyframes split-end {
    from {
-      --end-edge: min(17px, var(--edge-limit, 1rem));
+      --end-edge: min(14px, var(--edge-limit, 1rem));
+      --end-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }
 

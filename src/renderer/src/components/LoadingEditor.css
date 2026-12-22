@@ -7,6 +7,10 @@
 .loading-editor-dock .time-field {
    pointer-events: none;
 }
-.loading-editor-dock button:disabled {
+.loading-editor-dock:not(.stepped) button:disabled {
    opacity: 0.55;
+}
+/* Between two videos the buttons look as they will in the new one, so only the timeline moves. */
+.loading-editor-dock.stepped button:disabled:not(.unavailable) {
+   opacity: 1;
 }

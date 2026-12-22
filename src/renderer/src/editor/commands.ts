@@ -99,8 +99,8 @@ export const CommandContext = createContext<{
    commands: Commands;
    overrides: Record<string, string[]>;
    mac: boolean;
-   /** Commands are blocked during a trim, but buttons keep the look they had, so the toolbar does not blink. */
-   trimming?: boolean;
+   /** Commands are briefly blocked during a trim or a step to the next video. Buttons keep the look they had, so the toolbar does not blink. */
+   held?: boolean;
    holdToSnap?: "Alt" | "Shift" | "Control" | "none";
 } | null>(null);
 export function isCommandId(id: string): id is CommandId {

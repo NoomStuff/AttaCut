@@ -21,7 +21,7 @@ import { formatTime } from "../../../shared/time";
 import { ClipDetails } from "./ClipDetails";
 import { clipColor } from "../editor/colors";
 import type { OpeningEditor } from "../editor/useEditorSession";
-import { useStageNudge, useStagePush } from "../lib/stageStep";
+import { useStagePush, useTimelinePush } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
 import { FolderSteps } from "./FolderSteps";
 
@@ -57,9 +57,9 @@ export function LoadingEditor({
 }) {
    const frame = useRef<HTMLDivElement>(null);
    const outgoing = useRef<HTMLCanvasElement>(null);
-   const dock = useRef<HTMLDivElement>(null);
+   const timeline = useRef<HTMLElement>(null);
    useStagePush(step, frame, outgoing);
-   useStageNudge(step, dock);
+   useTimelinePush(step, timeline);
    const [slow, setSlow] = useState<string | null>(null);
    const path = opening?.path;
    useEffect(() => {
@@ -96,8 +96,8 @@ export function LoadingEditor({
             )}
             <FolderSteps folder={folder} />
          </div>
-         <div ref={dock} className="editor-dock loading-editor-dock" aria-hidden="true">
-            <section className="timeline-section">
+         <div className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} aria-hidden="true">
+            <section className="timeline-section" ref={timeline}>
                <div className="timeline-viewport">
                   <div className="timeline-ruler">
                      <span className="ruler-tick major edge-start" style={{ left: 0 }}>
@@ -156,7 +156,7 @@ export function LoadingEditor({
                   <div />
                )}
                <div className="playback-controls">
-                  <Control icon={faBackwardStep} label="Previous cut" />
+                  <Control icon={faBackwardStep} label="Previous cut" className="unavailable" />
                   <Control icon={faPlay} label="Play" className="play-button" />
                   <Control icon={faForwardStep} label="Next cut" />
                </div>
@@ -169,12 +169,19 @@ export function LoadingEditor({
                         </button>
                      </div>
                      {/* Slot for the audio picker, which stays mounted but disabled for single-track sources. */}
-                     <Control icon={faHeadphones} label="Preview audio tracks" />
+                     <div className="audio-picker">
+                        <button type="button" className="select-trigger unavailable" aria-label="Preview audio tracks" disabled>
+                           <span>
+                              <FontAwesomeIcon icon={faHeadphones} />
+                              <b>All</b>
+                           </span>
+                        </button>
+                     </div>
                      <Control icon={faVolumeHigh} label="Mute preview" />
                   </div>
                   <div className="view-controls">
                      <div className="zoom-controls control-tray">
-                        <Control icon={faMagnifyingGlassMinus} label="Zoom out" />
+                        <Control icon={faMagnifyingGlassMinus} label="Zoom out" className="unavailable" />
                         <button type="button" className="button quiet zoom-percent" disabled>
                            100%
                         </button>

@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams } from "../../shared/media";
 import { minClipLength } from "./editor/model";
@@ -35,7 +35,6 @@ import { useFullscreen } from "./lib/fullscreen";
 import { useUpdates } from "./lib/updates";
 import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
-import { useStageNudge } from "./lib/stageStep";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFolderOpen, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 
@@ -136,8 +135,6 @@ export default function App() {
       stepVolume,
    } = session.player;
    const fullscreen = useFullscreen(!!source);
-   const dock = useRef<HTMLDivElement>(null);
-   useStageNudge(session.step, dock);
    const { setFullscreen } = fullscreen;
    const showLatest = useCallback(() => notices.show({ text: "You're on the latest version of AttaCut.", tone: "info" }), [notices]);
    const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: notices.error });
@@ -221,7 +218,9 @@ export default function App() {
       preferences.holdToSnap === "none" ? false : preferences.holdToSnap === "Control" ? (mac ? "Ctrl" : "Mod") : preferences.holdToSnap
    );
    return (
-      <CommandContext.Provider value={{ commands, overrides: preferences.shortcuts, mac, trimming: editing.trimming, holdToSnap: preferences.holdToSnap }}>
+      <CommandContext.Provider
+         value={{ commands, overrides: preferences.shortcuts, mac, held: editing.trimming || (loading && !!session.step), holdToSnap: preferences.holdToSnap }}
+      >
          <div
             className={`app-shell ${draggingFile ? "file-over" : ""}`}
             onDragOver={(event) => {
@@ -340,9 +339,10 @@ export default function App() {
                   />
                </div>
                {source && (
-                  <div ref={dock} className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
+                  <div className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
                      <Timeline
                         key={source.id}
+                        step={session.step}
                         skimmer={menu ? null : skimmer}
                         previewTime={session.player.getPreviewTime}
                         document={timelineDocument}

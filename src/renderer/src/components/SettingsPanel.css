@@ -97,6 +97,7 @@
 }
 .shortcut-line {
    display: flex;
+   min-height: 1.75rem;
    align-items: center;
    gap: 1rem;
 }

@@ -118,14 +118,12 @@ export function drawWaveformDataBand({
    }
    // The peaks set the dynamics and the RMS core carries the readable shape. Peaks fade toward the band edges, so a loud passage reads as a band, not a hard rectangle.
    context.fillStyle = color;
-   const solid = context.fillStyle as unknown as string;
-   if (typeof solid === "string" && /^#([0-9a-f]{6})$/i.test(solid)) {
-      const fade = context.createLinearGradient(0, 0, 0, height);
-      fade.addColorStop(0, `${solid}6e`);
-      fade.addColorStop(0.5, solid);
-      fade.addColorStop(1, `${solid}6e`);
-      context.fillStyle = fade;
-   }
+   const fade = context.createLinearGradient(0, 0, 0, height);
+   const faint = `color-mix(in srgb, ${color} 43%, transparent)`;
+   fade.addColorStop(0, faint);
+   fade.addColorStop(0.5, color);
+   fade.addColorStop(1, faint);
+   context.fillStyle = fade;
    context.globalAlpha = alpha * 0.55;
    context.fill(peaks);
    context.globalAlpha = alpha;
@@ -144,7 +142,8 @@ export function drawWaveformDataBand({
          context.globalCompositeOperation = "destination-out";
          context.globalAlpha = 1;
          context.fillStyle = erase;
-         context.fillRect(start, 0, end - start, height);
+         // Whole columns, or a sliver of the last one survives as a bright line.
+         context.fillRect(start, 0, Math.ceil(end) - start, height);
          context.globalCompositeOperation = "source-over";
       }
    }
