@@ -84,7 +84,7 @@ function paint(): void {
          }
       }
       const bitmap = canvas.transferToImageBitmap();
-      port.postMessage({ id, view, bitmap }, [bitmap]);
+      port.postMessage({ id, view, bitmap, audio: seconds > 0 || priorityFrames.length > 0 }, [bitmap]);
    }
    if (active || priorityActive) schedule();
 }

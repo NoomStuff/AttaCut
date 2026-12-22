@@ -17,7 +17,7 @@ import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
 import type { Waveform } from "../lib/waveform";
-import type { WaveformView } from "../lib/waveform-renderer";
+import type { WaveformView, WaveformWindow } from "../lib/waveform-renderer";
 import { faCaretLeft, faCaretRight, faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -659,6 +659,7 @@ export function Timeline({
                   width={viewportWidth}
                   dragging={dragging}
                   drawEdge={drawEdge}
+                  duration={duration}
                />
             )}
          </div>
@@ -866,9 +867,11 @@ function TimelineWaveform({
    width,
    dragging,
    drawEdge,
+   duration,
    selectedId,
 }: {
    selectedId: string | null;
+   duration: number;
    waveform: Waveform;
    clips: Clip[];
    from: number;
@@ -887,18 +890,28 @@ function TimelineWaveform({
    const columns = Math.ceil(width * ratio) + 2 * margin + 1;
    const inset = (2 * ratio) / px;
    const corner = 11 * ratio;
+   const shapes = clips.flatMap((clip, index) => {
+      const side = dragging?.id === clip.id ? dragging.side : null;
+      // Starts under the outline, so it never shows past the clip's rounded corners.
+      const from = (side === "start" ? drawEdge : clip.start) + inset;
+      const to = (side === "end" ? drawEdge : clip.end) - inset;
+      if (to <= from) return [];
+      // A dragged side is drawn up to its neighbor and cut at the handle, so the audio keeps up with the pointer.
+      const reach = {
+         from: side === "start" ? (clips[index - 1]?.end ?? 0) : from,
+         to: side === "end" ? (clips[index + 1]?.start ?? duration) : to,
+      };
+      return [{ clip, side, from, to, reach }];
+   });
    const view: WaveformView = {
       start: first,
       pixelsPerSecond: px,
       width: columns,
       height: Math.round(36 * ratio),
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-      bands: clips.flatMap((clip) => {
-         // Starts under the outline, so it never shows past the clip's rounded corners.
-         const clipStart = (dragging?.id === clip.id && dragging.side === "start" ? drawEdge : clip.start) + inset;
-         const clipEnd = (dragging?.id === clip.id && dragging.side === "end" ? drawEdge : clip.end) - inset;
-         const start = Math.max(first / px, clipStart);
-         const end = Math.min((first + columns) / px, clipEnd);
+      bands: shapes.flatMap(({ clip, side, reach }) => {
+         const start = Math.max(first / px, reach.from);
+         const end = Math.min((first + columns) / px, reach.to);
          if (end <= start) return [];
          return [
             {
@@ -906,7 +919,7 @@ function TimelineWaveform({
                to: end,
                left: start * px - first,
                width: (end - start) * px,
-               corners: [start === clipStart ? corner : 0, end === clipEnd ? corner : 0],
+               corners: [start === reach.from && side !== "start" ? corner : 0, end === reach.to && side !== "end" ? corner : 0],
                color: `oklch(from ${clipColor(clip.color)} var(${clip.id === selectedId ? "--clip-wave-selected" : "--clip-wave"}))`,
                // Keep the reveal visible when hours of recording fit on screen.
                fadeSeconds: (32 * ratio) / px,
@@ -914,8 +927,9 @@ function TimelineWaveform({
          ];
       }),
    };
-   const latest = useRef({ view, window: { from, pixelsPerSecond } });
-   latest.current = { view, window: { from, pixelsPerSecond } };
+   const place: WaveformWindow = { from, pixelsPerSecond, width, clips: shapes.map(({ from, to }) => ({ from, to, corners: [corner, corner] })) };
+   const latest = useRef({ view, window: place });
+   latest.current = { view, window: place };
    useLayoutEffect(() => waveform.attach(canvas.current!, latest.current.view, latest.current.window), [waveform]);
    useLayoutEffect(() => waveform.update(canvas.current!, latest.current.view, latest.current.window));
    return (

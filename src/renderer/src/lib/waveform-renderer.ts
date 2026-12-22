@@ -1,3 +1,5 @@
+import { cutToClips } from "./waveform-cut";
+
 /** One picture of the waveform. Everything is in device pixels, on a grid that starts at the start of the video. */
 export interface WaveformView {
    /** The first pixel column drawn. Whole numbers keep each column on the same slice of audio while panning. */
@@ -8,13 +10,15 @@ export interface WaveformView {
    bands: WaveformBand[];
    reducedMotion?: boolean;
 }
-export interface WaveformBand {
+export interface ClipShape {
    from: number;
    to: number;
+   /** Corner radii in device pixels at the start and end, so loud audio stays inside a rounded clip. */
+   corners: [number, number];
+}
+export interface WaveformBand extends ClipShape {
    left: number;
    width: number;
-   /** Corner radii in pixels at the start and end, so loud audio stays inside a rounded clip. */
-   corners: [number, number];
    color: string;
    fadeSeconds: number;
 }
@@ -28,11 +32,16 @@ export interface WaveformPicture {
    id: number;
    view: WaveformView;
    bitmap: ImageBitmap;
+   /** False until some audio has been read, so the picture is blank. */
+   audio: boolean;
 }
 /** The part of the timeline on screen, in seconds and CSS pixels. */
 export interface WaveformWindow {
    from: number;
    pixelsPerSecond: number;
+   width: number;
+   /** The clips as they are now. During a drag the picture reaches past them. */
+   clips: ClipShape[];
 }
 interface Entry {
    id: number;
@@ -50,6 +59,7 @@ export class WaveformRenderer {
    private views = new Map<HTMLCanvasElement, Entry>();
    private observer: MutationObserver;
    private colors = new Map<string, string>();
+   private audible = false;
    constructor(duration: number, failed: () => void) {
       this.worker.onerror = () => failed();
       this.worker.onmessage = ({ data }: MessageEvent<WaveformPicture>) => this.show(data);
@@ -116,7 +126,7 @@ export class WaveformRenderer {
       entry.view = view;
       this.sendView(canvas, entry);
    }
-   private show({ id, view, bitmap }: WaveformPicture): void {
+   private show({ id, view, bitmap, audio }: WaveformPicture): void {
       const found = [...this.views].find(([, entry]) => entry.id === id);
       if (!found) return bitmap.close();
       const [canvas, entry] = found;
@@ -125,16 +135,23 @@ export class WaveformRenderer {
       entry.context.transferFromImageBitmap(bitmap);
       entry.shown = view;
       this.place(canvas, entry);
+      // A finished waveform is drawn at once when its video returns. A new one fades in with its first audio.
+      if (audio && !this.audible) {
+         this.audible = true;
+         if (!view.reducedMotion) canvas.animate({ opacity: [0, 1] }, { duration: 280, easing: "ease-out" });
+      }
    }
    /** Pictures arrive a frame late, so the last one is moved and stretched to where the clips are now. */
-   private place(canvas: HTMLCanvasElement, { shown, window: { from, pixelsPerSecond } }: Entry): void {
+   private place(canvas: HTMLCanvasElement, { shown, window }: Entry): void {
       if (!shown) return;
+      const { from, pixelsPerSecond } = window;
       const ratio = devicePixelRatio || 1;
       const scale = (pixelsPerSecond * ratio) / shown.pixelsPerSecond;
       const settled = Math.abs(scale - 1) < 1e-6;
       const left = shown.start * scale - from * pixelsPerSecond * ratio;
       canvas.style.width = `${shown.width / ratio}px`;
       canvas.style.transform = `translateX(${(settled ? Math.round(left) : left) / ratio}px) scaleX(${settled ? 1 : scale})`;
+      canvas.parentElement!.style.clipPath = cutToClips(shown, window, ratio) ?? "";
    }
    dispose(): void {
       this.observer.disconnect();
