@@ -10,6 +10,9 @@
    touch-action: none;
    /* The top inset lets the drag readout float above the ruler without clipping. */
    clip-path: inset(-26px 0 -24px);
+   /* The edge fade would otherwise cut off everything outside the box, that readout included. */
+   -webkit-mask-clip: no-clip;
+   mask-clip: no-clip;
 }
 /* One shared canvas keeps long clip lists from competing with video playback for canvas textures. */
 .clip-waveform {

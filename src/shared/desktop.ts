@@ -46,8 +46,6 @@ export interface DesktopApi {
    folderNeighbors(path: string, warm: boolean): Promise<FolderNeighbors>;
    /** A still of the frame at `time` as a data URL, when one is stored or is being made. The open video gets a first-frame one made, and so does any other with `make`. */
    thumbnail(path: string, time?: number, make?: boolean): Promise<string | null>;
-   /** A small picture of the open video at `time` as a data URL, for skimming. Never written to disk. */
-   still(sourceId: string, time: number, width: number): Promise<string | null>;
    /** Makes a still of the frame the open video is left on, which it reopens with. */
    keepStill(sourceId: string, time: number): Promise<void>;
    openProject(path: string): Promise<{ source: MediaSource; session: SavedSession } | null>;

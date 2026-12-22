@@ -16,6 +16,7 @@ import type { WaveformChunk, WaveformResult } from "./media/waveform.ts";
 import { detectBlack, detectSceneCuts, detectSilence } from "./media/scenes";
 import { mediaCore } from "./media/core.ts";
 import { badRequest, streamOperation } from "./media/serve.ts";
+import { skimLimit } from "../shared/media.ts";
 
 /** Keeps a source's snapshot alive while the session or an export still reads it. */
 class Protection {
@@ -118,16 +119,6 @@ export class SourceSession {
       this.signal.throwIfAborted();
       return index;
    }
-   async still(id: string, time: number, width: number): Promise<string | null> {
-      const source = this.get(id);
-      const chunks: Buffer[] = [];
-      await mediaCore.call(
-         "thumbnail",
-         { path: readPath(source), seconds: time, width },
-         { signal: this.signal, onChunk: (chunk) => void chunks.push(Buffer.from(chunk.data)) }
-      );
-      return chunks.length ? `data:image/jpeg;base64,${Buffer.concat(chunks).toString("base64")}` : null;
-   }
    private async frameTimes(id: string, times: number[]): Promise<number[]> {
       const source = this.get(id);
       const { frames } = await this.frames(id);
@@ -178,6 +169,7 @@ export class SourceSession {
    }
    /**
     * `media://video/<id>?from=<ticks>&mode=copy|encode` streams packets for the player's decoder;
+    * `media://skim/<id>?times=<ticks>&mode=copy|encode&exact=1&height=<pixels>` streams single pictures for skimming;
     * `media://audio/<id>?from=<seconds>&tracks=<indices>&tempo=<rate>` streams its mixed audio.
     */
    serve(url: URL, request: AbortSignal): Response {
@@ -189,12 +181,29 @@ export class SourceSession {
          const value = Number(url.searchParams.get(name) ?? fallback);
          return Number.isFinite(value) ? value : fallback;
       };
+      const mode = url.searchParams.get("mode") === "encode" ? "encode" : "copy";
       if (url.host === "video") {
-         const mode = url.searchParams.get("mode") === "encode" ? "encode" : "copy";
          return streamOperation(
             mediaCore,
             "play",
             { path: readPath(source), stream: source.primaryVideoIndex, from: Math.round(number("from", 0)) + source.clock.origin, mode },
+            signal
+         );
+      }
+      if (url.host === "skim") {
+         const times = (url.searchParams.get("times") ?? "").split(",").filter(Boolean).map(Number);
+         if (!times.length || times.length > skimLimit || !times.every(Number.isFinite)) return badRequest("Unsupported times.");
+         return streamOperation(
+            mediaCore,
+            "skim",
+            {
+               path: readPath(source),
+               stream: source.primaryVideoIndex,
+               times: times.map((time) => Math.round(time) + source.clock.origin),
+               mode,
+               exact: url.searchParams.get("exact") === "1",
+               maxHeight: Math.max(64, Math.min(1080, Math.round(number("height", 1080)))),
+            },
             signal
          );
       }

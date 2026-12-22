@@ -17,7 +17,6 @@ export const ipcRequestSchemas = {
    "source:neighbors": z.object({ path: z.string().min(1), warm: z.boolean() }),
    "source:thumbnail": z.object({ path: z.string().min(1), time: z.number().finite().nonnegative(), make: z.boolean() }),
    "source:keep-still": z.object({ sourceId: z.string(), time: z.number().finite().nonnegative() }),
-   "source:still": z.object({ sourceId: z.string(), time: z.number().finite().nonnegative(), width: z.number().int().min(64).max(1280) }),
    "project:open": z.string().min(1),
    "project:peek": z.string().min(1),
    "recent:list": z.void(),

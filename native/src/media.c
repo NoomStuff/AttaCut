@@ -10,7 +10,17 @@ static void *grow(void *data, size_t size) {
    return next;
 }
 
-AVFormatContext *open_source_quiet(Request *request, const char *path, int *error) {
+/** MP4 and Matroska headers carry everything packet reads need, unless a stream leaves its size or codec out. */
+static bool header_describes(const AVFormatContext *format) {
+   if (!strstr(format->iformat->name, "mov") && !strstr(format->iformat->name, "matroska")) return false;
+   for (unsigned i = 0; i < format->nb_streams; i++) {
+      const AVCodecParameters *p = format->streams[i]->codecpar;
+      if (p->codec_type == AVMEDIA_TYPE_VIDEO && (p->codec_id == AV_CODEC_ID_NONE || p->width <= 0)) return false;
+   }
+   return format->nb_streams > 0;
+}
+
+static AVFormatContext *open_format(Request *request, const char *path, bool packets, int *error) {
    AVFormatContext *format = avformat_alloc_context();
    if (!format) {
       *error = AVERROR(ENOMEM);
@@ -29,7 +39,7 @@ AVFormatContext *open_source_quiet(Request *request, const char *path, int *erro
       *error = code;
       return NULL;
    }
-   code = avformat_find_stream_info(format, NULL);
+   if (!packets || !header_describes(format)) code = avformat_find_stream_info(format, NULL);
    if (code < 0) {
       avformat_close_input(&format);
       *error = code;
@@ -39,9 +49,11 @@ AVFormatContext *open_source_quiet(Request *request, const char *path, int *erro
    return format;
 }
 
-AVFormatContext *open_source(Request *request, const char *path) {
+AVFormatContext *open_source_quiet(Request *request, const char *path, int *error) { return open_format(request, path, false, error); }
+
+static AVFormatContext *open_or_report(Request *request, const char *path, bool packets) {
    int error = 0;
-   AVFormatContext *format = open_source_quiet(request, path, &error);
+   AVFormatContext *format = open_format(request, path, packets, &error);
    if (!format) {
       if (request_cancelled(request)) send_error(request, "Cancelled");
       else if (error == AVERROR(ENOENT)) send_error(request, "The video file is missing.");
@@ -50,6 +62,10 @@ AVFormatContext *open_source(Request *request, const char *path) {
    }
    return format;
 }
+
+AVFormatContext *open_source(Request *request, const char *path) { return open_or_report(request, path, false); }
+
+AVFormatContext *open_packets(Request *request, const char *path) { return open_or_report(request, path, true); }
 
 int primary_video_index(const AVFormatContext *format) {
    for (unsigned i = 0; i < format->nb_streams; i++) {

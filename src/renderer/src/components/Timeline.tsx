@@ -11,8 +11,8 @@ import { useClock } from "../playback/clock";
 import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
-import { SkimLine } from "./SkimLine";
-import type { Skimmer } from "../lib/skimmer";
+import { SkimLine } from "../skim/SkimView";
+import type { Skimmer } from "../skim/skimmer";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
@@ -763,9 +763,6 @@ export function Timeline({
             {ruler}
             {keyframeLayer}
             {track}
-            {skimmer && (
-               <SkimLine viewport={viewport} skimmer={skimmer} start={drawn.start} length={drawn.length} duration={duration} disabled={playing || !!dragging} />
-            )}
             <TimelinePlayhead
                clock={clock}
                duration={duration}
@@ -798,6 +795,18 @@ export function Timeline({
                   );
                })()}
          </div>
+         {skimmer && (
+            <SkimLine
+               viewport={viewport}
+               skimmer={skimmer}
+               start={drawn.start}
+               length={drawn.length}
+               width={viewportWidth}
+               disabled={playing || !!dragging}
+               timeAt={scrubTarget}
+               playhead={clock.get}
+            />
+         )}
          <div className="timeline-handle-directions" aria-hidden="true">
             {visible.clips.flatMap((clip) =>
                (["start", "end"] as const).map((side) => {

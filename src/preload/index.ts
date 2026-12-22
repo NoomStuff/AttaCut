@@ -30,7 +30,6 @@ const api: DesktopApi = {
    folderNeighbors: (path, warm) => invoke("source:neighbors", { path, warm }),
    thumbnail: (path, time = 0, make = false) => invoke("source:thumbnail", { path, time, make }),
    keepStill: (sourceId, time) => invoke("source:keep-still", { sourceId, time }),
-   still: (sourceId, time, width) => invoke("source:still", { sourceId, time, width }),
    openProject: (path) => invoke("project:open", path),
    peekProject: (path) => invoke("project:peek", path),
    recentFiles: () => invoke("recent:list"),

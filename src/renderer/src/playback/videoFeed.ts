@@ -1,7 +1,7 @@
 import { readChunks } from "./wire";
 
 export type FeedMode = "copy" | "encode";
-interface PlayChunk {
+export interface PlayChunk {
    config?: { codec: string; width: number; height: number };
    /** [pts, duration, key, size] per packet, pts in absolute stream ticks. */
    packets: [number, number, number, number][];

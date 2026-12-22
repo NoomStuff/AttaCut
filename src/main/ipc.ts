@@ -219,7 +219,6 @@ export function registerIpc({
    handle("source:keep-still", ({ sourceId, time }) => {
       void thumbnails.keep(getSource(sourceId), time).catch(() => undefined);
    });
-   handle("source:still", ({ sourceId, time, width }) => sourceSession.still(sourceId, time, width));
    handle("project:peek", async (path) => {
       const { session } = await readProject(path);
       return { path: session.path, clips: session.clips, selectedId: session.selectedId, duration: session.duration ?? null };

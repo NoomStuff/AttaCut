@@ -20,33 +20,16 @@ function keepFinished(key: string, renderer: WaveformRenderer, buckets: number):
       used -= entry.buckets;
    }
 }
-function dropFinished(): void {
-   for (const entry of finished.values()) entry.renderer.dispose();
-   finished.clear();
-}
 
 /** Min/max audio peaks for the timeline waveform. Decoding starts once the first frame shows and streams peak ranges as they finish. */
-export function useWaveform({
-   source,
-   enabled,
-   audioIndices,
-   video,
-}: {
-   source: MediaSource | null;
-   enabled: boolean;
-   audioIndices: number[];
-   video: VideoPlayer;
-}): Waveform | null {
+export function useWaveform({ source, audioIndices, video }: { source: MediaSource | null; audioIndices: number[]; video: VideoPlayer }): Waveform | null {
    const [waveformState, setWaveformState] = useState<{ signature: string; value: Waveform } | null>(null);
    const tracks = [...audioIndices].sort((a, b) => a - b).join(",");
    const signature = source && tracks && source.duration > 0 ? `${source.id}:${tracks}` : null;
    const selection = source && tracks ? JSON.stringify([source.path, source.size, source.modified, tracks]) : null;
    useEffect(() => {
-      if (!enabled) dropFinished();
-   }, [enabled]);
-   useEffect(() => {
       const setWaveform = (value: Waveform | null) => setWaveformState(value && signature ? { signature, value } : null);
-      if (!signature || !selection || !source || !enabled) {
+      if (!signature || !selection || !source) {
          setWaveform(null);
          return;
       }
@@ -128,6 +111,6 @@ export function useWaveform({
          video.removeEventListener("loadeddata", ready);
          if (started) void window.desktop.cancelWaveform(requestId).catch(() => undefined);
       };
-   }, [source, enabled, signature, selection, tracks, video]);
-   return enabled && waveformState?.signature === signature ? waveformState.value : null;
+   }, [source, signature, selection, tracks, video]);
+   return waveformState?.signature === signature ? waveformState.value : null;
 }

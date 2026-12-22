@@ -1,0 +1,58 @@
+.skim-frame {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   object-fit: contain;
+   pointer-events: none;
+   opacity: 0;
+   transition: opacity 140ms ease-out;
+}
+.skim-frame.showing {
+   opacity: 1;
+   transition-duration: 70ms;
+}
+.skim-frame.instant {
+   transition: none;
+}
+/* Zero wide and moved with a transform, so following the pointer never lays out the timeline. Outside the viewport, whose
+   edges fade when zoomed in. */
+.skim-line {
+   position: absolute;
+   top: 10px;
+   bottom: 0;
+   left: 0;
+   width: 0;
+   z-index: 9;
+   pointer-events: none;
+   visibility: hidden;
+}
+.skim-line.active {
+   visibility: visible;
+}
+.skim-line > i {
+   position: absolute;
+   top: 18px;
+   bottom: 2px;
+   left: -1px;
+   width: 2px;
+   border-radius: 1px;
+   background: var(--accent);
+}
+.skim-line > time {
+   position: absolute;
+   top: -20px;
+   left: 0;
+   transform: translateX(calc(-50% + var(--nudge, 0px)));
+   padding: 2px 8px;
+   border-radius: 5px;
+   background: var(--accent);
+   color: var(--accent-text);
+   font-size: 0.625rem;
+   font-variant-numeric: tabular-nums;
+   white-space: nowrap;
+}
+/* The playhead steps back while the pointer leads. */
+.timeline-viewport[data-skimming] .playhead {
+   opacity: 0.45;
+}

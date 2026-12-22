@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams } from "../../shared/media";
 import { minClipLength } from "./editor/model";
@@ -26,7 +26,7 @@ import { EmptyState } from "./components/EmptyState";
 import { CommandPalette } from "./components/CommandPalette";
 import type { ExportDraft } from "./export/useExport";
 import type { HelpTab } from "./components/HelpPanel";
-import { Skimmer } from "./lib/skimmer";
+import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { useKeyframes } from "./lib/keyframes";
 import { useWaveform } from "./lib/waveform";
@@ -169,8 +169,8 @@ export default function App() {
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
-   const waveform = useWaveform({ source, enabled: preferences.waveform, audioIndices, video });
-   const skimmer = useMemo(() => (source && preferences.skimming ? new Skimmer(source) : null), [source, preferences.skimming]);
+   const waveform = useWaveform({ source, audioIndices, video });
+   const skimmer = useSkimmer(source, video, preferences.skimming);
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
    const closePanel = () => setPanel((current) => (current === panel ? null : current));
@@ -359,7 +359,7 @@ export default function App() {
                         snapping={snapping}
                         playing={playing || playWhenReady}
                         trimAnimating={trimAnimating}
-                        waveform={preferences.waveform ? waveform : null}
+                        waveform={waveform}
                         onSelect={(id) => remember(editor.document.clips.find((item) => item.id === id))}
                         onCommit={commit}
                         onSeek={seek}

@@ -13,7 +13,6 @@ import {
    faForward,
    faArrowPointer,
    faHeadphones,
-   faWaveSquare,
    faFilePen,
    faFileVideo,
 } from "@fortawesome/free-solid-svg-icons";
@@ -154,13 +153,6 @@ export function SettingsPanel({
                         description="Play a short snippet of audio while you scrub or step through a paused video."
                         checked={preferences.audioScrub}
                         onChange={(audioScrub) => onChange({ ...preferences, audioScrub })}
-                     />
-                     <Toggle
-                        icon={faWaveSquare}
-                        label="Timeline waveform"
-                        description="Show the audio waveform of the playing track inside clips."
-                        checked={preferences.waveform}
-                        onChange={(waveform) => onChange({ ...preferences, waveform })}
                      />
                      <Toggle
                         icon={faArrowPointer}

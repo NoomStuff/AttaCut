@@ -123,3 +123,5 @@ export const waveformSampleRate = 16000;
 export function waveformResolution(duration: number): number {
    return waveformLevels.find((rate) => Math.ceil(duration * rate) <= 8_000_000) ?? 0;
 }
+/** Pictures one skimming request can ask for. */
+export const skimLimit = 128;
