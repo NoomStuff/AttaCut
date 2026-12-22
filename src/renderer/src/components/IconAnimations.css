@@ -1,9 +1,9 @@
 /* Animations are keyed on the svg's data-icon attribute. Hover uses the .icon-hover class from
    useIconHover instead of :hover, so a brief pass still finishes its animation.
-   Every icon uses the same curve and starts from its resting pose, so none jumps on the first frame.
-   Durations differ with how far each icon moves, so they all travel at a similar speed. */
+   Every icon starts from its resting pose, so none jumps on the first frame.
+   The curve applies between keyframes: it leaves fast and overshoots, so a pose is passed through instead of stopped at. */
 :root {
-   --icon-ease: cubic-bezier(0.35, 0, 0.25, 1);
+   --icon-ease: cubic-bezier(0.3, 1.2, 0.4, 1);
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
@@ -25,16 +25,13 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="plus"] {
-   animation: icon-plus 320ms var(--icon-ease);
+   animation: icon-plus 460ms var(--ease-spring);
 }
 @keyframes icon-plus {
-   0% {
-      transform: none;
+   from {
+      transform: rotate(0);
    }
-   50% {
-      transform: rotate(60deg) scale(1.18);
-   }
-   100% {
+   to {
       transform: rotate(90deg);
    }
 }
@@ -112,20 +109,16 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="arrow-up-fro
 }
 @keyframes icon-launch {
    0% {
-      transform: translateY(0);
+      transform: none;
    }
-   20% {
-      transform: translateY(1px) scale(0.95, 1.05);
+   25% {
+      transform: translateY(1px) scale(1.08, 0.88);
    }
-   60% {
-      transform: translateY(-4px) scale(1.1, 0.9);
+   55% {
+      transform: translateY(-3px) scale(0.94, 1.1);
    }
-   90% {
-      transform: translateY(1px) scale(0.95, 1.05);
-   }
-
    100% {
-      transform: translateY(0) scale(1, 1);
+      transform: none;
    }
 }
 
@@ -145,17 +138,16 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="arrow-right"
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="play"] {
-   animation: icon-play 240ms var(--icon-ease);
+   animation: icon-play 320ms;
 }
 @keyframes icon-play {
    0% {
       transform: none;
+      animation-timing-function: ease-out;
    }
    35% {
-      transform: scale(1.18, 0.84);
-   }
-   70% {
-      transform: scale(0.96, 1.04);
+      transform: scale(1.2, 0.8);
+      animation-timing-function: var(--ease-spring);
    }
    100% {
       transform: none;
@@ -163,17 +155,16 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="play"] {
 }
 
 button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="pause"] {
-   animation: icon-pause 240ms var(--icon-ease);
+   animation: icon-pause 320ms;
 }
 @keyframes icon-pause {
    0% {
       transform: none;
+      animation-timing-function: ease-out;
    }
    35% {
-      transform: scale(0.84, 1.18);
-   }
-   70% {
-      transform: scale(1.04, 0.96);
+      transform: scale(0.8, 1.2);
+      animation-timing-function: var(--ease-spring);
    }
    100% {
       transform: none;

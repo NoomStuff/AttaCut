@@ -73,6 +73,8 @@ export interface Command {
    checked?: () => boolean;
    enabled: () => boolean;
    run: () => void;
+   /** Replaces `run` for a held key. Returns what to do once the key lifts, or once the window loses focus. */
+   press?: () => () => void;
 }
 /** Availability and execution resolve the same current action, including after another edit. */
 export function resolvedCommand(resolve: () => (() => void) | undefined): Command {
@@ -97,6 +99,8 @@ export const CommandContext = createContext<{
    commands: Commands;
    overrides: Record<string, string[]>;
    mac: boolean;
+   /** Commands are briefly blocked during a trim or a step to the next video. Buttons keep the look they had, so the toolbar does not blink. */
+   held?: boolean;
    holdToSnap?: "Alt" | "Shift" | "Control" | "none";
 } | null>(null);
 export function isCommandId(id: string): id is CommandId {
@@ -121,8 +125,10 @@ export function commandForBinding(binding: string, overrides: Record<string, str
 export function displayBindings(bindings: readonly string[], mac: boolean): string {
    return bindings.map((binding) => displayBinding(binding, mac)).join(" / ");
 }
+/** Keys are separated by spaces, as in "Ctrl Shift S". A plus sign that is itself the key stays. */
 export function displayBinding(binding: string, mac: boolean): string {
    return binding
+      .replace(/\+(?=.)/g, " ")
       .replace("Mod", mac ? "⌘" : "Ctrl")
       .replaceAll("ArrowLeft", "←")
       .replaceAll("ArrowRight", "→")
@@ -164,13 +170,19 @@ export function useCommands(
    overrides: Record<string, string[]>,
    mac: boolean,
    blocked: boolean,
-   temporaryModifier: string | false = "Alt",
-   /** Told about each command a key press ran, after it ran. Menus and buttons don't count. */
-   onShortcut?: (id: CommandId) => void
+   temporaryModifier: string | false = "Alt"
 ): void {
-   const latest = useRef({ commands, overrides, mac, blocked, temporaryModifier, onShortcut });
-   latest.current = { commands, overrides, mac, blocked, temporaryModifier, onShortcut };
+   const latest = useRef({ commands, overrides, mac, blocked, temporaryModifier });
+   latest.current = { commands, overrides, mac, blocked, temporaryModifier };
    useEffect(() => {
+      let held: { code: string; release: () => void } | null = null;
+      const letGo = () => {
+         held?.release();
+         held = null;
+      };
+      const keyup = (event: KeyboardEvent) => {
+         if (event.code === held?.code) letGo();
+      };
       const execute = (id: string, resolved?: () => void) => {
          // A dialog's open attribute clears as soon as it dismisses, while its exit fade still renders.
          if (!isCommandId(id) || latest.current.blocked || document.querySelector('dialog[open], [data-editor-shortcuts="blocked"]')) return;
@@ -224,13 +236,23 @@ export function useCommands(
          if (!keyboardMode() && target instanceof HTMLElement && target.closest("button")) target.blur();
          const definition = commandDefinitions[id];
          if (event.repeat && !("repeat" in definition && definition.repeat)) return;
-         execute(id, action);
-         latest.current.onShortcut?.(id);
+         const { press } = command;
+         if (press)
+            execute(id, () => {
+               letGo();
+               held = { code: event.code, release: press() };
+            });
+         else execute(id, action);
       };
       window.addEventListener("keydown", handler);
+      window.addEventListener("keyup", keyup);
+      window.addEventListener("blur", letGo);
       const unsubscribe = window.desktop.onCommand(execute);
       return () => {
+         letGo();
          window.removeEventListener("keydown", handler);
+         window.removeEventListener("keyup", keyup);
+         window.removeEventListener("blur", letGo);
          unsubscribe();
       };
    }, []);

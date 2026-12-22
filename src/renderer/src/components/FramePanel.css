@@ -7,7 +7,7 @@
    height: 4.125rem;
    object-fit: contain;
    background: var(--preview-background);
-   border-radius: var(--radius-control);
+   border-radius: var(--radius-item);
 }
 .frame-preview-row {
    display: flex;

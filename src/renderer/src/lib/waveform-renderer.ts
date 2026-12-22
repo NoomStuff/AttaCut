@@ -1,12 +1,22 @@
+import { cutToClips } from "./waveform-cut";
+
+/** One picture of the waveform. Everything is in device pixels, on a grid that starts at the start of the video. */
 export interface WaveformView {
+   /** The first pixel column drawn. Whole numbers keep each column on the same slice of audio while panning. */
+   start: number;
+   pixelsPerSecond: number;
    width: number;
    height: number;
    bands: WaveformBand[];
    reducedMotion?: boolean;
 }
-export interface WaveformBand {
+export interface ClipShape {
    from: number;
    to: number;
+   /** Corner radii in device pixels at the start and end, so loud audio stays inside a rounded clip. */
+   corners: [number, number];
+}
+export interface WaveformBand extends ClipShape {
    left: number;
    width: number;
    color: string;
@@ -16,25 +26,48 @@ export type WaveformMessage =
    | { type: "init"; duration: number }
    | { type: "peaks"; offset: number; peaks: Uint8Array; priority?: boolean; instant?: boolean }
    | { type: "complete" }
-   | { type: "attach"; id: number; canvas: OffscreenCanvas; view: WaveformView }
    | { type: "view"; id: number; view: WaveformView }
    | { type: "remove"; id: number };
+export interface WaveformPicture {
+   id: number;
+   view: WaveformView;
+   bitmap: ImageBitmap;
+   /** False until some audio has been read, so the picture is blank. */
+   audio: boolean;
+}
+/** The part of the timeline on screen, in seconds and CSS pixels. */
+export interface WaveformWindow {
+   from: number;
+   pixelsPerSecond: number;
+   width: number;
+   /** The clips as they are now. During a drag the picture reaches past them. */
+   clips: ClipShape[];
+}
+interface Mounted {
+   id: number;
+   view: WaveformView;
+   signature: string;
+   window: WaveformWindow;
+}
 
-/** Peaks and pixels belong to a worker. React only holds this stable handle. */
+/** Peaks and pixels belong to a worker. React only holds this stable handle, which keeps its canvas so a returning video has its waveform at once. */
 export class WaveformRenderer {
    private worker = new Worker(new URL("./waveform-render-worker.ts", import.meta.url), { type: "module" });
    private sequence = 0;
-   private views = new Map<HTMLCanvasElement, { id: number; view: WaveformView; signature: string }>();
+   private canvas = document.createElement("canvas");
+   private context = this.canvas.getContext("bitmaprenderer")!;
+   private mounted: Mounted | null = null;
+   private shown: WaveformView | null = null;
    private observer: MutationObserver;
    private colors = new Map<string, string>();
+   private audible = false;
    constructor(duration: number, failed: () => void) {
       this.worker.onerror = () => failed();
+      this.worker.onmessage = ({ data }: MessageEvent<WaveformPicture>) => this.show(data);
       this.send({ type: "init", duration });
       this.observer = new MutationObserver(() => {
          this.colors.clear();
-         for (const [canvas, entry] of this.views) {
-            this.sendView(canvas, entry);
-         }
+         this.sendView();
       });
       this.observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme"] });
    }
@@ -48,45 +81,75 @@ export class WaveformRenderer {
    complete(): void {
       this.send({ type: "complete" });
    }
-   private resolveView(canvas: HTMLCanvasElement, view: WaveformView): WaveformView {
+   private resolveView(view: WaveformView): WaveformView {
       return {
          ...view,
          bands: view.bands.map((band) => {
             let color = this.colors.get(band.color);
             if (!color) {
-               canvas.style.color = band.color;
-               color = getComputedStyle(canvas).color;
+               this.canvas.style.color = band.color;
+               color = getComputedStyle(this.canvas).color;
                this.colors.set(band.color, color);
             }
             return { ...band, color };
          }),
       };
    }
-   private sendView(canvas: HTMLCanvasElement, entry: { id: number; view: WaveformView }): void {
-      this.send({ type: "view", id: entry.id, view: this.resolveView(canvas, entry.view) });
+   private sendView(): void {
+      if (this.mounted) this.send({ type: "view", id: this.mounted.id, view: this.resolveView(this.mounted.view) });
    }
-   attach(canvas: HTMLCanvasElement, view: WaveformView): () => void {
-      const id = ++this.sequence;
-      const offscreen = canvas.transferControlToOffscreen();
-      this.views.set(canvas, { id, view, signature: JSON.stringify(view) });
-      this.send({ type: "attach", id, canvas: offscreen, view: this.resolveView(canvas, view) }, [offscreen]);
+   attach(container: HTMLElement, view: WaveformView, window: WaveformWindow): () => void {
+      const mounted = { id: ++this.sequence, view, signature: JSON.stringify(view), window };
+      this.mounted = mounted;
+      container.append(this.canvas);
+      this.place();
+      this.sendView();
       return () => {
-         this.views.delete(canvas);
-         this.send({ type: "remove", id });
+         this.send({ type: "remove", id: mounted.id });
+         if (this.mounted !== mounted) return;
+         this.mounted = null;
+         this.canvas.remove();
       };
    }
-   update(canvas: HTMLCanvasElement, view: WaveformView): void {
-      const entry = this.views.get(canvas);
-      if (!entry) return;
+   update(view: WaveformView, window: WaveformWindow): void {
+      if (!this.mounted) return;
+      this.mounted.window = window;
+      this.place();
       const signature = JSON.stringify(view);
-      if (entry.signature === signature) return;
-      entry.signature = signature;
-      entry.view = view;
-      this.sendView(canvas, entry);
+      if (this.mounted.signature === signature) return;
+      this.mounted.signature = signature;
+      this.mounted.view = view;
+      this.sendView();
+   }
+   private show({ id, view, bitmap, audio }: WaveformPicture): void {
+      if (this.mounted?.id !== id) return bitmap.close();
+      const { canvas } = this;
+      if (canvas.width !== view.width) canvas.width = view.width;
+      if (canvas.height !== view.height) canvas.height = view.height;
+      this.context.transferFromImageBitmap(bitmap);
+      this.shown = view;
+      this.place();
+      if (audio && !this.audible) {
+         this.audible = true;
+         if (!view.reducedMotion) canvas.animate({ opacity: [0, 1] }, { duration: 280, easing: "ease-out" });
+      }
+   }
+   /** Pictures arrive a frame late, so the last one is moved and stretched to where the clips are now. */
+   private place(): void {
+      const { canvas, shown, mounted } = this;
+      if (!shown || !mounted) return;
+      const { from, pixelsPerSecond } = mounted.window;
+      const ratio = devicePixelRatio || 1;
+      const scale = (pixelsPerSecond * ratio) / shown.pixelsPerSecond;
+      const settled = Math.abs(scale - 1) < 1e-6;
+      const left = shown.start * scale - from * pixelsPerSecond * ratio;
+      canvas.style.width = `${shown.width / ratio}px`;
+      canvas.style.transform = `translateX(${(settled ? Math.round(left) : left) / ratio}px) scaleX(${settled ? 1 : scale})`;
+      canvas.parentElement!.style.clipPath = cutToClips(shown, mounted.window, ratio) ?? "";
    }
    dispose(): void {
       this.observer.disconnect();
-      this.views.clear();
+      this.mounted = null;
       this.worker.terminate();
    }
 }

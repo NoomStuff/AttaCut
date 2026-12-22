@@ -32,10 +32,10 @@ import { useKeyframes } from "./lib/keyframes";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
+import { useDockFade, useStepRunning } from "./lib/stageStep";
 import { useUpdates } from "./lib/updates";
 import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
-import { useStageNudge } from "./lib/stageStep";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFolderOpen, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 
@@ -137,7 +137,9 @@ export default function App() {
    } = session.player;
    const fullscreen = useFullscreen(!!source);
    const dock = useRef<HTMLDivElement>(null);
-   useStageNudge(session.step, dock);
+   useDockFade(session.step, dock, !loading);
+   // The loading view plays the whole push, so the pictures never change hands while the editor mounts.
+   const pushing = useStepRunning(session.step) && !!session.opening?.poster;
    const { setFullscreen } = fullscreen;
    const showLatest = useCallback(() => notices.show({ text: "You're on the latest version of AttaCut.", tone: "info" }), [notices]);
    const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: notices.error });
@@ -218,14 +220,12 @@ export default function App() {
       preferences.shortcuts,
       mac,
       !!menu,
-      preferences.holdToSnap === "none" ? false : preferences.holdToSnap === "Control" ? (mac ? "Ctrl" : "Mod") : preferences.holdToSnap,
-      // Space shows the play or pause mark over the video. The transport's own button doesn't.
-      (id) => {
-         if (id === "play") feedback.show({ kind: "play", playing: playback.get().intent !== "paused" });
-      }
+      preferences.holdToSnap === "none" ? false : preferences.holdToSnap === "Control" ? (mac ? "Ctrl" : "Mod") : preferences.holdToSnap
    );
    return (
-      <CommandContext.Provider value={{ commands, overrides: preferences.shortcuts, mac, holdToSnap: preferences.holdToSnap }}>
+      <CommandContext.Provider
+         value={{ commands, overrides: preferences.shortcuts, mac, held: editing.trimming || (loading && !!session.step), holdToSnap: preferences.holdToSnap }}
+      >
          <div
             className={`app-shell ${draggingFile ? "file-over" : ""}`}
             onDragOver={(event) => {
@@ -290,6 +290,8 @@ export default function App() {
                         keptOnly={preferences.keptOnly}
                         speed={session.player.speed}
                         onSpeed={session.player.setSpeed}
+                        boosted={session.player.boosted}
+                        onBoost={session.player.setBoosted}
                         volume={preferences.volume}
                         muted={muted}
                         audioIndices={audioIndices}
@@ -374,6 +376,7 @@ export default function App() {
                      />
                      <Transport
                         document={timelineDocument}
+                        clock={clock}
                         draftStore={dragStore}
                         source={source}
                         playing={playing || playWhenReady}
@@ -393,10 +396,14 @@ export default function App() {
                      />
                   </div>
                )}
-               {(loading || !ready) && (
-                  <div className="loading-overlay" role="status" aria-label={loading ? "Opening video" : "Starting"}>
-                     {loading ? (
-                        <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} />
+               {(loading || pushing || !ready) && (
+                  <div
+                     className={`loading-overlay${loading || !ready ? "" : " opened"}`}
+                     role="status"
+                     aria-label={loading || pushing ? "Opening video" : "Starting"}
+                  >
+                     {loading || pushing ? (
+                        <LoadingEditor opening={session.opening} step={session.step} folder={session.folder} opened={!loading} />
                      ) : (
                         <LoadingEditor label="Starting…" opening={null} />
                      )}

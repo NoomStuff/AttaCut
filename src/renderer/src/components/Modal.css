@@ -5,14 +5,16 @@
    --control-hover-background: color-mix(in srgb, var(--surface-hover) 90%, var(--text));
    --control-accent-background: color-mix(in srgb, var(--accent) 98%, transparent);
    --control-accent-hover-background: color-mix(in srgb, var(--accent-hover) 98%, transparent);
-   --panel-footer-background: color-mix(in srgb, var(--surface) 20%, transparent);
+   --panel-footer-background: color-mix(in srgb, var(--panel) 20%, transparent);
    outline: none;
    background: var(--panel-background);
    backdrop-filter: blur(16px);
    color: var(--text);
    border: 0;
    padding: 0;
-   border-radius: var(--radius-panel);
+   /* Chromium's backdrop blur bleeds past a squircle clip. */
+   border-radius: 1rem;
+   corner-shape: round;
    width: min(var(--modal-width), calc(100vw - 4rem));
    max-height: var(--modal-limit);
    box-shadow: var(--modal-shadow);
@@ -63,12 +65,12 @@
    align-items: flex-start;
    justify-content: space-between;
    gap: 1rem;
-   padding: 1.125rem 1.5rem 0.875rem;
+   padding: 1.125rem 1.5rem 1rem;
    flex-shrink: 0;
 }
 /* The glyph is smaller than its button, so the button hangs out to line the glyph up with the content. */
 .modal-header > .tooltip-host {
-   margin-right: -0.625rem;
+   margin: 0 -0.625rem 0 auto;
 }
 /* Opens inward, or the hidden tooltip would widen the dialog. */
 .modal-header .tooltip {
@@ -79,14 +81,13 @@
 .modal-header .tooltip-host:is(:hover, :focus-within) .tooltip {
    transform: none;
 }
-.modal-header > div {
-   flex: 1;
+.modal-header > div:first-child {
    min-width: 0;
 }
 .modal-header h2 {
    margin: 0;
-   font-size: 1.25rem;
-   font-weight: 600;
+   font-size: 1.5rem;
+   font-weight: 750;
    letter-spacing: -0.02em;
    line-height: var(--control-height);
 }
@@ -99,16 +100,20 @@
    position: relative;
    display: flex;
    gap: 0.125rem;
-   margin: 0 1.5rem 1.125rem;
+   padding: 0.25rem;
+   border-radius: var(--radius-control);
+   background: var(--slot);
    flex-shrink: 0;
-   box-shadow: inset 0 -1px 0 var(--line);
 }
 .modal-tabs button {
    position: relative;
-   padding: 0.625rem 0.75rem 0.75rem;
+   z-index: 1;
+   min-height: 1.75rem;
+   padding: 0 0.75rem;
    font-size: var(--font-md);
+   white-space: nowrap;
    color: var(--muted);
-   border-radius: var(--radius-control) var(--radius-control) 0 0;
+   border-radius: var(--radius-control);
    transition: color var(--fade);
 }
 .modal-tabs button:hover {
@@ -116,7 +121,11 @@
    transition-duration: 0ms;
 }
 .modal-tabs button[aria-selected="true"] {
-   color: var(--text);
+   color: var(--accent);
+}
+/* The sliding thumb answers the press. A ripple would sit on top of it while it moves. */
+:is(.modal-tabs, .segmented-control) button.pressing::after {
+   background: transparent;
 }
 :where(:root[data-keyboard]) .modal-tabs button:focus-visible {
    outline-offset: -2px;
@@ -124,11 +133,12 @@
 .tab-indicator {
    position: absolute;
    left: 0;
-   bottom: 0;
+   top: 0.25rem;
+   bottom: 0.25rem;
    width: var(--tab-width, 0);
-   height: 2px;
-   border-radius: 2px;
-   background: var(--accent);
+   border-radius: var(--radius-control);
+   background: var(--surface-raised);
+   box-shadow: var(--shadow-thumb);
    transform: translateX(var(--tab-x, 0));
    pointer-events: none;
 }
@@ -151,8 +161,8 @@
 .modal-body h3 {
    margin: 0 0 0.5rem;
    color: var(--muted);
-   font-size: var(--font-sm);
-   font-weight: 600;
+   font-size: var(--font-md);
+   font-weight: 650;
    line-height: 1.2;
 }
 .modal-body p {
@@ -186,7 +196,7 @@
    display: flex;
    flex-direction: column;
 }
-.modal-tabs + .modal-body {
+.modal-header:has(.modal-tabs) + .modal-body {
    animation: tab-in 150ms var(--ease-out);
 }
 @keyframes tab-in {
@@ -212,12 +222,10 @@
 }
 @media (prefers-reduced-transparency: reduce) {
    .modal {
-      --control-background: var(--surface-raised);
-      --control-hover-background: var(--surface-hover);
       --control-accent-background: var(--accent);
       --control-accent-hover-background: var(--accent-hover);
-      --panel-footer-background: var(--surface);
-      background: var(--surface);
+      --panel-footer-background: var(--panel);
+      background: var(--panel);
       backdrop-filter: none;
    }
    .modal::backdrop {

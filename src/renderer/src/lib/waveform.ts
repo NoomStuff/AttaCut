@@ -63,6 +63,16 @@ export function useWaveform({ source, audioIndices, video }: { source: MediaSour
          setWaveform(renderer);
          const total = Math.ceil(source.duration * rate);
          let done = 0;
+         let decoded: number | null = null;
+         // The reply can overtake the last chunks, so listen until everything it counted has arrived.
+         const finish = () => {
+            if (cancelled || decoded === null || done < decoded) return;
+            unsubscribe();
+            if (done < total) return;
+            renderer?.complete();
+            if (renderer) keepFinished(selection, renderer, total);
+            kept = true;
+         };
          unsubscribe = window.desktop.onWaveformChunk((chunk) => {
             if (cancelled || chunk.sourceId !== source.id || chunk.requestId !== requestId) return;
             if (
@@ -80,16 +90,14 @@ export function useWaveform({ source, audioIndices, video }: { source: MediaSour
             if (chunk.offset !== done) return;
             done = chunk.offset + chunk.peaks.length / 3;
             renderer?.append(chunk.offset, chunk.peaks, { instant: !!chunk.stored });
+            finish();
          });
          try {
             const result = await window.desktop.waveformStart({ sourceId: source.id, requestId, streamIndices: tracks.split(",").map(Number) });
             if (cancelled) return;
-            unsubscribe();
-            if (result?.rate === rate && result.buckets === done && done === total) {
-               renderer.complete();
-               keepFinished(selection, renderer, total);
-               kept = true;
-            }
+            if (result?.rate !== rate) return unsubscribe();
+            decoded = result.buckets;
+            finish();
          } catch {
             unsubscribe();
             // A waveform is decoration: a failed decode leaves it partial without an error.
@@ -112,5 +120,7 @@ export function useWaveform({ source, audioIndices, video }: { source: MediaSour
          if (started) void window.desktop.cancelWaveform(requestId).catch(() => undefined);
       };
    }, [source, signature, selection, tracks, video]);
-   return waveformState?.signature === signature ? waveformState.value : null;
+   if (waveformState?.signature === signature) return waveformState.value;
+   // The effect above runs a frame later, which would show the clips without their waveform.
+   return (signature && selection && finished.get(selection)?.renderer) || null;
 }

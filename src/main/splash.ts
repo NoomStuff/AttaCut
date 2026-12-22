@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
 
 const product = "AttaCut";
 const signalVariable = "ATTACUT_SPLASH_SIGNAL";
-const accent = "#9bc9f0";
+const accent = "#8cc3f2";
 
 /**
  * Fades the window content to its background with a spinner while work finishes after a close.

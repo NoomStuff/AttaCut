@@ -18,9 +18,10 @@ import type { CSSProperties } from "react";
 import type { FolderNeighbors } from "../../../shared/media";
 import type { Clip } from "../../../shared/editing";
 import { formatTime } from "../../../shared/time";
+import { ClipDetails } from "./ClipDetails";
 import { clipColor } from "../editor/colors";
 import type { OpeningEditor } from "../editor/useEditorSession";
-import { useStageNudge, useStagePush } from "../lib/stageStep";
+import { useDockFade, useStagePush } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
 import { FolderSteps } from "./FolderSteps";
 
@@ -36,6 +37,8 @@ function Control({ icon, label, className = "" }: { icon: IconDefinition; label:
 const unknownTime = "-:--.--";
 /** Opens shorter than this show no progress at all. */
 const slowOpenMs = 800;
+/** The old dock stays for this long, since most videos open sooner and go straight to the editor. */
+const dockWaitMs = 200;
 
 /**
  * Draws the editor as it will look once the file opens, with the live timeline and transport
@@ -47,18 +50,28 @@ export function LoadingEditor({
    opening,
    step = null,
    folder = null,
+   opened = false,
 }: {
    /** Shown while the app itself starts. An opening file shows its first frame when one is stored. */
    label?: string;
    opening: OpeningEditor | null;
    step?: StageStep | null;
    folder?: FolderNeighbors | null;
+   /** The editor is ready below, and only the pictures still have to finish passing. */
+   opened?: boolean;
 }) {
    const frame = useRef<HTMLDivElement>(null);
    const outgoing = useRef<HTMLCanvasElement>(null);
    const dock = useRef<HTMLDivElement>(null);
    useStagePush(step, frame, outgoing);
-   useStageNudge(step, dock);
+   const [late, setLate] = useState<StageStep | null>(null);
+   useEffect(() => {
+      if (!step || opened) return;
+      const timer = window.setTimeout(() => setLate(step), dockWaitMs);
+      return () => window.clearTimeout(timer);
+   }, [step, opened]);
+   const held = !!step && late !== step;
+   useDockFade(step, dock, !held);
    const [slow, setSlow] = useState<string | null>(null);
    const path = opening?.path;
    useEffect(() => {
@@ -81,7 +94,7 @@ export function LoadingEditor({
    const width = (clip: Clip) => `${((Math.min(clip.end, span) - Math.min(clip.start, span)) / span) * 100}%`;
    return (
       <>
-         <div className={`loading-preview${opening?.poster || step ? " framed" : ""}`}>
+         <div className={`loading-preview${opening || step ? " opening" : ""}`}>
             <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
             <div ref={frame} className="stage-frame">
                {opening?.poster && <img key={opening.poster} data-stage-poster className="stage-poster" src={opening.poster} alt="" aria-hidden="true" />}
@@ -95,7 +108,7 @@ export function LoadingEditor({
             )}
             <FolderSteps folder={folder} />
          </div>
-         <div ref={dock} className="editor-dock loading-editor-dock" aria-hidden="true">
+         <div ref={dock} className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} data-held={held || undefined} aria-hidden="true">
             <section className="timeline-section">
                <div className="timeline-viewport">
                   <div className="timeline-ruler">
@@ -123,6 +136,7 @@ export function LoadingEditor({
                            }
                         >
                            <span className="clip-number">{String(position + 1).padStart(2, "0")}</span>
+                           <span className="clip-sides" />
                            <span className="trim-handle start" />
                            <span className="trim-handle end" />
                         </div>
@@ -140,38 +154,26 @@ export function LoadingEditor({
                </div>
             </section>
             <div className="transport">
-               <div className="clip-details">
-                  {selected && (
-                     <>
-                        <span className="selected-clip-label">
-                           <i style={{ background: clipColor(selected.color) }} />
-                           {clips.length === 1 ? "Clip" : `Clip ${index + 1}`}
-                           {clips.length > 1 && <span className="muted">of {clips.length}</span>}
-                        </span>
-                        <div className="clip-boundaries">
-                           <span className="time-field">
-                              <span>Start</span>
-                              <input value={time(selected.start)} readOnly tabIndex={-1} />
-                           </span>
-                           <span className="time-field">
-                              <span>End</span>
-                              <input value={time(selected.end)} readOnly tabIndex={-1} />
-                           </span>
-                           <span className="clip-duration">
-                              <small>Duration</small>
-                              <time>{whole ? unknownTime : formatTime(selected.end - selected.start)}</time>
-                           </span>
-                        </div>
-                     </>
-                  )}
-               </div>
+               {selected ? (
+                  <ClipDetails
+                     subject={selected.id}
+                     clip={{ number: index + 1, color: clipColor(selected.color) }}
+                     total={clips.length}
+                     longest={formatTime(duration ?? 0)}
+                     start={<input value={time(selected.start)} readOnly tabIndex={-1} />}
+                     end={<input value={time(selected.end)} readOnly tabIndex={-1} />}
+                     length={whole ? unknownTime : formatTime(selected.end - selected.start)}
+                  />
+               ) : (
+                  <div />
+               )}
                <div className="playback-controls">
-                  <Control icon={faBackwardStep} label="Previous cut" />
+                  <Control icon={faBackwardStep} label="Previous cut" className="unavailable" />
                   <Control icon={faPlay} label="Play" className="play-button" />
                   <Control icon={faForwardStep} label="Next cut" />
                </div>
                <div className="transport-tools">
-                  <div className="audio-controls">
+                  <div className="audio-controls control-tray">
                      <div className="speed-picker">
                         <button type="button" className="select-trigger" aria-label="Playback speed" disabled>
                            <span>1{"\u00d7"}</span>
@@ -179,22 +181,29 @@ export function LoadingEditor({
                         </button>
                      </div>
                      {/* Slot for the audio picker, which stays mounted but disabled for single-track sources. */}
-                     <Control icon={faHeadphones} label="Preview audio tracks" />
+                     <div className="audio-picker">
+                        <button type="button" className="select-trigger unavailable" aria-label="Preview audio tracks" disabled>
+                           <span>
+                              <FontAwesomeIcon icon={faHeadphones} />
+                              <b>All</b>
+                           </span>
+                        </button>
+                     </div>
                      <Control icon={faVolumeHigh} label="Mute preview" />
                   </div>
-                  <span className="control-divider preview-tools-divider" />
                   <div className="view-controls">
-                     <div className="zoom-controls">
-                        <Control icon={faMagnifyingGlassMinus} label="Zoom out" />
+                     <div className="zoom-controls control-tray">
+                        <Control icon={faMagnifyingGlassMinus} label="Zoom out" className="unavailable" />
                         <button type="button" className="button quiet zoom-percent" disabled>
                            100%
                         </button>
                         <Control icon={faMagnifyingGlassPlus} label="Zoom in" />
                      </div>
-                     <span className="control-divider" />
-                     <Control icon={faMagnet} label="Snap to keyframes" />
-                     <Control icon={faExpand} label="Fullscreen video" />
-                     <Control icon={faSliders} label="Settings" />
+                     <div className="control-tray">
+                        <Control icon={faMagnet} label="Snap to keyframes" />
+                        <Control icon={faExpand} label="Fullscreen video" />
+                        <Control icon={faSliders} label="Settings" />
+                     </div>
                   </div>
                </div>
             </div>

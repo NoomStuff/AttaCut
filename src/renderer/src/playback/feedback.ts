@@ -13,6 +13,9 @@ export class PlayerFeedback {
    }
 }
 
+/** How long a press waits before it counts as holding, which plays at double speed. */
+export const holdMs = 350;
+
 /** Skips this close together add up in one indicator, like +2s for two presses. */
 export const skipStreakMs = 800;
 /** Skips shorter than this don't show: the playhead had nowhere to go, like back at 0:00. */
@@ -25,11 +28,11 @@ export function streakTotal(previous: { seconds: number; at: number } | null, se
    return previous && continuesStreak(previous, seconds, now) ? previous.seconds + seconds : seconds;
 }
 
-/** Signed whole seconds, with minutes past a minute: +5s, −1:05. */
+/** Signed whole seconds, with minutes past a minute: + 5, − 1:05. */
 export function formatSkip(seconds: number): string {
    const total = Math.max(1, Math.round(Math.abs(seconds)));
    const sign = seconds < 0 ? "−" : "+";
-   return total < 60 ? `${sign}${total}s` : `${sign}${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+   return total < 60 ? `${sign} ${total}` : `${sign} ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 export interface VolumeLevel {

@@ -1,11 +1,15 @@
 import { createWaveformData, drawWaveformDataBand, fillWaveformData, waveformDuration } from "./waveform-data";
-import type { WaveformMessage, WaveformView, WaveformBand } from "./waveform-renderer";
+import type { WaveformBand, WaveformMessage, WaveformPicture, WaveformView } from "./waveform-renderer";
 import { WaveformReveal } from "./waveform-reveal";
 
-const port = globalThis as unknown as { onmessage: (event: MessageEvent<WaveformMessage>) => void };
+const port = globalThis as unknown as {
+   onmessage: (event: MessageEvent<WaveformMessage>) => void;
+   postMessage: (picture: WaveformPicture, transfer: Transferable[]) => void;
+};
 let waveform: ReturnType<typeof createWaveformData> | null = null;
 const views = new Map<number, { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D; view: WaveformView; dirty: boolean }>();
 let frame: number | undefined;
+let soon: ReturnType<typeof setTimeout> | undefined;
 const reveal = new WaveformReveal();
 let paintedSeconds = -1;
 let priorityBands: { from: number; to: number; reveal: WaveformReveal }[] = [];
@@ -16,8 +20,14 @@ function schedule(): void {
    // waveform to 30fps and left it behind the timeline throughout zooms and pans.
    if (frame === undefined && views.size) frame = requestAnimationFrame(paint);
 }
+/** A moved timeline is waiting for its picture, so it skips the wait for a display frame. Views that arrive together share one. */
+function scheduleSoon(): void {
+   soon ??= setTimeout(paint);
+}
 function paint(): void {
-   frame = undefined;
+   if (frame !== undefined) cancelAnimationFrame(frame);
+   clearTimeout(soon);
+   frame = soon = undefined;
    if (!waveform) return;
    const reducedMotion = [...views.values()].every((entry) => entry.view.reducedMotion);
    const { seconds, active } = reveal.frame(performance.now(), reducedMotion);
@@ -29,7 +39,7 @@ function paint(): void {
    paintedPriority = prioritySignature;
    const before = paintedSeconds;
    paintedSeconds = seconds;
-   for (const entry of views.values()) {
+   for (const [id, entry] of views) {
       if (!entry.dirty && before === seconds && !priorityChanged) continue;
       entry.dirty = false;
       const { canvas, context, view } = entry;
@@ -38,14 +48,30 @@ function paint(): void {
       context.clearRect(0, 0, view.width, view.height);
       const draw = (band: WaveformBand, from: number, to: number, revealedSeconds: number, fadeSeconds = band.fadeSeconds) => {
          if (to <= from || revealedSeconds <= from) return;
-         const scale = band.width / (band.to - band.from);
-         const width = (to - from) * scale;
+         const scale = view.pixelsPerSecond;
+         const left = band.left + (from - band.from) * scale;
+         const right = left + (to - from) * scale;
+         const first = Math.floor(left);
+         const width = Math.ceil(right) - first;
          context.save();
-         context.translate(band.left + (from - band.from) * scale, 0);
          context.beginPath();
-         context.rect(0, 0, width, view.height);
+         const start = from === band.from ? band.corners[0] : 0;
+         const end = to === band.to ? band.corners[1] : 0;
+         context.roundRect(left, 0, right - left, view.height, [start, end, end, start]);
          context.clip();
-         drawWaveformDataBand({ context, waveform: waveform!, ...band, from, to, width, fadeSeconds, height: view.height, revealedSeconds, alpha: 0.55 });
+         context.translate(first, 0);
+         drawWaveformDataBand({
+            context,
+            waveform: waveform!,
+            color: band.color,
+            from: (view.start + first) / scale,
+            to: (view.start + first + width) / scale,
+            width,
+            fadeSeconds,
+            height: view.height,
+            revealedSeconds,
+            alpha: 0.55,
+         });
          context.restore();
       };
       // The frontier fade shows decoding moving. Once it stalls, or a region read already
@@ -57,6 +83,8 @@ function paint(): void {
             draw(band, Math.max(band.from, range.from, seconds), Math.min(band.to, range.to), range.frame.seconds, range.frame.active ? band.fadeSeconds : 0);
          }
       }
+      const bitmap = canvas.transferToImageBitmap();
+      port.postMessage({ id, view, bitmap, audio: seconds > 0 || priorityFrames.length > 0 }, [bitmap]);
    }
    if (active || priorityActive) schedule();
 }
@@ -87,20 +115,19 @@ port.onmessage = ({ data: message }) => {
    } else if (message.type === "complete" && waveform) {
       waveform.filled = 1;
       reveal.retarget(waveformDuration(waveform), performance.now());
-   } else if (message.type === "attach") {
-      // Allocate the visible strip, not the HTML canvas default of 300 by 150.
-      message.canvas.width = message.view.width;
-      message.canvas.height = message.view.height;
-      // Keep this tiny strip in software. GPU-backed worker canvases compete with
-      // video compositing; the 1,000-clip benchmark catches the resulting frame drops.
-      const context = message.canvas.getContext("2d", { willReadFrequently: true });
-      if (context) views.set(message.id, { canvas: message.canvas, context, view: message.view, dirty: true });
    } else if (message.type === "view") {
       const entry = views.get(message.id);
       if (entry) {
          entry.view = message.view;
          entry.dirty = true;
+      } else {
+         // Keep this tiny strip in software. GPU-backed worker canvases compete with
+         // video compositing; the 1,000-clip benchmark catches the resulting frame drops.
+         const canvas = new OffscreenCanvas(message.view.width, message.view.height);
+         const context = canvas.getContext("2d", { willReadFrequently: true });
+         if (context) views.set(message.id, { canvas, context, view: message.view, dirty: true });
       }
+      return scheduleSoon();
    } else if (message.type === "remove") views.delete(message.id);
    schedule();
 };

@@ -202,6 +202,7 @@
    width: 0.5rem;
    height: 0.5rem;
    border-radius: 50%;
+   corner-shape: round;
 }
 /* The body stays in block flow: a grid parent breaks the Advanced section's height animation. */
 .export-modal > .modal-body > * + * {

@@ -73,7 +73,7 @@ test("maps a higher source track, persists peaks and reuses them after restart",
                ready: document.querySelector(".player-surface").player.readyState,
                seeking: document.querySelector(".player-surface").player.seeking,
             },
-            canvases: [...document.querySelectorAll(".clip-waveform")].map((c) => [c.width, c.height]),
+            canvases: [...document.querySelectorAll(".clip-waveform > canvas")].map((c) => [c.width, c.height]),
          }))
       );
       console.log(
