@@ -3,7 +3,6 @@ import { basename, dirname, extname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Clock, MediaSource, MediaStream } from "../../shared/types.ts";
-import { secondsAt } from "../../shared/types.ts";
 import { lowerBound } from "../../shared/sorted";
 import { outputExtension } from "./formats.ts";
 import { cachePath, touchCached, writeCached } from "./cache";

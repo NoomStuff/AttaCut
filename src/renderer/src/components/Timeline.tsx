@@ -62,6 +62,9 @@ interface Drag {
 const keyframeWaveSpeed = 3200;
 const keyframeWaveMs = 380;
 
+/** Below this many clips all of them are drawn, so keyboard focus can reach a handle outside the view. */
+const alwaysDrawn = 100;
+
 export function Timeline({
    skimmer,
    document,
@@ -187,6 +190,13 @@ export function Timeline({
    const visible = draft ?? document;
    const drawnClips = useClipMotion(visible.clips, trimAnimating && drag.current === null);
    const dragging = drag.current;
+   const shownClips = useMemo(() => {
+      const clips = visible.clips.map((clip, index) => ({ clip, index }));
+      if (clips.length <= alwaysDrawn) return clips;
+      const from = drawn.start - drawn.length / 4;
+      const to = drawn.start + drawn.length * 1.25;
+      return clips.filter(({ clip }) => (clip.end >= from && clip.start <= to) || clip.id === visible.selectedId || clip.id === dragging?.id);
+   }, [visible, drawn.start, drawn.length, dragging]);
    // The playhead leaf mirrors this follower, so the edge and the playhead line cannot drift apart.
    const dragDrawTime = useSmoothValue(dragging ? visible.clips.find((clip) => clip.id === dragging.id)![dragging.side] : 0, {
       ...(dragging ? { follow: pointerSmoothingMs } : { duration: 170 }),
@@ -547,7 +557,7 @@ export function Timeline({
                   <span className="trim-handle end" />
                </div>
             ))}
-            {visible.clips.map((clip, index) => {
+            {shownClips.map(({ clip, index }) => {
                const draggingHere = dragging?.id === clip.id;
                const displayed = drawnClips[index] ?? clip;
                const start = draggingHere && dragging!.side === "start" ? drawEdge : displayed.start;
@@ -666,6 +676,7 @@ export function Timeline({
       ),
       [
          visible,
+         shownClips,
          drawnClips,
          presence,
          hoveredEdge,
@@ -815,7 +826,7 @@ export function Timeline({
                })()}
          </div>
          <div className="timeline-handle-directions" aria-hidden="true">
-            {visible.clips.flatMap((clip) =>
+            {shownClips.flatMap(({ clip }) =>
                (["start", "end"] as const).map((side) => {
                   const held = dragging?.id === clip.id && dragging.side === side;
                   const point = held ? drawEdge : clip[side];
@@ -895,7 +906,7 @@ function TimelineWaveform({
       // Starts under the outline, so it never shows past the clip's rounded corners.
       const from = (side === "start" ? drawEdge : clip.start) + inset;
       const to = (side === "end" ? drawEdge : clip.end) - inset;
-      if (to <= from) return [];
+      if (to <= from || (!side && (to * px < first || from * px > first + columns))) return [];
       // A dragged side is drawn up to its neighbor and cut at the handle, so the audio keeps up with the pointer.
       const reach = {
          from: side === "start" ? (clips[index - 1]?.end ?? 0) : from,

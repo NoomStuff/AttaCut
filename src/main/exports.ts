@@ -46,6 +46,8 @@ interface StoredPlan {
    chapters: ChapterMark[] | undefined;
    approval?: ExportApproval;
 }
+/** Each report carries every file of the job, so progress alone is sent about as often as a bar visibly moves. */
+const progressMs = 50;
 export class ExportService {
    private plans = new Map<string, StoredPlan>();
    private analyses = new Map<string, Promise<CutAnalysis>>();
@@ -59,6 +61,7 @@ export class ExportService {
    private readonly beforeItem: ((signal: AbortSignal) => Promise<void>) | undefined;
    private readonly retain: ((source: ProbedSource) => () => void) | undefined;
    private hold: (() => void) | null = null;
+   private reported = 0;
    /** `retain` keeps the source's snapshot alive while a job reads it, even after the editor moves on. */
    constructor(emit: (job: ExportJob) => void, beforeItem?: (signal: AbortSignal) => Promise<void>, retain?: (source: ProbedSource) => () => void) {
       this.emit = emit;
@@ -229,6 +232,7 @@ export class ExportService {
          const name = names[0]!;
          const first = items[0]!;
          const unsupported = cuts.filter((cut) => cut.method === "unsupported");
+         const seen = new Set<string>();
          const combined = {
             ...first,
             name,
@@ -238,7 +242,10 @@ export class ExportService {
             changes: [...new Set(cuts.flatMap((cut) => cut.changes ?? []))],
             streams: cuts
                .flatMap((cut) => cut.streams ?? [])
-               .filter((stream, index, all) => all.findIndex((item) => item.index === stream.index && item.action === stream.action) === index),
+               .filter(({ index, action }) => {
+                  const key = `${index}:${action}`;
+                  return !seen.has(key) && !!seen.add(key);
+               }),
             duration: cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0),
             encodedSeconds: cuts.reduce((sum, cut) => sum + cut.encodedSeconds, 0),
          };
@@ -333,6 +340,10 @@ export class ExportService {
       this.completion = this.run();
       return structuredClone(this.job);
    }
+   private report(job: ExportJob): void {
+      this.reported = performance.now();
+      this.emit(structuredClone(job));
+   }
    private async run(): Promise<void> {
       const job = this.job!;
       const stored = this.runningPlan!;
@@ -348,7 +359,7 @@ export class ExportService {
          }
       }
       job.running = false;
-      this.emit(structuredClone(job));
+      this.report(job);
    }
    private async runItems(job: ExportJob, stored: StoredPlan, signal: AbortSignal): Promise<void> {
       // Replacements run last, the source itself after everything else: no other file
@@ -373,7 +384,7 @@ export class ExportService {
             if (recordedStage) recordDiagnostic("export:stage", performance.now() - stageStarted, outcome, recordedStage);
          };
          const itemStarted = performance.now();
-         this.emit(structuredClone(job));
+         this.report(job);
          try {
             await this.beforeItem?.(signal);
             signal.throwIfAborted();
@@ -398,7 +409,7 @@ export class ExportService {
                   recordedStage = stage;
                   stageStarted = performance.now();
                   item.stage = stage;
-                  this.emit(structuredClone(job));
+                  this.report(job);
                },
                signal,
                audioTracks: stored.output.audioTracks,
@@ -409,7 +420,7 @@ export class ExportService {
                replaceSource: !!stored.approval?.replaceSource && item.outputPath === stored.plan.sourcePath,
                onProgress: (value: number) => {
                   item.progress = Math.max(item.progress, Math.min(0.99, value));
-                  this.emit(structuredClone(job));
+                  if (performance.now() - this.reported >= progressMs) this.report(job);
                },
             };
             await exportCuts(stored.source, cuts, item.outputPath, options);
@@ -428,7 +439,7 @@ export class ExportService {
             `export: item ${position + 1} ${item.status} in ${((performance.now() - itemStarted) / 1000).toFixed(1)}s (${cuts.length} cut${cuts.length === 1 ? "" : "s"}, ${methods || "no plan"}, ${encoded.toFixed(2)}s encoded)${item.failure ? ` at ${item.stage ?? "start"}, ${item.failure.code}: ${item.failure.detail}` : ""}`,
             item.status === "failed" ? "error" : "info"
          );
-         this.emit(structuredClone(job));
+         this.report(job);
       }
    }
 }
