@@ -10,7 +10,7 @@ export interface WaveformView {
    bands: WaveformBand[];
    reducedMotion?: boolean;
 }
-export interface ClipShape {
+interface ClipShape {
    from: number;
    to: number;
    /** Corner radii in device pixels at the start and end, so loud audio stays inside a rounded clip. */

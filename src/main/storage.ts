@@ -6,7 +6,7 @@ import { defaultPreferences, preferencesSchema, savedSessionSchema } from "../sh
 import type { Preferences, SavedSession } from "../shared/types.ts";
 import { RecoveryDocument } from "./recovery-document";
 /** Change with deliberate migrations. Unreadable documents stay recoverable before replacement. */
-export const storageVersion = 1;
+const storageVersion = 1;
 const envelope = z.object({ version: z.literal(storageVersion), preferences: z.unknown(), session: z.unknown() });
 type Snapshot = { version: number; preferences: Preferences; session: SavedSession | null };
 export class Storage {

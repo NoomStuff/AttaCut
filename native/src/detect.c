@@ -74,7 +74,7 @@ static void *scan_part(void *data) {
       return NULL;
    }
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader.stream->time_base);
-   int64_t start = reader.stream->start_time == AV_NOPTS_VALUE ? 0 : reader.stream->start_time;
+   int64_t start = known_time(reader.stream->start_time);
    for (int64_t back = second;; back *= 4) {
       /* A frame scores against the two before it, and black that began earlier must be known. */
       bool from_start = part->first == INT64_MIN || part->first - back <= start;

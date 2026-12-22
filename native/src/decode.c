@@ -46,7 +46,7 @@ void reader_close(FrameReader *reader) {
 }
 
 void reader_seek(FrameReader *reader, int64_t pts) {
-   int64_t start = reader->stream->start_time == AV_NOPTS_VALUE ? 0 : reader->stream->start_time;
+   int64_t start = known_time(reader->stream->start_time);
    if (pts <= start || av_seek_frame(reader->format, reader->index, pts, AVSEEK_FLAG_BACKWARD) < 0) seek_start(reader->format, reader->index);
    avcodec_flush_buffers(reader->decoder);
    reader->draining = false;
@@ -119,7 +119,7 @@ static void reader_advance(FrameReader *reader, int64_t pts) {
 
 AVFrame *reader_frame_at(FrameReader *reader, int64_t pts) {
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader->stream->time_base);
-   int64_t start = reader->stream->start_time == AV_NOPTS_VALUE ? 0 : reader->stream->start_time;
+   int64_t start = known_time(reader->stream->start_time);
    bool continues = reader_continues(reader, pts, second);
    reader->skip_before = reader->decoder->skip_frame > AVDISCARD_NONREF ? AV_NOPTS_VALUE : pts - second / 4;
    if (continues) {
@@ -250,7 +250,7 @@ bool audio_mix_open(AudioMix *mix, Request *request, const char *path, const int
          return false;
       }
    }
-   mix->origin = mix->format->start_time == AV_NOPTS_VALUE ? 0 : mix->format->start_time;
+   mix->origin = known_time(mix->format->start_time);
    char mix_layout[128];
    widest_layout(mix->format, mix->tracks, count, mix_layout, sizeof mix_layout);
    Str description;

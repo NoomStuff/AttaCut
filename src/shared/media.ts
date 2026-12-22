@@ -84,7 +84,7 @@ export interface SourceFileStatus {
    directory: string;
    protected: boolean;
 }
-export interface FolderFile {
+interface FolderFile {
    path: string;
    name: string;
 }

@@ -33,7 +33,7 @@ export function sharedTask<T>(run: (signal: AbortSignal) => Promise<T>): SharedT
             return await waitForWork(work, signal);
          } finally {
             // A changed setting leaves and joins again right away, and should find the work still running.
-            if (--waiting === 0 && state === "running") setTimeout(() => waiting || controller.abort(), 250).unref();
+            if (--waiting === 0 && state === "running") setTimeout(() => waiting || state !== "running" || controller.abort(), 250).unref();
          }
       },
    };

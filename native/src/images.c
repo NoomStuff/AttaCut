@@ -75,7 +75,7 @@ void op_thumbnail(Request *request) {
    FrameReader reader;
    if (!reader_open(&reader, request, path, -1, FFMAX(2, processors() / 2))) return;
    double seconds = json_number(request->args, "seconds", 0);
-   int64_t start = reader.format->start_time == AV_NOPTS_VALUE ? 0 : reader.format->start_time;
+   int64_t start = known_time(reader.format->start_time);
    int64_t pts = av_rescale_q(start + (int64_t)(seconds * AV_TIME_BASE), AV_TIME_BASE_Q, reader.stream->time_base);
    char tonemap[512], chain[1024];
    tonemap_filters(reader.stream->codecpar, "yuv420p", tonemap, sizeof tonemap);

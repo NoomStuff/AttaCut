@@ -393,7 +393,7 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
    read_only(format, stream);
    AVRational base = format->streams[stream]->time_base;
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, base);
-   int64_t start_time = format->streams[stream]->start_time == AV_NOPTS_VALUE ? 0 : format->streams[stream]->start_time;
+   int64_t start_time = known_time(format->streams[stream]->start_time);
    AVPacket *packet = av_packet_alloc();
    /* Demuxers land near a seek target, not on it: back off until a keyframe at or before `from` is read. */
    for (int64_t back = 2 * second;; back *= 4) {

@@ -15,7 +15,7 @@ import { isLosslessAudio, textSubtitleCodecs } from "./mux.ts";
 import type { ChapterMark } from "./mux.ts";
 
 /** A run of the primary video in source ticks, either copied packet for packet or encoded again. */
-export interface Span {
+interface Span {
    start: number;
    end: number;
    encode: boolean;

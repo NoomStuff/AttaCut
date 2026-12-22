@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { clipColorCount } from "./defaults";
-export const audioSelectionPreferenceSchema = z.object({
+const audioSelectionPreferenceSchema = z.object({
    mode: z.enum(["default", "all", "tracks"]).default("default"),
    sourceTrackCount: z.number().int().nonnegative().default(0),
    tracks: z

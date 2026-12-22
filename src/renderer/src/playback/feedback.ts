@@ -17,7 +17,7 @@ export class PlayerFeedback {
 export const holdMs = 350;
 
 /** Skips this close together add up in one indicator, like +2s for two presses. */
-export const skipStreakMs = 800;
+const skipStreakMs = 800;
 /** Skips shorter than this don't show: the playhead had nowhere to go, like back at 0:00. */
 export const minimumSkip = 0.05;
 

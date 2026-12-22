@@ -8,7 +8,7 @@ const videos = new Set(videoExtensions.map((extension) => `.${extension}`));
 // Explorer and Finder order names this way: "clip 2" before "clip 10", case ignored.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-export async function folderVideos(directory: string): Promise<string[]> {
+async function folderVideos(directory: string): Promise<string[]> {
    const entries = await readdir(directory, { withFileTypes: true });
    return entries
       .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && videos.has(extname(entry.name).toLowerCase()))

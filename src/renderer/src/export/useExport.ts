@@ -33,7 +33,7 @@ export interface ExportOptions {
 }
 
 /** Streams besides the picture and audio that an export can leave out. */
-export function optionalStreams(source: MediaSource): MediaStream[] {
+function optionalStreams(source: MediaSource): MediaStream[] {
    return source.streams.filter(
       (stream) => (["subtitle", "data", "attachment"].includes(stream.type) && !stream.chapterTrack) || (stream.type === "video" && stream.attachedPicture)
    );

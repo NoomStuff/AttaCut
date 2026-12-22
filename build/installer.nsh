@@ -1,5 +1,7 @@
 !include "nsDialogs.nsh"
 
+AllowRootDirInstall true
+
 !ifndef BUILD_UNINSTALLER
 Var AttaCutDesktopShortcutCheckbox
 Var AttaCutCreateDesktopShortcut
@@ -58,6 +60,11 @@ Var AttaCutUpgrade
 !ifdef allowToChangeInstallationDirectory
 Function AttaCutInstallFilesPre
   ${If} $AttaCutUpgrade != "1"
+    ; A drive root ends in a backslash, which would double up in the subfolder path.
+    StrCpy $0 $INSTDIR 1 -1
+    ${If} $0 == "\"
+      StrCpy $INSTDIR $INSTDIR -1
+    ${EndIf}
     ; Retain builder's app-subfolder protection for first installs. An upgrade
     ; must instead keep the exact registered path, including a generic folder.
     Call instFilesPre
@@ -112,6 +119,48 @@ FunctionEnd
   DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.${EXT}\shell\${ATTACUT_SHELL_VERB}"
 !macroend
 
+!macro ForEachAttaCutExtension ACTION
+  !insertmacro ${ACTION} "mp4"
+  !insertmacro ${ACTION} "mov"
+  !insertmacro ${ACTION} "mkv"
+  !insertmacro ${ACTION} "webm"
+  !insertmacro ${ACTION} "avi"
+  !insertmacro ${ACTION} "m4v"
+  !insertmacro ${ACTION} "ts"
+  !insertmacro ${ACTION} "mts"
+  !insertmacro ${ACTION} "m2ts"
+  !insertmacro ${ACTION} "mpg"
+  !insertmacro ${ACTION} "mpeg"
+  !insertmacro ${ACTION} "m2v"
+  !insertmacro ${ACTION} "vob"
+  !insertmacro ${ACTION} "flv"
+  !insertmacro ${ACTION} "wmv"
+  !insertmacro ${ACTION} "asf"
+  !insertmacro ${ACTION} "ogv"
+  !insertmacro ${ACTION} "mxf"
+  !insertmacro ${ACTION} "3gp"
+  !insertmacro ${ACTION} "3g2"
+  !insertmacro ${ACTION} "f4v"
+  !insertmacro ${ACTION} "m1v"
+  !insertmacro ${ACTION} "mpe"
+  !insertmacro ${ACTION} "m2p"
+  !insertmacro ${ACTION} "m2t"
+  !insertmacro ${ACTION} "mod"
+  !insertmacro ${ACTION} "tod"
+  !insertmacro ${ACTION} "vro"
+  !insertmacro ${ACTION} "divx"
+  !insertmacro ${ACTION} "dv"
+  !insertmacro ${ACTION} "ogm"
+  !insertmacro ${ACTION} "wtv"
+  !insertmacro ${ACTION} "dvr-ms"
+  !insertmacro ${ACTION} "mjpg"
+  !insertmacro ${ACTION} "h264"
+  !insertmacro ${ACTION} "264"
+  !insertmacro ${ACTION} "h265"
+  !insertmacro ${ACTION} "265"
+  !insertmacro ${ACTION} "hevc"
+!macroend
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
   ${If} $AttaCutCreateDesktopShortcut == "0"
@@ -119,87 +168,11 @@ FunctionEnd
   ${EndIf}
   !endif
 
-  !insertmacro RegisterAttaCutEditVerb "mp4"
-  !insertmacro RegisterAttaCutEditVerb "mov"
-  !insertmacro RegisterAttaCutEditVerb "mkv"
-  !insertmacro RegisterAttaCutEditVerb "webm"
-  !insertmacro RegisterAttaCutEditVerb "avi"
-  !insertmacro RegisterAttaCutEditVerb "m4v"
-  !insertmacro RegisterAttaCutEditVerb "ts"
-  !insertmacro RegisterAttaCutEditVerb "mts"
-  !insertmacro RegisterAttaCutEditVerb "m2ts"
-  !insertmacro RegisterAttaCutEditVerb "mpg"
-  !insertmacro RegisterAttaCutEditVerb "mpeg"
-  !insertmacro RegisterAttaCutEditVerb "m2v"
-  !insertmacro RegisterAttaCutEditVerb "vob"
-  !insertmacro RegisterAttaCutEditVerb "flv"
-  !insertmacro RegisterAttaCutEditVerb "wmv"
-  !insertmacro RegisterAttaCutEditVerb "asf"
-  !insertmacro RegisterAttaCutEditVerb "ogv"
-  !insertmacro RegisterAttaCutEditVerb "mxf"
-  !insertmacro RegisterAttaCutEditVerb "3gp"
-  !insertmacro RegisterAttaCutEditVerb "3g2"
-  !insertmacro RegisterAttaCutEditVerb "f4v"
-  !insertmacro RegisterAttaCutEditVerb "m1v"
-  !insertmacro RegisterAttaCutEditVerb "mpe"
-  !insertmacro RegisterAttaCutEditVerb "m2p"
-  !insertmacro RegisterAttaCutEditVerb "m2t"
-  !insertmacro RegisterAttaCutEditVerb "mod"
-  !insertmacro RegisterAttaCutEditVerb "tod"
-  !insertmacro RegisterAttaCutEditVerb "vro"
-  !insertmacro RegisterAttaCutEditVerb "divx"
-  !insertmacro RegisterAttaCutEditVerb "dv"
-  !insertmacro RegisterAttaCutEditVerb "ogm"
-  !insertmacro RegisterAttaCutEditVerb "wtv"
-  !insertmacro RegisterAttaCutEditVerb "dvr-ms"
-  !insertmacro RegisterAttaCutEditVerb "mjpg"
-  !insertmacro RegisterAttaCutEditVerb "h264"
-  !insertmacro RegisterAttaCutEditVerb "264"
-  !insertmacro RegisterAttaCutEditVerb "h265"
-  !insertmacro RegisterAttaCutEditVerb "265"
-  !insertmacro RegisterAttaCutEditVerb "hevc"
+  !insertmacro ForEachAttaCutExtension RegisterAttaCutEditVerb
   System::Call 'Shell32::SHChangeNotify(i 0x08000000, i 0x1000, i 0, i 0)'
 !macroend
 
 !macro customUnInstall
-  !insertmacro UnregisterAttaCutEditVerb "mp4"
-  !insertmacro UnregisterAttaCutEditVerb "mov"
-  !insertmacro UnregisterAttaCutEditVerb "mkv"
-  !insertmacro UnregisterAttaCutEditVerb "webm"
-  !insertmacro UnregisterAttaCutEditVerb "avi"
-  !insertmacro UnregisterAttaCutEditVerb "m4v"
-  !insertmacro UnregisterAttaCutEditVerb "ts"
-  !insertmacro UnregisterAttaCutEditVerb "mts"
-  !insertmacro UnregisterAttaCutEditVerb "m2ts"
-  !insertmacro UnregisterAttaCutEditVerb "mpg"
-  !insertmacro UnregisterAttaCutEditVerb "mpeg"
-  !insertmacro UnregisterAttaCutEditVerb "m2v"
-  !insertmacro UnregisterAttaCutEditVerb "vob"
-  !insertmacro UnregisterAttaCutEditVerb "flv"
-  !insertmacro UnregisterAttaCutEditVerb "wmv"
-  !insertmacro UnregisterAttaCutEditVerb "asf"
-  !insertmacro UnregisterAttaCutEditVerb "ogv"
-  !insertmacro UnregisterAttaCutEditVerb "mxf"
-  !insertmacro UnregisterAttaCutEditVerb "3gp"
-  !insertmacro UnregisterAttaCutEditVerb "3g2"
-  !insertmacro UnregisterAttaCutEditVerb "f4v"
-  !insertmacro UnregisterAttaCutEditVerb "m1v"
-  !insertmacro UnregisterAttaCutEditVerb "mpe"
-  !insertmacro UnregisterAttaCutEditVerb "m2p"
-  !insertmacro UnregisterAttaCutEditVerb "m2t"
-  !insertmacro UnregisterAttaCutEditVerb "mod"
-  !insertmacro UnregisterAttaCutEditVerb "tod"
-  !insertmacro UnregisterAttaCutEditVerb "vro"
-  !insertmacro UnregisterAttaCutEditVerb "divx"
-  !insertmacro UnregisterAttaCutEditVerb "dv"
-  !insertmacro UnregisterAttaCutEditVerb "ogm"
-  !insertmacro UnregisterAttaCutEditVerb "wtv"
-  !insertmacro UnregisterAttaCutEditVerb "dvr-ms"
-  !insertmacro UnregisterAttaCutEditVerb "mjpg"
-  !insertmacro UnregisterAttaCutEditVerb "h264"
-  !insertmacro UnregisterAttaCutEditVerb "264"
-  !insertmacro UnregisterAttaCutEditVerb "h265"
-  !insertmacro UnregisterAttaCutEditVerb "265"
-  !insertmacro UnregisterAttaCutEditVerb "hevc"
+  !insertmacro ForEachAttaCutExtension UnregisterAttaCutEditVerb
   System::Call 'Shell32::SHChangeNotify(i 0x08000000, i 0x1000, i 0, i 0)'
 !macroend

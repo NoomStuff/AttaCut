@@ -4,7 +4,7 @@ import { clipLimit } from "./defaults";
 import type { Clip } from "./editing";
 import type { AppFailure } from "./failure";
 const containerSchema = z.enum(["auto", ".mp4", ".mov", ".mkv", ".webm"]);
-export const exportItemSchema = z.object({
+const exportItemSchema = z.object({
    clip: clipSchema,
    name: z.string().min(1).max(255),
    /** A separate clip's own format. Omitted follows the request's container. */
@@ -77,7 +77,7 @@ export interface ExportDestinations {
    items: DestinationConflict[];
 }
 export type CutReport = Pick<ExportPlanItem, "clip" | "method" | "encodedSeconds" | "message" | "changes" | "duration" | "streams">;
-export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type ExportStage = "copying" | "encoding" | "checking" | "saving";
 export interface JobItem {
    stage?: ExportStage;

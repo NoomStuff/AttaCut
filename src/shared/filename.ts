@@ -51,7 +51,7 @@ export interface NamePatternContext {
 }
 
 /** Filename-safe clock: minutes and seconds with thousandths, hours only past one. */
-export function patternTime(seconds: number): string {
+function patternTime(seconds: number): string {
    const total = Math.max(0, Math.round(seconds * 1000));
    const millisecond = total % 1000;
    const whole = (total - millisecond) / 1000;

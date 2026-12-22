@@ -2,7 +2,7 @@ import type { MediaSource, MediaStream } from "./media";
 import type { Clip } from "./editing";
 
 /** Containers a user can pick for an export. "auto" keeps the source container where it is reliable. */
-export const exportContainers = [".mp4", ".mov", ".mkv", ".webm"] as const;
+const exportContainers = [".mp4", ".mov", ".mkv", ".webm"] as const;
 export type ExportContainer = (typeof exportContainers)[number];
 export type ContainerChoice = "auto" | ExportContainer;
 export const containerNames: Record<ExportContainer, string> = { ".mp4": "MP4", ".mov": "MOV", ".mkv": "MKV", ".webm": "WebM" };

@@ -915,7 +915,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
       int64_t from = s->kind == SEG_ENCODE ? s->decode_from : s->start;
       if (from < first_key) first_key = from;
    }
-   int64_t video_start = video->start_time == AV_NOPTS_VALUE ? 0 : video->start_time;
+   int64_t video_start = known_time(video->start_time);
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;

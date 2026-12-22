@@ -1,7 +1,7 @@
 import type { Clip, SavedDocument, SavedSession } from "./editing";
 import { clipLimit } from "./defaults";
 
-export interface ClipDelta {
+interface ClipDelta {
    remove: string[];
    set: Clip[];
    selectedId: string | null;

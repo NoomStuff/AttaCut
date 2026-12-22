@@ -56,7 +56,7 @@ const coreProbeSchema = z.object({
    streams: z.array(coreStreamSchema),
 });
 
-export function streamTitle(tags: Record<string, string> = {}): string {
+function streamTitle(tags: Record<string, string> = {}): string {
    const normalized = Object.fromEntries(Object.entries(tags).map(([key, value]) => [key.toLowerCase(), value.trim()]));
    const title = normalized["title"] || normalized["name"];
    if (title) return title;

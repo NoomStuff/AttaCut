@@ -24,6 +24,9 @@ bool seek_start(AVFormatContext *format, int index);
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error);
 /** Steps through the NAL units of a start-code stream from `*at`, leaving out their start codes and zero padding. */
 bool next_nal(const uint8_t *data, size_t size, size_t *at, const uint8_t **nal, size_t *length);
+/** A container's start time, or 0 where it has none. */
+static inline int64_t known_time(int64_t time) { return time == AV_NOPTS_VALUE ? 0 : time; }
+static inline bool is_interlaced(const AVCodecParameters *p) { return p->field_order != AV_FIELD_UNKNOWN && p->field_order != AV_FIELD_PROGRESSIVE; }
 /** Seconds for a timestamp in a stream's time base. */
 double ticks_seconds(int64_t ticks, AVRational base);
 

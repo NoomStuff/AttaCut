@@ -79,7 +79,7 @@ void read_only(AVFormatContext *format, int index) {
 
 bool seek_start(AVFormatContext *format, int index) {
    const AVStream *stream = format->streams[index];
-   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   int64_t start = known_time(stream->start_time);
    bool bytes = !(format->iformat->flags & AVFMT_NO_BYTE_SEEK);
    /* Transport streams land late on timestamp seeks. ASF lands late when asked for a positive start, and drops a packet after a byte seek. */
    if (bytes && (format->iformat->flags & AVFMT_TS_DISCONT) && av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE) >= 0) return true;

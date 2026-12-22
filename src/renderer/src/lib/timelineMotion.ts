@@ -7,7 +7,7 @@ export interface TimelineView {
 }
 
 /** One interpolation for both coordinates, including playback updates during a zoom. */
-export class TimelineMotion {
+class TimelineMotion {
    value: TimelineView;
    private target: TimelineView;
    private run: { from: TimelineView; start: number; zoom: boolean } | null = null;

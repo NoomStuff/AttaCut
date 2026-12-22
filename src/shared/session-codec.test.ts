@@ -36,6 +36,14 @@ it("preserves both history branches, clip identity, colors, selection, and the l
    expect(session.past).toHaveLength(5);
 });
 
+it("stores later edits, undo and redo of a session it already encoded or loaded", () => {
+   const loaded = sessionStorageSchema.parse(JSON.parse(JSON.stringify(encodeSession(session))));
+   const now = { clips: loaded.clips, selectedId: loaded.selectedId };
+   const edited = { ...loaded, clips: [clip("a", 0.25, 4)], selectedId: "a", past: [...loaded.past, now], future: [] };
+   const undone = { ...loaded, ...loaded.past.at(-1)!, past: loaded.past.slice(0, -1), future: [now, ...loaded.future] };
+   for (const next of [edited, undone, loaded]) expect(sessionStorageSchema.parse(JSON.parse(JSON.stringify(encodeSession(next))))).toEqual(next);
+});
+
 it("rejects malformed changes and unknown history versions rather than discarding history", () => {
    const stored = encodeSession(session);
    const delta = stored.history.past[0]!;

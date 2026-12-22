@@ -43,6 +43,8 @@ describe("removing detected ranges", () => {
       ]);
       expect(removeRanges(document, [{ start: 4.5, end: 5.5 }])).toBe(document);
       expect(removeRanges(document, [])).toBe(document);
+      const tiny: EditDocument = { clips: [{ id: "tiny", start: 1, end: 1.01, color: 0 }], selectedId: "tiny" };
+      expect(removeRanges(tiny, [{ start: 3, end: 3 }], 0.04)).toBe(tiny);
    });
    it("drops clips that become empty or shorter than one frame and moves a removed selection forward", () => {
       const next = removeRanges(
