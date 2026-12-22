@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 /** Room for the longest time the video can show. Punctuation is about half a digit wide. */
@@ -26,9 +27,17 @@ export function ClipDetails({
    end: ReactNode;
    length: string;
 }) {
+   const [first] = useState(subject);
+   const [changed, setChanged] = useState(false);
+   if (!changed && subject !== first) setChanged(true);
    const digits = "0".repeat(String(total).length);
    return (
-      <div className="clip-details" data-gap={clip ? undefined : ""} style={{ "--time-width": timeWidth(longest) } as CSSProperties}>
+      <div
+         className="clip-details"
+         data-gap={clip ? undefined : ""}
+         data-changed={changed || undefined}
+         style={{ "--time-width": timeWidth(longest) } as CSSProperties}
+      >
          <i style={{ backgroundColor: clip?.color }} />
          <span className="clip-name" data-widest={`Clip ${digits} of ${digits}`}>
             {clip ? (

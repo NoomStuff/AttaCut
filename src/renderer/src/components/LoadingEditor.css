@@ -10,7 +10,7 @@
 .loading-editor-dock:not(.stepped) button:disabled {
    opacity: 0.55;
 }
-/* Between two videos the buttons look as they will in the new one, so only the timeline moves. */
+/* Between two videos the buttons look as they will in the new one, so nothing dims on the way. */
 .loading-editor-dock.stepped button:disabled:not(.unavailable) {
    opacity: 1;
 }

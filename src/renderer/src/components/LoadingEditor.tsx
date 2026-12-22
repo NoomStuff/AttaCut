@@ -21,7 +21,7 @@ import { formatTime } from "../../../shared/time";
 import { ClipDetails } from "./ClipDetails";
 import { clipColor } from "../editor/colors";
 import type { OpeningEditor } from "../editor/useEditorSession";
-import { useStagePush, useTimelinePush } from "../lib/stageStep";
+import { useDockFade, useStagePush } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
 import { FolderSteps } from "./FolderSteps";
 
@@ -57,9 +57,9 @@ export function LoadingEditor({
 }) {
    const frame = useRef<HTMLDivElement>(null);
    const outgoing = useRef<HTMLCanvasElement>(null);
-   const timeline = useRef<HTMLElement>(null);
+   const dock = useRef<HTMLDivElement>(null);
    useStagePush(step, frame, outgoing);
-   useTimelinePush(step, timeline);
+   useDockFade(step, dock);
    const [slow, setSlow] = useState<string | null>(null);
    const path = opening?.path;
    useEffect(() => {
@@ -96,8 +96,8 @@ export function LoadingEditor({
             )}
             <FolderSteps folder={folder} />
          </div>
-         <div className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} aria-hidden="true">
-            <section className="timeline-section" ref={timeline}>
+         <div ref={dock} className={`editor-dock loading-editor-dock${step ? " stepped" : ""}`} aria-hidden="true">
+            <section className="timeline-section">
                <div className="timeline-viewport">
                   <div className="timeline-ruler">
                      <span className="ruler-tick major edge-start" style={{ left: 0 }}>

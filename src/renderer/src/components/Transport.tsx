@@ -150,6 +150,7 @@ export function Transport({
    return (
       <div className="transport">
          <ClipDetails
+            key={source.id}
             subject={subject}
             clip={clip ? { number: live.clips.indexOf(clip) + 1, color: clipColor(clip.color) } : null}
             total={live.clips.length}

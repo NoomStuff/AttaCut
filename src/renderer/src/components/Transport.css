@@ -47,10 +47,8 @@
    font-weight: 450;
 }
 
-/* Only the parts that changed remount, so only those fade in. */
-.clip-name > span > *,
-.time-field > :is(input, time),
-.clip-duration > time {
+/* Only the parts that changed remount, so only those fade in. A freshly opened video shows its values at once. */
+.clip-details[data-changed] :is(.clip-name > span > *, .time-field > :is(input, time), .clip-duration > time) {
    animation: clip-value-in 180ms ease-out;
 }
 @keyframes clip-value-in {

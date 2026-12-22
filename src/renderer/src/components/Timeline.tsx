@@ -3,8 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { EditDocument } from "../editor/model";
 import type { Clip } from "../../../shared/types";
-import { useTimelinePush } from "../lib/stageStep";
-import type { StageStep } from "../lib/stageStep";
 import { clipChanges } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
@@ -51,7 +49,6 @@ interface TimelineProps {
    onContextMenu: (at: { x: number; y: number }) => void;
    initialView?: { start: number; length: number } | undefined;
    onView?: (view: { start: number; length: number }) => void;
-   step?: StageStep | null;
 }
 interface Drag {
    pointerId: number;
@@ -89,11 +86,8 @@ export function Timeline({
    onContextMenu,
    initialView,
    onView,
-   step = null,
 }: TimelineProps) {
    const section = useRef<HTMLElement>(null);
-   const [arrival] = useState(step);
-   useTimelinePush(arrival, section);
    const keyboardGesture = useRef<string | null>(null);
    const viewport = useRef<HTMLDivElement>(null);
    const [view, setView] = useState(() => {

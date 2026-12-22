@@ -9,7 +9,6 @@ export interface StageStep {
    direction: -1 | 1;
    started: number;
    frame: HTMLCanvasElement | null;
-   timeline: HTMLElement | null;
 }
 
 const easing = "cubic-bezier(.22,.8,.3,1)";
@@ -42,50 +41,16 @@ export function captureFrame(element: HTMLImageElement | HTMLCanvasElement | nul
    }
 }
 
-/** A still copy of a timeline. Cloning a canvas drops its pixels, so those are copied over. */
-export function captureTimeline(section: HTMLElement | null): HTMLElement | null {
-   if (!section) return null;
-   const copy = section.cloneNode(true) as HTMLElement;
-   const canvases = copy.querySelectorAll("canvas");
-   section.querySelectorAll("canvas").forEach((canvas, index) => {
-      if (canvas.width && canvas.height) canvases[index]?.getContext("2d")?.drawImage(canvas, 0, 0);
-   });
-   for (const node of [copy, ...copy.querySelectorAll("*")]) {
-      for (const name of ["id", "role", "aria-label", "data-command", "data-clip-id"]) node.removeAttribute(name);
-   }
-   copy.classList.add("leaving-timeline");
-   copy.setAttribute("aria-hidden", "true");
-   copy.inert = true;
-   return copy;
-}
-
-/** The timelines pass through the dock in step with the video, while the dock itself stays put. */
-export function useTimelinePush(step: StageStep | null, section: RefObject<HTMLElement | null>): void {
+/** The dock's contents fade in from the side the video comes from. The panel itself stays solid. Pass the source, whose arrival replaces the timeline mid-fade. */
+export function useDockFade(step: StageStep | null, node: RefObject<HTMLElement | null>, source?: string): void {
    useLayoutEffect(() => {
-      const arriving = section.current;
-      const dock = arriving?.parentElement;
-      if (!step || !dock || reducedMotion()) return;
-      const outside = (side: number) => ({ transform: `translateX(calc(${side} * (100% + 2rem)))` });
-      const entrance = play(arriving, [outside(step.direction), { transform: "none" }], stepPushMs, step);
-      if (!entrance) return;
-      // The loader and the editor overlap for a moment, so each shows its own copy.
-      const leaving = captureTimeline(step.timeline);
-      if (leaving) {
-         leaving.style.width = `${arriving.offsetWidth}px`;
-         dock.append(leaving);
-         play(leaving, [{ transform: "none" }, outside(-step.direction)], stepPushMs, step);
-      }
-      dock.dataset["stepping"] = "";
-      const settle = () => {
-         leaving?.remove();
-         delete dock.dataset["stepping"];
-      };
-      entrance.finished.then(settle, () => undefined);
+      if (!step || !node.current || reducedMotion()) return;
+      const from = { opacity: 0.2, transform: `translateX(${step.direction}rem)` };
+      const animations = [...node.current.children].map((part) => play(part, [from, { opacity: 1, transform: "none" }], stepPushMs, step));
       return () => {
-         entrance.cancel();
-         settle();
+         for (const animation of animations) animation?.cancel();
       };
-   }, [step, section]);
+   }, [step, node, source]);
 }
 
 export function useStagePush(step: StageStep | null, frame: RefObject<HTMLElement | null>, outgoing: RefObject<HTMLCanvasElement | null>): void {

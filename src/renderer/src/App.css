@@ -110,19 +110,6 @@
    flex: 0 0 auto;
    padding: 0 1rem;
 }
-.editor-dock[data-stepping] {
-   position: relative;
-   overflow-x: clip;
-}
-.leaving-timeline {
-   position: absolute;
-   top: 0;
-   pointer-events: none;
-}
-.leaving-timeline * {
-   animation: none !important;
-   transition: none !important;
-}
 .editor-dock .tooltip {
    top: auto;
    bottom: calc(100% + 0.625rem);

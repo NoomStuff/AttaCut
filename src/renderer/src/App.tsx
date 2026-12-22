@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams } from "../../shared/media";
 import { minClipLength } from "./editor/model";
@@ -32,6 +32,7 @@ import { useKeyframes } from "./lib/keyframes";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
+import { useDockFade } from "./lib/stageStep";
 import { useUpdates } from "./lib/updates";
 import { useIconHover, usePressFeedback } from "./lib/motion";
 import { useRecentFiles } from "./lib/recent";
@@ -135,6 +136,8 @@ export default function App() {
       stepVolume,
    } = session.player;
    const fullscreen = useFullscreen(!!source);
+   const dock = useRef<HTMLDivElement>(null);
+   useDockFade(session.step, dock, source?.id);
    const { setFullscreen } = fullscreen;
    const showLatest = useCallback(() => notices.show({ text: "You're on the latest version of AttaCut.", tone: "info" }), [notices]);
    const updates = useUpdates({ ready, enabled: preferences.updateCheck, onLatest: showLatest, onError: notices.error });
@@ -339,10 +342,9 @@ export default function App() {
                   />
                </div>
                {source && (
-                  <div className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
+                  <div ref={dock} className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
                      <Timeline
                         key={source.id}
-                        step={session.step}
                         skimmer={menu ? null : skimmer}
                         previewTime={session.player.getPreviewTime}
                         document={timelineDocument}
