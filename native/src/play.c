@@ -113,9 +113,11 @@ static void play_copy(Request *request, AVFormatContext *format, int index, int6
 
 /** H.264 codec string from the first SPS in an Annex B packet. */
 static bool avc_codec(const AVPacket *packet, char *out, size_t size) {
-   for (int i = 0; i + 7 < packet->size; i++)
-      if (packet->data[i] == 0 && packet->data[i + 1] == 0 && packet->data[i + 2] == 1 && (packet->data[i + 3] & 0x1F) == 7) {
-         snprintf(out, size, "avc1.%02X%02X%02X", packet->data[i + 4], packet->data[i + 5], packet->data[i + 6]);
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);)
+      if (length > 3 && (nal[0] & 0x1F) == 7) {
+         snprintf(out, size, "avc1.%02X%02X%02X", nal[1], nal[2], nal[3]);
          return true;
       }
    return false;
@@ -279,16 +281,12 @@ void op_play(Request *request) {
          avformat_close_input(&format);
          return send_error(request, "Video track not found");
       }
-      for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+      read_only(format, index);
       play_copy(request, format, index, from, to);
       avformat_close_input(&format);
    }
    if (request_cancelled(request)) return send_error(request, "Cancelled");
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }
 
 /** Finds the stored keyframe at or before `time`. False when there is none to read. */
@@ -330,7 +328,7 @@ static void skim_copy(Request *request, const char *path, int index, const Json 
       avformat_close_input(&format);
       return send_error(request, "Video track not found");
    }
-   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   read_only(format, index);
    AVPacket *packet = av_packet_alloc(), *held = av_packet_alloc();
    int64_t last = AV_NOPTS_VALUE;
    bool ok = true;
@@ -403,9 +401,5 @@ void op_skim(Request *request) {
    str_free(&batch.data);
    str_free(&batch.config);
    if (request_cancelled(request)) return send_error(request, "Cancelled");
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }

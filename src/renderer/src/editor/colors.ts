@@ -1,13 +1,19 @@
 import type { Clip } from "../../../shared/types";
 import { clipColorCount } from "../../../shared/defaults";
 
-/** Reuse the first free palette slot, skipping either neighbour's base colour. */
-export function nextClipColor(clips: Clip[], left?: Clip, right?: Clip): number {
+type Neighbour = Pick<Clip, "color"> | undefined;
+/** Hands out the first free palette slot each time, skipping either neighbour's base colour. */
+export function clipColors(clips: readonly Clip[]): (left?: Neighbour, right?: Neighbour) => number {
    const used = new Set(clips.map((clip) => clip.color));
-   let color = 0;
-   const blocked = new Set([left, right].filter((clip) => clip !== undefined).map((clip) => clip.color % clipColorCount));
-   while (used.has(color) || blocked.has(color % clipColorCount)) color++;
-   return color;
+   let free = 0;
+   return (left, right) => {
+      while (used.has(free)) free++;
+      let color = free;
+      const next = (neighbour: Neighbour) => neighbour && neighbour.color % clipColorCount === color % clipColorCount;
+      while (used.has(color) || next(left) || next(right)) color++;
+      used.add(color);
+      return color;
+   };
 }
 
 /** Each pass through the base palette shifts its hues enough to stay distinguishable from the pass before. */

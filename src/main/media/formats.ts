@@ -92,9 +92,6 @@ export function outputExtension(source: Pick<MediaSource, "extension">): string 
    if ([".mp4", ".m4v", ".mov", ".mkv", ".webm"].includes(extension)) return extension;
    return ".mkv";
 }
-export function isHdrTransfer(transfer: string): boolean {
-   return ["smpte2084", "arib-std-b67"].includes(transfer);
-}
 export function isMp4Container(extension: string): boolean {
    return [".mp4", ".mov", ".m4v"].includes(extension.toLowerCase());
 }

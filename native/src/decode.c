@@ -23,7 +23,7 @@ bool reader_open(FrameReader *reader, Request *request, const char *path, int in
    }
    reader->index = index;
    reader->stream = reader->format->streams[index];
-   for (unsigned i = 0; i < reader->format->nb_streams; i++) reader->format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   read_only(reader->format, index);
    int error = 0;
    reader->decoder = open_decoder(reader->stream, threads, &error);
    if (!reader->decoder) {

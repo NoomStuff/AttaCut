@@ -53,6 +53,3 @@ export class PlaybackClock {
 export function useClock(clock: PlaybackClock): number {
    return useSyncExternalStore(clock.subscribe, clock.get);
 }
-export function useFrameTime(clock: PlaybackClock): number {
-   return useSyncExternalStore(clock.subscribe, clock.getFrame);
-}

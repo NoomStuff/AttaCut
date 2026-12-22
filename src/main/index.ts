@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { SourceSession } from "./source-session.ts";
 import { SourceProbe } from "./source-probe";
-import { pruneWaveforms } from "./media/waveform.ts";
+import { pruneCache } from "./media/cache.ts";
+import { configureIndexCache } from "./media/probe.ts";
 import { mediaCore } from "./media/core.ts";
 import { ExportService } from "./exports.ts";
 import { Storage } from "./storage.ts";
@@ -196,7 +197,8 @@ async function start(): Promise<void> {
    }, 2500);
    await storageReady;
    const waveformFolder = resolve(app.getPath("userData"), "waveforms");
-   void pruneWaveforms(waveformFolder);
+   void pruneCache(waveformFolder);
+   configureIndexCache(waveformFolder);
    // Version 0.46 and earlier kept converted previews here; the player no longer needs them.
    void rm(resolve(app.getPath("userData"), "previews"), { recursive: true, force: true }).catch(() => undefined);
    const thumbnails = new Thumbnails(resolve(app.getPath("userData"), "thumbnails"));

@@ -291,42 +291,31 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    e->parameter_sets_size = out.length;
 }
 
+/** Gives a packet a new payload of its own: `prefix`, then `body`. */
+static bool set_payload(AVPacket *packet, const uint8_t *prefix, size_t prefix_size, const uint8_t *body, size_t body_size) {
+   AVBufferRef *buffer = av_buffer_allocz(prefix_size + body_size + AV_INPUT_BUFFER_PADDING_SIZE);
+   if (!buffer) return false;
+   if (prefix_size) memcpy(buffer->data, prefix, prefix_size);
+   memcpy(buffer->data + prefix_size, body, body_size);
+   av_buffer_unref(&packet->buf);
+   packet->buf = buffer;
+   packet->data = buffer->data;
+   packet->size = (int)(prefix_size + body_size);
+   return true;
+}
+
 /** Rewrites an encoder's Annex B packet into the output's framing. */
 static bool frame_encoded_packet(Export *e, AVPacket *packet) {
    if (!e->length_prefixed) return true;
    Str out;
    str_init(&out);
-   const uint8_t *data = packet->data;
-   size_t size = (size_t)packet->size, i = 0;
-   while (i + 3 <= size) {
-      size_t start;
-      if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) start = i + 3;
-      else if (i + 4 <= size && data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1) start = i + 4;
-      else {
-         i++;
-         continue;
-      }
-      size_t end = start;
-      while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (data[end + 2] == 0 && end + 3 < size && data[end + 3] == 1))))
-         end++;
-      if (end + 3 > size) end = size;
-      while (end > start && data[end - 1] == 0) end--;
-      if (end > start) put_nal(e, &out, data + start, end - start);
-      i = end;
-   }
-   AVBufferRef *buffer = av_buffer_alloc(out.length + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) {
-      str_free(&out);
-      return false;
-   }
-   memcpy(buffer->data, out.data, out.length);
-   memset(buffer->data + out.length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = (int)out.length;
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);)
+      if (length) put_nal(e, &out, nal, length);
+   bool ok = set_payload(packet, NULL, 0, (const uint8_t *)out.data, out.length);
    str_free(&out);
-   return true;
+   return ok;
 }
 
 /**
@@ -336,43 +325,20 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
 static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
    if (e->length_prefixed || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
-   const uint8_t *data = packet->data;
-   size_t size = (size_t)packet->size;
    Str found;
    str_init(&found);
-   for (size_t i = 0; i + 3 < size;) {
-      if (!(data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)) {
-         i++;
-         continue;
-      }
-      size_t start = i + 3, end = start;
-      while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (data[end + 2] == 0 && end + 3 < size && data[end + 3] == 1))))
-         end++;
-      if (end + 3 > size) end = size;
-      int type = codec == AV_CODEC_ID_H264 ? data[start] & 0x1F : (data[start] >> 1) & 0x3F;
-      bool parameter_set = codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34;
-      if (parameter_set && end > start) put_nal(e, &found, data + start, end - start);
-      i = end;
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);) {
+      if (!length) continue;
+      int type = codec == AV_CODEC_ID_H264 ? nal[0] & 0x1F : (nal[0] >> 1) & 0x3F;
+      if (codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34) put_nal(e, &found, nal, length);
    }
    if (found.length) {
       free(e->parameter_sets);
       e->parameter_sets = (uint8_t *)found.data;
       e->parameter_sets_size = found.length;
    } else str_free(&found);
-}
-
-static void inject_parameter_sets(Export *e, AVPacket *packet) {
-   if (!e->parameter_sets_size) return;
-   AVBufferRef *buffer = av_buffer_alloc(e->parameter_sets_size + (size_t)packet->size + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) return;
-   memcpy(buffer->data, e->parameter_sets, e->parameter_sets_size);
-   memcpy(buffer->data + e->parameter_sets_size, packet->data, (size_t)packet->size);
-   memset(buffer->data + e->parameter_sets_size + packet->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-   int size = (int)(e->parameter_sets_size + (size_t)packet->size);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = size;
 }
 
 /* ---- Video encoding ---- */
@@ -1024,7 +990,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   AVPacket *copy = av_packet_clone(packet);
                   if (!s->injected && key) {
                      /* After encoded frames the decoder holds their parameter sets; restore the source's. */
-                     if (e->any_encode) inject_parameter_sets(e, copy);
+                     if (e->any_encode && e->parameter_sets_size)
+                        set_payload(copy, e->parameter_sets, e->parameter_sets_size, copy->data, (size_t)copy->size);
                      s->injected = true;
                   }
                   copy->pts += shift;

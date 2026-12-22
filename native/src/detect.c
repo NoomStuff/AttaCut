@@ -88,7 +88,7 @@ static void *scan_part(void *data) {
 static int split_video(Request *request, const char *path, Part *parts, int most) {
    int64_t bounds[MOST_PARTS + 1] = {INT64_MIN};
    int count = 1;
-   SourceIndex *index = index_acquire(request, path, true);
+   SourceIndex *index = index_acquire(request, path);
    if (!index) return 0;
    const PacketTable *frames = &index->frames;
    /* Below about ten seconds each, starting a part costs more than it saves. */
@@ -121,16 +121,14 @@ static void scan_video(Request *request, const char *path) {
    for (int i = 0; i < count; i++)
       if (!threaded[i]) scan_part(&parts[i]);
    bool failed = false;
-   Str none;
-   str_init(&none);
    for (int i = 0; i < count; i++) {
       if (threaded[i]) pthread_join(workers[i], NULL);
       failed |= parts[i].failed;
-      if (!failed && !request_cancelled(request)) send_chunk(request, &none, parts[i].events.data, parts[i].events.length);
+      if (!failed && !request_cancelled(request)) send_chunk(request, NULL, parts[i].events.data, parts[i].events.length);
       str_free(&parts[i].events);
    }
    if (request_cancelled(request)) return send_error(request, "Cancelled");
-   if (!failed) send_result(request, &none);
+   if (!failed) send_result(request, NULL);
 }
 
 /**
@@ -177,9 +175,7 @@ static void scan_silence(Request *request, const char *path, int track) {
       js_key(&json, "seconds");
       js_number(&json, (double)samples / rate);
       js_end_object(&json);
-      Str none;
-      str_init(&none);
-      send_chunk(request, &none, peaks.data, peaks.length);
+      send_chunk(request, NULL, peaks.data, peaks.length);
       send_result(request, &json);
       str_free(&json);
    }

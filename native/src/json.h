@@ -48,4 +48,3 @@ void js_number(Str *s, double value);
 void js_int(Str *s, int64_t value);
 void js_bool(Str *s, bool value);
 void js_null(Str *s);
-void js_raw(Str *s, const char *raw);

@@ -189,18 +189,10 @@ static void hash_packet(const Normalizer *n, const AVPacket *packet, uint8_t out
          at += length;
       }
    } else if (n->framing == FRAMING_ANNEXB) {
-      size_t i = 0;
-      while (i + 3 <= size) {
-         if (!(data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)) {
-            i++;
-            continue;
-         }
-         size_t start = i + 3, end = start;
-         while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && data[end + 2] <= 1)) end++;
-         if (end + 3 > size) end = size;
-         if (picture_nal(n->codec, data + start, end - start)) hash_nal(md5, data + start, end - start);
-         i = end;
-      }
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(data, size, &at, &nal, &length);)
+         if (picture_nal(n->codec, nal, length)) hash_nal(md5, nal, length);
    } else if (n->codec == AV_CODEC_ID_AAC && size >= 7 && data[0] == 0xFF && (data[1] & 0xF6) == 0xF0) {
       size_t header = data[1] & 1 ? 7 : 9;
       if (header < size) av_md5_update(md5, data + header, size - header);
@@ -305,9 +297,5 @@ void op_hash(Request *request) {
       str_free(&meta);
       str_free(&hashes[k]);
    }
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }
