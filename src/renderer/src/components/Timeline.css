@@ -460,26 +460,22 @@
    pointer-events: none;
    position: absolute;
    left: 50%;
-   /* A notch cut into the panel's top edge, showing the window behind it. */
-   top: -10px;
-   height: 30px;
+   top: -7px;
    transform: translateX(-50%);
    /* Below the playhead, which stays visible when it crosses the middle. */
    z-index: 6;
    display: flex;
-   align-items: baseline;
    gap: 0.375rem;
-   padding: 0 1rem;
-   border-radius: 0 0 0.75rem 0.75rem;
-   background: var(--background);
-   box-shadow: 0 1px 0 var(--edge-light);
-   font-size: var(--font-sm);
+   padding: 0 0.875rem;
+   border-radius: 0.625rem;
+   background: var(--slot);
+   box-shadow: inset 0 0 0 1px var(--slot-ring);
+   font-size: var(--font-md);
+   line-height: 1.625rem;
    font-variant-numeric: tabular-nums;
 }
 .timeline-time time:first-child {
-   font-size: 0.9375rem;
    font-weight: 600;
-   line-height: 33px;
 }
 .timeline-time span,
 .timeline-time time:last-child {
