@@ -15,7 +15,7 @@ import type { EditorInteraction } from "./useEditorInteraction";
 import { errorText } from "../lib/errors";
 import { frameTime } from "../lib/frames";
 import { clamp } from "../../../shared/time";
-import { minimumSkip } from "../playback/feedback";
+import { holdMs, minimumSkip } from "../playback/feedback";
 
 export type EditorPanel = "export" | "frame" | "scenes" | "settings" | "shortcuts" | "help" | "about" | "report" | "palette" | null;
 const releasesUrl = "https://github.com/NoomStuff/AttaCut/releases";
@@ -72,7 +72,7 @@ export function useEditorCommands({
       confirmProject,
       closeProject,
    } = session;
-   const { muted, setMuted, playback, pause, video, clock, seeker, feedback, stepVolume } = session.player;
+   const { muted, setMuted, setBoosted, playback, pause, video, clock, seeker, feedback, stepVolume } = session.player;
    const { clip, trimming, trimmingRef, remember, commit, seek, currentClip, deleteTarget, frameStep, animateTrim, setBoundary } = editing;
    const showError = onError;
    const togglePlay = () => {
@@ -92,6 +92,29 @@ export function useEditorCommands({
          const target = nextKeptTime(editor.document.clips, time) ?? editor.document.clips[0]!.start;
          if (target !== time) seeker.seek(target, true);
       } else if (source && time >= source.duration - 0.02) seeker.seek(0, true);
+   };
+   // A held key plays faster, so a press that would pause waits for the key to lift. A press that plays starts at once.
+   const pressPlay = () => {
+      const pauses = playback.get().intent !== "paused";
+      const show = (playing: boolean) => feedback.show({ kind: "play", playing });
+      if (!pauses) {
+         togglePlay();
+         show(true);
+      }
+      let holding = false;
+      const timer = window.setTimeout(() => {
+         holding = playback.get().intent !== "paused";
+         setBoosted(holding);
+      }, holdMs);
+      return () => {
+         window.clearTimeout(timer);
+         if (holding) setBoosted(false);
+         else if (pauses) {
+            playback.previewEnd = null;
+            pause();
+            show(false);
+         }
+      };
    };
    // A bounds-only edit animates the clip to its new shape, including undo and redo. Structural
    // edits keep their own enter and exit cues, since gliding bounds would fight them.
@@ -223,7 +246,7 @@ export function useEditorCommands({
             view.openPanel("export");
          },
       },
-      play: { enabled: available, label: () => (playback.get().intent === "paused" ? "Play" : "Pause"), run: togglePlay },
+      play: { enabled: available, label: () => (playback.get().intent === "paused" ? "Play" : "Pause"), run: togglePlay, press: pressPlay },
       // Fullscreen stays usable while a handle is held. Only a load disables it.
       fullscreen: { enabled: () => !!source && !loading, run: view.toggleFullscreen },
       frame: {

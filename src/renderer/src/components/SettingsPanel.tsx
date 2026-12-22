@@ -29,7 +29,7 @@ export type SettingsTab = "general" | "editing" | "shortcuts";
 const settingsTabs = [
    { id: "general", label: "General" },
    { id: "editing", label: "Editing" },
-   { id: "shortcuts", label: "Keyboard shortcuts" },
+   { id: "shortcuts", label: "Shortcuts" },
 ] as const;
 const themes = [
    { value: "dark", label: "Dark", icon: faMoon },
@@ -72,8 +72,12 @@ export function SettingsPanel({
       onTabChange(next);
    };
    return (
-      <Modal title="Settings" onClose={onClose} className="panel-modal">
-         <TabList label="Settings sections" tabs={settingsTabs} value={tab} onChange={switchTab} />
+      <Modal
+         title="Settings"
+         onClose={onClose}
+         className="panel-modal"
+         tabs={<TabList label="Settings sections" tabs={settingsTabs} value={tab} onChange={switchTab} />}
+      >
          <div className="modal-body" key={tab}>
             {tab === "general" ? (
                <>

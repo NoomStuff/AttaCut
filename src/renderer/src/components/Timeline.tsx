@@ -17,6 +17,7 @@ import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
 import type { Waveform } from "../lib/waveform";
+import type { WaveformView } from "../lib/waveform-renderer";
 import { faCaretLeft, faCaretRight, faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -540,6 +541,7 @@ export function Timeline({
                   }}
                >
                   <span className="clip-number">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="clip-sides" />
                   <span className="trim-handle start" />
                   <span className="trim-handle end" />
                </div>
@@ -554,6 +556,7 @@ export function Timeline({
                      key={clip.id}
                      data-clip-id={clip.id}
                      data-compact={(end - start) * pxPerSecond < 40}
+                     data-sliver={(end - start) * pxPerSecond < 10}
                      className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : presence.entering.includes(clip.id) ? " entering" : ""}`}
                      onAnimationEnd={(event) => {
                         if (event.target !== event.currentTarget || !["clip-flash", "clip-enter"].includes(event.animationName)) return;
@@ -574,6 +577,7 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
+                           "--edge-limit": `${((end - start) * pxPerSecond) / 3}px`,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
                      }
@@ -581,6 +585,7 @@ export function Timeline({
                      <span className="clip-number" aria-hidden="true">
                         {String(index + 1).padStart(2, "0")}
                      </span>
+                     <span className="clip-sides" />
                      {(["start", "end"] as const).map((side) => (
                         <button
                            key={side}
@@ -645,6 +650,7 @@ export function Timeline({
             })}
             {waveform && (
                <TimelineWaveform
+                  selectedId={visible.selectedId}
                   waveform={waveform}
                   clips={drawnClips}
                   from={drawn.start}
@@ -859,7 +865,9 @@ function TimelineWaveform({
    width,
    dragging,
    drawEdge,
+   selectedId,
 }: {
+   selectedId: string | null;
    waveform: Waveform;
    clips: Clip[];
    from: number;
@@ -868,52 +876,52 @@ function TimelineWaveform({
    dragging: Drag | null;
    drawEdge: number;
 }) {
-   const host = useRef<HTMLDivElement>(null);
-   const canvasRef = useRef<HTMLCanvasElement>(null);
+   const canvas = useRef<HTMLCanvasElement>(null);
    const ratio = window.devicePixelRatio || 1;
-   const px = (width * ratio) / (to - from);
-   const view = {
-      width: Math.round(width * ratio),
-      height: Math.round(28 * ratio),
+   const pixelsPerSecond = width / (to - from);
+   const px = pixelsPerSecond * ratio;
+   // Room on both sides keeps the edges filled while a pan or zoom waits for the next picture.
+   const margin = Math.round(width * ratio * 0.25);
+   const first = Math.floor(from * px) - margin;
+   const columns = Math.ceil(width * ratio) + 2 * margin + 1;
+   const inset = (2 * ratio) / px;
+   const corner = 11 * ratio;
+   const view: WaveformView = {
+      start: first,
+      pixelsPerSecond: px,
+      width: columns,
+      height: Math.round(36 * ratio),
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       bands: clips.flatMap((clip) => {
-         const start = Math.max(from, dragging?.id === clip.id && dragging.side === "start" ? drawEdge : clip.start);
-         const end = Math.min(to, dragging?.id === clip.id && dragging.side === "end" ? drawEdge : clip.end);
+         // Starts under the outline, so it never shows past the clip's rounded corners.
+         const clipStart = (dragging?.id === clip.id && dragging.side === "start" ? drawEdge : clip.start) + inset;
+         const clipEnd = (dragging?.id === clip.id && dragging.side === "end" ? drawEdge : clip.end) - inset;
+         const start = Math.max(first / px, clipStart);
+         const end = Math.min((first + columns) / px, clipEnd);
          if (end <= start) return [];
          return [
             {
                from: start,
                to: end,
-               left: (start - from) * px,
+               left: start * px - first,
                width: (end - start) * px,
-               color: clipColor(clip.color),
+               corners: [start === clipStart ? corner : 0, end === clipEnd ? corner : 0],
+               color: `oklch(from ${clipColor(clip.color)} var(${clip.id === selectedId ? "--clip-wave-selected" : "--clip-wave"}))`,
                // Keep the reveal visible when hours of recording fit on screen.
                fadeSeconds: (32 * ratio) / px,
             },
          ];
       }),
    };
-   const latestView = useRef(view);
-   latestView.current = view;
-   // A canvas can be handed to a worker only once, and hot reload runs this again, so every run makes its own.
-   useLayoutEffect(() => {
-      const canvas = document.createElement("canvas");
-      canvas.className = "clip-waveform";
-      canvas.setAttribute("aria-hidden", "true");
-      host.current!.append(canvas);
-      canvasRef.current = canvas;
-      const detach = waveform.attach(canvas, latestView.current);
-      return () => {
-         detach();
-         canvas.remove();
-      };
-   }, [waveform]);
-   useLayoutEffect(() => {
-      const canvas = canvasRef.current!;
-      canvas.style.width = `${width}px`;
-      waveform.update(canvas, view);
-   });
-   return <div ref={host} className="clip-waveform-host" />;
+   const latest = useRef({ view, window: { from, pixelsPerSecond } });
+   latest.current = { view, window: { from, pixelsPerSecond } };
+   useLayoutEffect(() => waveform.attach(canvas.current!, latest.current.view, latest.current.window), [waveform]);
+   useLayoutEffect(() => waveform.update(canvas.current!, latest.current.view, latest.current.window));
+   return (
+      <div className="clip-waveform" aria-hidden="true">
+         <canvas ref={canvas} />
+      </div>
+   );
 }
 // Playback re-renders only this leaf. While a handle is dragged, it mirrors the drag follower so the playhead and moving edge stay aligned.
 function TimelinePlayhead({

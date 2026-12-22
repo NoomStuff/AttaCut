@@ -46,7 +46,10 @@ export function ShortcutSettings({ preferences, onChange, mac }: { preferences: 
       if (!needle) return true;
       if (recording?.id === id) return true;
       const bindings = bindingsFor(id, preferences.shortcuts);
-      return [commandDefinitions[id].label, ...bindings, ...bindings.map((binding) => displayBinding(binding, mac))].join(" ").toLowerCase().includes(needle);
+      const shown = bindings.map((binding) => displayBinding(binding, mac));
+      // People type key combinations with a plus as often as with a space.
+      const typed = shown.map((binding) => binding.replaceAll(" ", "+"));
+      return [commandDefinitions[id].label, ...bindings, ...shown, ...typed].join(" ").toLowerCase().includes(needle);
    };
    const captureBinding = (event: KeyboardEvent<HTMLButtonElement>) => {
       if (!recording || event.nativeEvent.isComposing || event.repeat) return;
@@ -83,8 +86,8 @@ export function ShortcutSettings({ preferences, onChange, mac }: { preferences: 
                value={query}
                onChange={(event) => setQuery(event.target.value)}
             />
-            <Button variant="danger" icon={faRotateLeft} onClick={() => setConfirmReset(true)}>
-               Reset bindings
+            <Button variant="danger-quiet" icon={faRotateLeft} onClick={() => setConfirmReset(true)}>
+               Reset all
             </Button>
          </div>
 

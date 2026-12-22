@@ -29,8 +29,9 @@
 }
 .app-name {
    color: var(--text);
-   font-weight: 600;
-   letter-spacing: -0.01em;
+   font-size: var(--font-md);
+   font-weight: 750;
+   letter-spacing: -0.02em;
 }
 .title-separator {
    margin: 0 0.25rem;
@@ -56,7 +57,7 @@
       color var(--fade);
 }
 .window-controls button:hover {
-   background: var(--surface-hover);
+   background: var(--desk-hover);
    transition-duration: 0ms;
 }
 .window-controls button:last-child:hover {
@@ -71,7 +72,6 @@
    display: flex;
    align-items: center;
    justify-content: space-between;
-   border-bottom: 1px solid var(--line);
 }
 .toolbar nav {
    display: flex;
@@ -81,8 +81,9 @@
    position: relative;
 }
 .app-menu > button {
-   padding: 0.5rem 0.625rem;
+   padding: 0.5rem 0.75rem;
    font-size: var(--font-md);
+   font-weight: 550;
    border-radius: var(--radius-control);
    color: var(--muted);
    transition:
@@ -93,7 +94,7 @@
 /* The open state rides aria-expanded, never a className: the press ripple's classes are
    added outside React, and rewriting className on click would wipe them before the fade. */
 .app-menu > button:is(:hover, [aria-expanded="true"]) {
-   background: var(--surface-hover);
+   background: var(--desk-hover);
    color: var(--text);
    transition-duration: 0ms;
    transition-property: background-color, color;
@@ -104,8 +105,8 @@
 .editor-dock {
    margin-top: 0.5rem;
    background: var(--surface);
-   border: 1px solid var(--line);
-   border-radius: var(--radius-card);
+   border-radius: var(--radius-panel);
+   box-shadow: var(--shadow-panel);
    flex: 0 0 auto;
    padding: 0 1rem;
 }
@@ -207,16 +208,16 @@
    flex: 1;
    min-height: 0;
    background: var(--surface-hover);
-   border: 1px solid #ffffff05;
    border-radius: var(--radius-card);
    display: grid;
    place-items: center;
    color: var(--muted);
    font-size: var(--font-md);
 }
-/* A file coming in by a step or with a stored still looks like the player already. */
-.loading-preview.framed {
+/* A file on its way in already looks like the player. */
+.loading-preview.opening {
    background: var(--preview-background);
+   color: var(--preview-text);
 }
 @media (prefers-reduced-motion: reduce) {
    .spinner {
@@ -229,6 +230,7 @@
    border: 2px solid var(--line);
    border-top-color: var(--accent);
    border-radius: 50%;
+   corner-shape: round;
    animation: spin 700ms linear infinite;
    margin-bottom: 0.625rem;
 }

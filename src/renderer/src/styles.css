@@ -1,4 +1,5 @@
 /* Design tokens, reset and element defaults. The import order below sets the cascade between files. */
+@import "./fonts/fonts.css";
 @import "./components/Timeline.css";
 @import "./components/Controls.css";
 @import "./components/Modal.css";
@@ -23,107 +24,160 @@
 
 :root {
    font-family:
+      "Figtree",
       "Segoe UI Variable",
       "Segoe UI",
       -apple-system,
       BlinkMacSystemFont,
       sans-serif;
    color-scheme: dark;
-   --background: #1c1f24;
-   --preview-background: #191c21;
-   --surface: #202327;
-   --panel-background: color-mix(in srgb, var(--surface) 94%, transparent);
-   --surface-raised: #292d32;
-   --surface-hover: #32373d;
-   --text: #eef0f3;
-   --muted: #a3abb6;
-   --faint: #858e9a;
-   --line: #343940;
-   --field-border: #464e58;
-   --slot: #15181c;
-   --slot-hover: #1b1f24;
-   --slot-ring: #ffffff12;
-   --card: color-mix(in srgb, var(--surface-raised) 70%, transparent);
-   --card-hover: color-mix(in srgb, var(--surface-raised) 70%, var(--surface-hover));
+   /* Every gray carries a trace of the accent, which keeps them steely instead of flat. */
+   --steel: calc(c * 0.095) h;
+   --background: oklch(from var(--accent) 0.196 var(--steel));
+   /* The video sits in its own dark well in both themes. */
+   --preview-background: #080808;
+   --preview-text: #b4b4b4;
+   --surface: oklch(from var(--accent) 0.244 var(--steel));
+   --panel: var(--surface);
+   --panel-background: color-mix(in srgb, var(--panel) 96%, transparent);
+   --surface-raised: oklch(from var(--accent) 0.3 var(--steel));
+   --surface-hover: oklch(from var(--accent) 0.348 var(--steel));
+   /* For controls that sit on the window background instead of a panel. */
+   --desk-hover: color-mix(in srgb, var(--text) 10%, transparent);
+   --text: oklch(from var(--accent) 0.95 calc(c * 0.04) h);
+   --muted: oklch(from var(--accent) 0.748 var(--steel));
+   --faint: oklch(from var(--accent) 0.656 var(--steel));
+   --line: #ffffff17;
+   --field-border: transparent;
+   --slot: oklch(from var(--accent) 0.183 var(--steel));
+   --slot-hover: oklch(from var(--accent) 0.216 var(--steel));
+   --slot-ring: #ffffff14;
+   --card: oklch(from var(--accent) 0.284 var(--steel));
+   --card-hover: oklch(from var(--accent) 0.31 var(--steel));
    --card-line: #ffffff0c;
    --switch-track: var(--slot);
    --switch-track-hover: var(--slot-hover);
    --switch-thumb: var(--muted);
    --switch-thumb-shadow: 0 1px 3px #0005;
-   --shadow-menu: 0 12px 32px #0007, 0 2px 6px #0004;
+   --edge-light: #ffffff0a;
+   /* Everything raised shares this lit top and tight contact shadow. */
+   --raised-edge: inset 0 1px 0 var(--edge-light), 0 1px 2px #0006;
+   --shadow-menu: var(--raised-edge), 0 12px 32px #0007, 0 2px 6px #0004;
    --shadow-thumb: 0 1px 3px #0004;
-   --font-xs: 0.6875rem;
-   --font-sm: 0.75rem;
-   --font-md: 0.8125rem;
+   --shadow-panel: var(--raised-edge), 0 10px 24px -10px #000a;
+   --shadow-tray: var(--raised-edge), 0 4px 10px -5px #0009;
+   --shadow-clip: 0 2px 4px -1px #000a;
+   --shadow-clip-lifted: 0 7px 12px -3px #000d, 0 2px 4px -1px #0008;
+   --font-xs: 0.71875rem;
+   --font-sm: 0.78125rem;
+   --font-md: 0.84375rem;
    --control-height: 2.25rem;
    --control-height-compact: 1.875rem;
-   --radius-control: 0.375rem;
-   --radius-popover: 0.5rem;
-   --radius-card: 0.625rem;
-   --radius-panel: 0.75rem;
+   --radius-control: 9999px;
+   --radius-popover: 9999px;
+   --radius-card: 1.25rem;
+   --radius-panel: 1.25rem;
    --fade: 160ms ease-out;
    --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
    --ease-spring: cubic-bezier(0.34, 1.45, 0.5, 1);
    --accent: var(--clip-0);
-   --accent-text: #17191c;
+   --accent-text: #131313;
    --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
    --accent-hover: color-mix(in srgb, var(--accent) 85%, white);
+   --accent-glow: oklch(from var(--accent) calc(l + 0.27) c h);
    --accent-press: color-mix(in srgb, var(--accent) 16%, transparent);
    --backdrop: #06090b94;
-   --modal-shadow: 0 8px 24px -8px #0003, 0 24px 72px -16px #0005;
-   --shadow-pop: 0 3px 10px -3px #0002, 0 10px 24px -8px #0004;
+   --modal-shadow: var(--raised-edge), 0 8px 24px -8px #0003, 0 24px 72px -16px #0005;
+   --shadow-pop: var(--raised-edge), 0 3px 10px -3px #0002, 0 10px 24px -8px #0004;
    --warning: #e6ca4e;
    --danger: #ff6370;
+   --danger-fill: #c8373d;
    --danger-soft: color-mix(in srgb, var(--danger) 9%, transparent);
    --danger-hover: color-mix(in srgb, var(--danger) 16%, transparent);
    --success: #99cda9;
-   --clip-0: #91c3eb;
-   --clip-1: #cf9ed9;
-   --clip-2: #9cccaa;
-   --clip-3: #e7be87;
-   --clip-4: #de9994;
+   /* Clip shades shift lightness and chroma but keep the hue. Mixing in gray would muddy them. */
+   --clip-ink: #14171b;
+   --clip-body: 0.36 calc(c * 0.42) h;
+   --clip-body-hover: 0.4 calc(c * 0.46) h;
+   --clip-body-selected: 0.46 calc(c * 0.55) h;
+   --clip-handle-selected: l c h;
+   --clip-handle-held: calc(l + 0.16) calc(c * 0.3) h;
+   --clip-wave-selected: l calc(c * 0.9) h;
+   --clip-number: 0.9 calc(c * 0.3) h;
+   --clip-handle-rest: calc(l - 0.06) calc(c * 0.9) h;
+   --clip-wave: 0.67 calc(c * 0.74) h;
+   --clip-0: #8cc3f2;
+   --clip-1: #d2a0e3;
+   --clip-2: #94d1a8;
+   --clip-3: #ebc182;
+   --clip-4: #e89992;
+   --radius-item: 0.75rem;
 }
-/* Light mode uses a cool gray sheet with white cards. Accents are deepened to carry white text. The preview stage is a gray a step darker than the sheet, so letterboxing reads as part of the page. Player overlays carry their own dark backing. */
+/* Light mode is a cool gray desk with white panels. Accents are deepened to carry white text, and clips are pale with deep handles and waveforms. */
 :root[data-theme="light"] {
    color-scheme: light;
-   --background: #e8ebef;
-   --preview-background: #dce0e5;
-   --surface: #f3f5f7;
+   --steel: calc(c * 0.06) h;
+   --background: oklch(from var(--accent) 0.924 var(--steel));
+   --preview-background: #14161a;
+   --surface: #ffffff;
    /* Nearly opaque: a lighter glass picks up the video behind it as a pastel wash. */
-   --panel-background: color-mix(in srgb, var(--surface) 97%, transparent);
+   --panel: oklch(from var(--accent) 0.961 var(--steel));
+   --panel-background: color-mix(in srgb, var(--panel) 97%, transparent);
    --surface-raised: #ffffff;
-   --surface-hover: #e4e8ed;
-   --text: #1d2229;
-   --muted: #57606c;
-   --faint: #69717d;
-   --line: #d6dbe2;
-   --field-border: #b4bcc8;
-   --slot: #ebeef2;
-   --slot-hover: #e2e6eb;
-   --slot-ring: #1d27331a;
+   --surface-hover: oklch(from var(--accent) 0.935 var(--steel));
+   --text: #1a1e25;
+   --muted: oklch(from var(--accent) 0.476 calc(c * 0.14) h);
+   --faint: oklch(from var(--accent) 0.545 calc(c * 0.14) h);
+   --line: #1b22301f;
+   --field-border: #1b22301a;
+   --slot: oklch(from var(--accent) 0.93 var(--steel));
+   --slot-hover: oklch(from var(--accent) 0.908 var(--steel));
+   --slot-ring: #1b22301a;
    --card: #ffffff;
-   --card-hover: #f7f9fa;
-   --card-line: #1d273314;
-   --switch-track: #d3d9e0;
-   --switch-track-hover: #c8cfd8;
+   --card-hover: oklch(from var(--accent) 0.982 calc(c * 0.02) h);
+   --card-line: #1b223014;
+   --switch-track: oklch(from var(--accent) 0.871 var(--steel));
+   --switch-track-hover: oklch(from var(--accent) 0.837 var(--steel));
    --switch-thumb: #ffffff;
    --switch-thumb-shadow: 0 1px 2px #1d273333, 0 0 0 0.5px #1d27331f;
    --accent-text: #ffffff;
    --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
    --accent-hover: color-mix(in srgb, var(--accent) 88%, black);
    --backdrop: #1d22293d;
-   --modal-shadow: 0 0 0 1px #1d273314, 0 8px 24px -8px #1d27331f, 0 24px 64px -16px #1d273333;
-   --shadow-pop: 0 0 0 1px #1d273312, 0 3px 10px -3px #1d273314, 0 10px 24px -8px #1d273324;
+   --edge-light: transparent;
+   --raised-edge: 0 1px 2px #1d273324;
+   --modal-shadow: 0 0 0 1px #1d273314, var(--raised-edge), 0 8px 24px -8px #1d27331f, 0 24px 64px -16px #1d273333;
+   --shadow-pop: 0 0 0 1px #1d273312, var(--raised-edge), 0 3px 10px -3px #1d273314, 0 10px 24px -8px #1d273324;
    --shadow-thumb: 0 1px 2px #1d273329, 0 0 0 0.5px #1d27331a;
-   --shadow-menu: 0 0 0 1px #1d273314, 0 10px 28px -6px #1d273333, 0 2px 6px #1d27331a;
+   --shadow-panel: var(--raised-edge), 0 8px 22px -10px #1d273347;
+   --shadow-tray: var(--raised-edge), 0 4px 10px -5px #1d273338;
+   --shadow-clip: 0 2px 4px -1px #1d273366;
+   --shadow-clip-lifted: 0 8px 14px -4px #1d273380, 0 2px 4px -1px #1d27334d;
+   --shadow-menu: 0 0 0 1px #1d273314, var(--raised-edge), 0 10px 28px -6px #1d273333, 0 2px 6px #1d27331a;
    --warning: #8a6100;
    --danger: #c8373d;
    --success: #2a7a4b;
-   --clip-0: #2a6cb3;
-   --clip-1: #8d42ab;
-   --clip-2: #26804f;
-   --clip-3: #985d10;
-   --clip-4: #bf4139;
+   --clip-ink: #ffffff;
+   --clip-body: 0.93 calc(c * 0.2) h;
+   --clip-body-hover: 0.9 calc(c * 0.27) h;
+   --clip-body-selected: 0.87 calc(c * 0.38) h;
+   --clip-handle-selected: l c h;
+   --clip-handle-held: calc(l - 0.18) c h;
+   --clip-wave-selected: calc(l + 0.06) calc(c * 0.8) h;
+   --clip-number: 0.34 calc(c * 0.5) h;
+   --clip-handle-rest: calc(l + 0.06) calc(c * 0.8) h;
+   --clip-wave: 0.67 calc(c * 0.56) h;
+   --clip-0: #1f6fd0;
+   --clip-1: #8f45c9;
+   --clip-2: #0f8050;
+   --clip-3: #b05a00;
+   --clip-4: #cf3a34;
+}
+*,
+*::before,
+*::after {
+   /* With a squircle, the 9999px control radius gives a soft block instead of a pill. */
+   corner-shape: squircle;
 }
 * {
    box-sizing: border-box;
@@ -142,6 +196,8 @@ body,
 }
 body {
    font-size: 0.875rem;
+   font-weight: 450;
+   -webkit-font-smoothing: antialiased;
    background: var(--background);
    color: var(--text);
 }
@@ -172,15 +228,21 @@ button:disabled {
    outline: 2px solid var(--accent);
    outline-offset: 3px;
 }
+/* Isolated so the ripple sits on the fill but under the label. */
+button.pressing {
+   isolation: isolate;
+}
 button.pressing::after {
    content: "";
    position: absolute;
+   z-index: -1;
    left: var(--press-x, 50%);
    top: var(--press-y, 50%);
    width: calc(var(--press-reach, 50%) * 2);
    aspect-ratio: 1;
    border-radius: 50%;
-   background: currentColor;
+   corner-shape: round;
+   background: var(--press-color, currentColor);
    translate: -50% -50%;
    scale: 0;
    opacity: 0.2;
@@ -210,7 +272,7 @@ input,
 select {
    color: var(--text);
    background: var(--slot);
-   border: 1px solid transparent;
+   border: 1px solid var(--field-border);
    border-radius: var(--radius-control);
    padding: 0.5rem 0.75rem;
    min-width: 0;
@@ -250,7 +312,7 @@ input[type="checkbox"] {
    margin: 0;
    padding: 0;
    border: 0;
-   border-radius: 5px;
+   border-radius: 9px;
    background: var(--slot);
    box-shadow: inset 0 0 0 1px var(--slot-ring);
    color: var(--accent-text);
@@ -303,6 +365,7 @@ input[type="range"]::-webkit-slider-thumb {
    height: 10px;
    margin-top: -2.5px;
    border-radius: 50%;
+   corner-shape: round;
    background: var(--accent);
    box-shadow: 0 1px 3px #0003;
    transition:
@@ -321,7 +384,8 @@ svg {
    flex: 0 0 auto;
 }
 time,
-kbd {
+kbd,
+input {
    font-variant-numeric: tabular-nums;
 }
 kbd {

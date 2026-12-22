@@ -116,7 +116,7 @@ async function start(): Promise<void> {
       minHeight: 560,
       show: false,
       ...(backgroundLinuxTest ? { focusable: false, skipTaskbar: true } : {}),
-      backgroundColor: "#17191c",
+      backgroundColor: "#121619",
       title: "AttaCut",
       ...(icon ? { icon } : {}),
       titleBarStyle: process.platform === "linux" ? "default" : process.platform === "darwin" ? "hiddenInset" : "hidden",

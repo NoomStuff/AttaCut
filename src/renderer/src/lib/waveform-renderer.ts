@@ -1,4 +1,8 @@
+/** One picture of the waveform. Everything is in device pixels, on a grid that starts at the start of the video. */
 export interface WaveformView {
+   /** The first pixel column drawn. Whole numbers keep each column on the same slice of audio while panning. */
+   start: number;
+   pixelsPerSecond: number;
    width: number;
    height: number;
    bands: WaveformBand[];
@@ -9,6 +13,8 @@ export interface WaveformBand {
    to: number;
    left: number;
    width: number;
+   /** Corner radii in pixels at the start and end, so loud audio stays inside a rounded clip. */
+   corners: [number, number];
    color: string;
    fadeSeconds: number;
 }
@@ -16,19 +22,37 @@ export type WaveformMessage =
    | { type: "init"; duration: number }
    | { type: "peaks"; offset: number; peaks: Uint8Array; priority?: boolean; instant?: boolean }
    | { type: "complete" }
-   | { type: "attach"; id: number; canvas: OffscreenCanvas; view: WaveformView }
    | { type: "view"; id: number; view: WaveformView }
    | { type: "remove"; id: number };
+export interface WaveformPicture {
+   id: number;
+   view: WaveformView;
+   bitmap: ImageBitmap;
+}
+/** The part of the timeline on screen, in seconds and CSS pixels. */
+export interface WaveformWindow {
+   from: number;
+   pixelsPerSecond: number;
+}
+interface Entry {
+   id: number;
+   view: WaveformView;
+   signature: string;
+   window: WaveformWindow;
+   context: ImageBitmapRenderingContext;
+   shown: WaveformView | null;
+}
 
 /** Peaks and pixels belong to a worker. React only holds this stable handle. */
 export class WaveformRenderer {
    private worker = new Worker(new URL("./waveform-render-worker.ts", import.meta.url), { type: "module" });
    private sequence = 0;
-   private views = new Map<HTMLCanvasElement, { id: number; view: WaveformView; signature: string }>();
+   private views = new Map<HTMLCanvasElement, Entry>();
    private observer: MutationObserver;
    private colors = new Map<string, string>();
    constructor(duration: number, failed: () => void) {
       this.worker.onerror = () => failed();
+      this.worker.onmessage = ({ data }: MessageEvent<WaveformPicture>) => this.show(data);
       this.send({ type: "init", duration });
       this.observer = new MutationObserver(() => {
          this.colors.clear();
@@ -62,27 +86,55 @@ export class WaveformRenderer {
          }),
       };
    }
-   private sendView(canvas: HTMLCanvasElement, entry: { id: number; view: WaveformView }): void {
+   private sendView(canvas: HTMLCanvasElement, entry: Entry): void {
       this.send({ type: "view", id: entry.id, view: this.resolveView(canvas, entry.view) });
    }
-   attach(canvas: HTMLCanvasElement, view: WaveformView): () => void {
-      const id = ++this.sequence;
-      const offscreen = canvas.transferControlToOffscreen();
-      this.views.set(canvas, { id, view, signature: JSON.stringify(view) });
-      this.send({ type: "attach", id, canvas: offscreen, view: this.resolveView(canvas, view) }, [offscreen]);
+   attach(canvas: HTMLCanvasElement, view: WaveformView, window: WaveformWindow): () => void {
+      const entry: Entry = {
+         id: ++this.sequence,
+         view,
+         signature: JSON.stringify(view),
+         window,
+         context: canvas.getContext("bitmaprenderer")!,
+         shown: null,
+      };
+      this.views.set(canvas, entry);
+      this.sendView(canvas, entry);
       return () => {
          this.views.delete(canvas);
-         this.send({ type: "remove", id });
+         this.send({ type: "remove", id: entry.id });
       };
    }
-   update(canvas: HTMLCanvasElement, view: WaveformView): void {
+   update(canvas: HTMLCanvasElement, view: WaveformView, window: WaveformWindow): void {
       const entry = this.views.get(canvas);
       if (!entry) return;
+      entry.window = window;
+      this.place(canvas, entry);
       const signature = JSON.stringify(view);
       if (entry.signature === signature) return;
       entry.signature = signature;
       entry.view = view;
       this.sendView(canvas, entry);
+   }
+   private show({ id, view, bitmap }: WaveformPicture): void {
+      const found = [...this.views].find(([, entry]) => entry.id === id);
+      if (!found) return bitmap.close();
+      const [canvas, entry] = found;
+      if (canvas.width !== view.width) canvas.width = view.width;
+      if (canvas.height !== view.height) canvas.height = view.height;
+      entry.context.transferFromImageBitmap(bitmap);
+      entry.shown = view;
+      this.place(canvas, entry);
+   }
+   /** Pictures arrive a frame late, so the last one is moved and stretched to where the clips are now. */
+   private place(canvas: HTMLCanvasElement, { shown, window: { from, pixelsPerSecond } }: Entry): void {
+      if (!shown) return;
+      const ratio = devicePixelRatio || 1;
+      const scale = (pixelsPerSecond * ratio) / shown.pixelsPerSecond;
+      const settled = Math.abs(scale - 1) < 1e-6;
+      const left = shown.start * scale - from * pixelsPerSecond * ratio;
+      canvas.style.width = `${shown.width / ratio}px`;
+      canvas.style.transform = `translateX(${(settled ? Math.round(left) : left) / ratio}px) scaleX(${settled ? 1 : scale})`;
    }
    dispose(): void {
       this.observer.disconnect();

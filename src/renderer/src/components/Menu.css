@@ -44,7 +44,7 @@
    align-items: center;
    justify-content: space-between;
    gap: 1.25rem;
-   border-radius: var(--radius-control);
+   border-radius: var(--radius-item);
    font-size: var(--font-md);
    text-align: left;
    transition: background-color var(--fade);

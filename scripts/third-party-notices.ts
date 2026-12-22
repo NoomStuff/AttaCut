@@ -48,6 +48,8 @@ const byText = new Map<string, string[]>();
 for (const { manifest, text } of packages) if (text) byText.set(text, [...(byText.get(text) ?? []), manifest.name]);
 const missing = packages.filter(({ text }) => !text).map(({ manifest }) => manifest.name);
 
+const fontLicense = readFileSync("src/renderer/src/fonts/LICENSE", "utf8").replaceAll("\r\n", "\n").trim();
+
 const media = read<MediaSources>("scripts/media-sources.json").sources;
 const markdown = `# Third-party notices
 
@@ -71,9 +73,13 @@ ${packages.map(({ manifest }) => `| ${manifest.name} | ${manifest.version} | ${m
 
 The licenses of Chromium and the other software inside Electron are in \`LICENSES.chromium.html\` in the installed app.
 ${missing.length ? `\nThese packages publish no license file: ${missing.join(", ")}.\n` : ""}
+## Fonts
+
+The interface is set in Figtree, licensed under the SIL Open Font License 1.1.
+
 ## License texts
 
-${[...byText].map(([text, names]) => `### ${names.join(", ")}\n\n\`\`\`text\n${text}\n\`\`\``).join("\n\n")}
+${[...byText, [fontLicense, ["Figtree"]] as const].map(([text, names]) => `### ${names.join(", ")}\n\n\`\`\`text\n${text}\n\`\`\``).join("\n\n")}
 `;
 
 const formatted = await format(markdown, { ...(await resolveConfig(output)), parser: "markdown" });

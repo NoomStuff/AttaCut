@@ -10,7 +10,6 @@
    max-height: calc(100% - 1.5rem);
    overflow: hidden;
    background: var(--surface-raised);
-   border: 1px solid var(--line);
    border-radius: var(--radius-card);
    box-shadow: var(--shadow-pop);
    animation: tray-in var(--tray-ease);
@@ -25,6 +24,8 @@
    display: flex;
    flex-shrink: 0;
    padding: 0.25rem;
+   /* Covers the tray's own top edge, so it draws one too. */
+   box-shadow: inset 0 1px 0 var(--edge-light);
    background: color-mix(in srgb, var(--background) 45%, var(--surface-raised));
 }
 .notification-header > button {

@@ -24,6 +24,8 @@ export function usePlayback({
    const [video] = useState(() => new VideoPlayer());
    useEffect(() => () => video.dispose(), [video]);
    const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+   /** Playing faster while the video or the play key is held. */
+   const [boosted, setBoosted] = useState(false);
    const [muted, setMuted] = useState(false);
    const [playback] = useState(() => new PlaybackController(video));
    const playbackState = useSyncExternalStore(playback.subscribe, playback.get);
@@ -113,6 +115,8 @@ export function usePlayback({
       setPlaying,
       speed,
       setSpeed,
+      boosted,
+      setBoosted,
       muted,
       setMuted,
       playback,

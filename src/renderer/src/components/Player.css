@@ -6,13 +6,9 @@
    align-items: center;
    justify-content: center;
    background: var(--preview-background);
-   border: 1px solid #ffffff05;
+   color: var(--preview-text);
    border-radius: var(--radius-card);
    overflow: clip;
-   transition: background-color 130ms ease-out;
-}
-.player-stage.pending {
-   background: var(--surface-hover);
 }
 .stage-frame {
    position: absolute;
@@ -63,12 +59,13 @@
    transform: translate(0, -50%);
 }
 .folder-steps .folder-step {
-   width: 38px;
-   height: 64px;
-   border-radius: 10px;
-   color: #eef0f3;
-   background: #00000059;
-   backdrop-filter: blur(8px);
+   width: 2.5rem;
+   height: 4rem;
+   border-radius: var(--radius-item);
+   /* Keeps the shape visible over black bars. */
+   box-shadow: inset 0 0 0 1px #ffffff14;
+   color: #fff;
+   background: #000000a6;
    font-size: 1rem;
    opacity: 0;
    transition:
@@ -177,7 +174,7 @@
    display: flex;
    flex-direction: column;
    gap: 0.625rem;
-   padding: 0.625rem 0.875rem 0.75rem;
+   padding: 0.625rem 1rem 0.875rem;
    text-shadow: 0 1px 2px #000a;
 }
 .fullscreen-row {
@@ -227,6 +224,7 @@
    width: 11px;
    height: 11px;
    border-radius: 50%;
+   corner-shape: round;
    background: #fff;
    transform: translate(-50%, -50%);
    box-shadow: 0 1px 4px #0008;
@@ -248,16 +246,19 @@
 }
 /* The overlay sits on video in both themes, so its controls keep dark-surface colors. */
 .fullscreen-controls .icon-button {
-   width: 2.125rem;
-   height: 2.125rem;
+   width: 2.5rem;
+   height: 2.5rem;
    color: #eef0f3;
+}
+.fullscreen-controls .icon-button svg {
+   font-size: 1rem;
 }
 .fullscreen-controls .button:is(:hover:not(:disabled), .shortcut-active) {
    background: #ffffff21;
 }
 .fullscreen-controls .play-button {
-   width: 2.625rem;
-   height: 2.625rem;
+   width: 2.75rem;
+   height: 2.75rem;
    background: #ffffff1f;
 }
 .fullscreen-controls .play-button[data-playing] {
@@ -266,25 +267,31 @@
 .fullscreen-controls .volume-slider:hover > i {
    background: #fff;
 }
-.fullscreen-controls .audio-picker .select-trigger {
-   width: 2.125rem;
-   min-width: 2.125rem;
-   height: 2.125rem;
-   min-height: 2.125rem;
+.fullscreen-controls .select-trigger {
    color: #eef0f3;
 }
-.fullscreen-controls .audio-picker .select-trigger:hover:not(:disabled),
-.fullscreen-controls .audio-picker .select-trigger[aria-expanded="true"] {
+.fullscreen-controls .audio-picker .select-trigger {
+   width: 2.5rem;
+   min-width: 2.5rem;
+   height: 2.5rem;
+   min-height: 2.5rem;
+}
+.fullscreen-controls :is(.audio-picker, .speed-picker) .select-trigger:hover:not(:disabled),
+.fullscreen-controls :is(.audio-picker, .speed-picker) .select-trigger[aria-expanded="true"] {
    background: #ffffff21;
 }
 .fullscreen-controls .audio-picker .select-trigger b {
    color: #a6adb8;
 }
+.fullscreen-controls .select-menu {
+   color: var(--text);
+   text-shadow: none;
+}
 .fullscreen-time {
    display: flex;
    gap: 0.5rem;
    align-items: center;
-   font-size: var(--font-sm);
+   font-size: var(--font-md);
    font-variant-numeric: tabular-nums;
    white-space: nowrap;
 }
@@ -298,8 +305,8 @@
 }
 /* White on dark, so cues read over any picture in either theme. */
 .player-flash,
-.player-skip-mark,
 .player-pill {
+   corner-shape: round;
    color: #fff;
    background: #000000a6;
 }
@@ -320,10 +327,6 @@
    font-size: 1.5rem;
    animation: player-flash 520ms ease-out both;
 }
-.player-flash > svg,
-.player-skip-mark > svg {
-   filter: drop-shadow(0 1px 2px #0006);
-}
 @keyframes player-flash {
    from {
       opacity: 0.9;
@@ -334,75 +337,49 @@
       transform: scale(1.45);
    }
 }
+/* The shade is densest beside the number and gone before it reaches the top, bottom or middle of the video. */
 .player-skip {
-   top: 50%;
-   display: flex;
-   flex-direction: column;
-   align-items: center;
-   gap: 0.5rem;
-   /* The disc centers on the play flash's line; the amount hangs below it. */
-   transform: translate(-50%, -32px);
-}
-.player-skip[data-side="back"] {
-   left: 20%;
-   --nudge: -7px;
-}
-.player-skip[data-side="forward"] {
-   left: 80%;
-   --nudge: 7px;
-}
-.player-skip-mark {
+   inset-block: 0;
    display: flex;
    align-items: center;
-   justify-content: center;
-   width: 64px;
-   height: 64px;
-   border-radius: 50%;
-   font-size: 1.375rem;
-   animation: player-skip-in 260ms var(--ease-spring) both;
-}
-.player-skip-mark > svg {
-   animation: player-skip-nudge 280ms var(--ease-out) both;
-}
-.player-skip-amount {
+   gap: 1rem;
+   width: min(24rem, 45%);
+   padding-inline: 5rem;
    color: #fff;
-   font-size: 0.875rem;
+   font-size: 1.5rem;
    font-weight: 700;
    font-variant-numeric: tabular-nums;
-   text-shadow:
-      0 1px 3px #000c,
-      0 0 12px #0009;
-   animation: player-skip-bump 220ms var(--ease-out) both;
+   text-shadow: 0 1px 4px #0009;
+   animation: player-skip-fade 200ms ease-out;
 }
-.player-skip.closing .player-skip-mark {
-   animation: player-skip-out 320ms ease-out forwards;
+.player-skip[data-side="back"] {
+   --outward: -1;
+   left: 0;
+   background: radial-gradient(farthest-side at left, #0009, #0006 35%, #0002 70%, #0000);
 }
-.player-skip.closing .player-skip-amount {
+.player-skip[data-side="forward"] {
+   --outward: 1;
+   right: 0;
+   flex-direction: row-reverse;
+   background: radial-gradient(farthest-side at right, #0009, #0006 35%, #0002 70%, #0000);
+}
+/* Each press unfolds the chevron as it slides away from the number. */
+.player-skip > svg {
+   animation: player-skip-slide 320ms var(--ease-out) both;
+}
+.player-skip.closing {
    opacity: 0;
-   transition: opacity 180ms ease-out;
+   transition: opacity 260ms ease-in;
 }
-@keyframes player-skip-in {
+@keyframes player-skip-fade {
    from {
       opacity: 0;
-      transform: scale(0.8);
    }
 }
-@keyframes player-skip-out {
-   to {
+@keyframes player-skip-slide {
+   from {
       opacity: 0;
-      transform: scale(1.35);
-   }
-}
-@keyframes player-skip-nudge {
-   from {
-      opacity: 0.4;
-      transform: translateX(var(--nudge));
-   }
-}
-@keyframes player-skip-bump {
-   from {
-      opacity: 0.6;
-      transform: scale(1.18);
+      transform: translateX(calc(var(--outward) * -1rem)) scaleX(0.4);
    }
 }
 .player-pill {
@@ -498,7 +475,7 @@
    justify-content: center;
    gap: 0.625rem;
    background: var(--preview-background);
-   color: var(--muted);
+   color: var(--preview-text);
    font-size: var(--font-sm);
    pointer-events: none;
 }
@@ -530,9 +507,8 @@
    }
    .player-stage.fullscreen,
    .player-stage.fullscreen-returning,
-   .player-skip-mark,
-   .player-skip-mark > svg,
-   .player-skip-amount,
+   .player-skip,
+   .player-skip > svg,
    .player-pill,
    .player-boost-arrows > svg {
       animation: none;
@@ -540,7 +516,7 @@
    .player-flash {
       animation: player-flash-still 520ms steps(1, end) both;
    }
-   .player-skip.closing .player-skip-mark,
+   .player-skip.closing,
    .player-pill.closing {
       animation: none;
       opacity: 0;

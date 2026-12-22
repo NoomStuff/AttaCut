@@ -11,20 +11,24 @@ export function TopActions({ commands, clock }: { commands: Commands; clock: Pla
    useSyncExternalStore(clock.subscribe, () => shown.map((id) => (commands[id].enabled() ? 1 : 0)).join(""));
    return (
       <div className="top-actions">
-         <IconButton command="add" icon={faPlus} label="Add clip in gap" />
-         <IconButton command="delete" icon={faTrash} label="Delete highlighted clip" />
-         <IconButton command="merge" icon={faLink} label="Merge at playhead" />
-         <Button icon={faScissors} command="split">
-            Split
-         </Button>
-         <span className="control-divider" />
-         <IconButton icon={faRotateLeft} label="Undo" command="undo" />
-         <IconButton icon={faRotateRight} label="Redo" command="redo" />
-         <span className="control-divider" />
-         <IconButton command="frame" icon={faCamera} label="Export frame" />
-         <Button variant="primary" icon={faArrowUpFromBracket} command="export" shortcut="">
-            Export
-         </Button>
+         <div className="control-tray">
+            <IconButton command="add" icon={faPlus} label="Add clip in gap" />
+            <IconButton command="delete" icon={faTrash} label="Delete highlighted clip" />
+            <IconButton command="merge" icon={faLink} label="Merge at playhead" />
+            <Button icon={faScissors} command="split">
+               Split
+            </Button>
+         </div>
+         <div className="control-tray">
+            <IconButton icon={faRotateLeft} label="Undo" command="undo" />
+            <IconButton icon={faRotateRight} label="Redo" command="redo" />
+         </div>
+         <div className="control-tray export-tray">
+            <IconButton command="frame" icon={faCamera} label="Export frame" />
+            <Button variant="primary" icon={faArrowUpFromBracket} command="export" shortcut="">
+               Export
+            </Button>
+         </div>
       </div>
    );
 }

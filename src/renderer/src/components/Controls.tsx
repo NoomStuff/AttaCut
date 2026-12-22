@@ -64,7 +64,8 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    icon?: IconDefinition;
    shortcut?: string;
    active?: boolean;
-   variant?: "primary" | "secondary" | "quiet" | "danger";
+   /** `danger` does the damage. `danger-quiet` leads to a confirmation. */
+   variant?: "primary" | "secondary" | "quiet" | "danger" | "danger-quiet";
    /** Buttons whose label already says everything the tooltip would. */
    tooltip?: boolean;
 }
@@ -72,6 +73,8 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
    const context = useContext(CommandContext);
    const tooltipId = useId();
    const action = command && context ? context.commands[command] : null;
+   const disabled = useRef<boolean>(undefined);
+   if (!context?.trimming) disabled.current = action ? !action.enabled() : undefined;
    if (command && context) shortcut ??= displayBindings(bindingsFor(command, context.overrides).slice(0, 1), context.mac);
    // A single-key shortcut found in the label is underlined there instead of shown as a key cap.
    const found = shortcut?.length === 1 && typeof children === "string" ? children.toUpperCase().indexOf(shortcut.toUpperCase()) : -1;
@@ -81,7 +84,7 @@ export function Button({ command, icon, shortcut, active, variant = "quiet", too
          aria-label={typeof children === "string" ? children : undefined}
          aria-describedby={command && tooltip && children !== undefined ? tooltipId : undefined}
          data-command={command}
-         disabled={action ? !action.enabled() : undefined}
+         disabled={disabled.current}
          onClick={action?.run}
          {...props}
          className={`button ${variant} ${active ? "active" : ""} ${className}`}
@@ -136,6 +139,7 @@ export function IconButton({ command, shortcutFrom, icon, label, shortcut, class
 export function Modal({
    title,
    description,
+   tabs,
    onClose,
    onEnter,
    children,
@@ -144,6 +148,8 @@ export function Modal({
 }: {
    title: string;
    description?: string;
+   /** Switches the whole panel, so it sits beside the title. */
+   tabs?: ReactNode;
    onClose: () => void;
    /** Enter pressed while no control in the dialog has focus. */
    onEnter?: () => void;
@@ -202,6 +208,7 @@ export function Modal({
                <h2 id={titleId}>{title}</h2>
                {description && <p>{description}</p>}
             </div>
+            {tabs}
             <IconButton icon={faXmark} label="Close panel" disabled={closeDisabled} onClick={requestClose} />
          </div>
          {children}

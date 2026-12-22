@@ -18,6 +18,7 @@ import type { CSSProperties } from "react";
 import type { FolderNeighbors } from "../../../shared/media";
 import type { Clip } from "../../../shared/editing";
 import { formatTime } from "../../../shared/time";
+import { ClipDetails } from "./ClipDetails";
 import { clipColor } from "../editor/colors";
 import type { OpeningEditor } from "../editor/useEditorSession";
 import { useStageNudge, useStagePush } from "../lib/stageStep";
@@ -81,7 +82,7 @@ export function LoadingEditor({
    const width = (clip: Clip) => `${((Math.min(clip.end, span) - Math.min(clip.start, span)) / span) * 100}%`;
    return (
       <>
-         <div className={`loading-preview${opening?.poster || step ? " framed" : ""}`}>
+         <div className={`loading-preview${opening || step ? " opening" : ""}`}>
             <canvas ref={outgoing} className="stage-outgoing" hidden aria-hidden="true" />
             <div ref={frame} className="stage-frame">
                {opening?.poster && <img key={opening.poster} data-stage-poster className="stage-poster" src={opening.poster} alt="" aria-hidden="true" />}
@@ -123,6 +124,7 @@ export function LoadingEditor({
                            }
                         >
                            <span className="clip-number">{String(position + 1).padStart(2, "0")}</span>
+                           <span className="clip-sides" />
                            <span className="trim-handle start" />
                            <span className="trim-handle end" />
                         </div>
@@ -140,38 +142,26 @@ export function LoadingEditor({
                </div>
             </section>
             <div className="transport">
-               <div className="clip-details">
-                  {selected && (
-                     <>
-                        <span className="selected-clip-label">
-                           <i style={{ background: clipColor(selected.color) }} />
-                           {clips.length === 1 ? "Clip" : `Clip ${index + 1}`}
-                           {clips.length > 1 && <span className="muted">of {clips.length}</span>}
-                        </span>
-                        <div className="clip-boundaries">
-                           <span className="time-field">
-                              <span>Start</span>
-                              <input value={time(selected.start)} readOnly tabIndex={-1} />
-                           </span>
-                           <span className="time-field">
-                              <span>End</span>
-                              <input value={time(selected.end)} readOnly tabIndex={-1} />
-                           </span>
-                           <span className="clip-duration">
-                              <small>Duration</small>
-                              <time>{whole ? unknownTime : formatTime(selected.end - selected.start)}</time>
-                           </span>
-                        </div>
-                     </>
-                  )}
-               </div>
+               {selected ? (
+                  <ClipDetails
+                     subject={selected.id}
+                     clip={{ number: index + 1, color: clipColor(selected.color) }}
+                     total={clips.length}
+                     longest={formatTime(duration ?? 0)}
+                     start={<input value={time(selected.start)} readOnly tabIndex={-1} />}
+                     end={<input value={time(selected.end)} readOnly tabIndex={-1} />}
+                     length={whole ? unknownTime : formatTime(selected.end - selected.start)}
+                  />
+               ) : (
+                  <div />
+               )}
                <div className="playback-controls">
                   <Control icon={faBackwardStep} label="Previous cut" />
                   <Control icon={faPlay} label="Play" className="play-button" />
                   <Control icon={faForwardStep} label="Next cut" />
                </div>
                <div className="transport-tools">
-                  <div className="audio-controls">
+                  <div className="audio-controls control-tray">
                      <div className="speed-picker">
                         <button type="button" className="select-trigger" aria-label="Playback speed" disabled>
                            <span>1{"\u00d7"}</span>
@@ -182,19 +172,19 @@ export function LoadingEditor({
                      <Control icon={faHeadphones} label="Preview audio tracks" />
                      <Control icon={faVolumeHigh} label="Mute preview" />
                   </div>
-                  <span className="control-divider preview-tools-divider" />
                   <div className="view-controls">
-                     <div className="zoom-controls">
+                     <div className="zoom-controls control-tray">
                         <Control icon={faMagnifyingGlassMinus} label="Zoom out" />
                         <button type="button" className="button quiet zoom-percent" disabled>
                            100%
                         </button>
                         <Control icon={faMagnifyingGlassPlus} label="Zoom in" />
                      </div>
-                     <span className="control-divider" />
-                     <Control icon={faMagnet} label="Snap to keyframes" />
-                     <Control icon={faExpand} label="Fullscreen video" />
-                     <Control icon={faSliders} label="Settings" />
+                     <div className="control-tray">
+                        <Control icon={faMagnet} label="Snap to keyframes" />
+                        <Control icon={faExpand} label="Fullscreen video" />
+                        <Control icon={faSliders} label="Settings" />
+                     </div>
                   </div>
                </div>
             </div>

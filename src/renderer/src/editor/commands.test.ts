@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { commandForBinding, bindingFromEvent } from "./commands";
+import { commandForBinding, bindingFromEvent, displayBinding } from "./commands";
 
 describe("multiple command bindings", () => {
+   it("separates displayed keys with spaces but keeps a bound plus sign", () => {
+      expect(displayBinding("Mod+Shift+S", false)).toBe("Ctrl Shift S");
+      expect(displayBinding("Mod++", false)).toBe("Ctrl +");
+      expect(displayBinding("+", false)).toBe("+");
+   });
    it("keeps shortcuts usable with the chosen held modifier without overriding explicit or standard bindings", () => {
       expect(commandForBinding("Shift+S", {}, "Shift")).toBe("split");
       expect(commandForBinding("Shift+.", {}, "Shift")).toBe("nextKeyframe");

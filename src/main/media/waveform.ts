@@ -25,7 +25,7 @@ export interface WaveformResult {
 const cacheBytes = 128 * 1024 * 1024;
 const headerBytes = 16;
 const magic = Buffer.from("ATWAVE04");
-const deliveryBytes = 64 * 1024;
+const deliveryBuckets = 20_000;
 
 function cacheKey(source: ProbedSource, tracks: number[]): string {
    return createHash("sha256")
@@ -95,9 +95,9 @@ export async function extractWaveform(
    const path = join(folder, `${cacheKey(source, tracks)}.wave`);
    const stored = await readStored(path, rate, total);
    if (stored) {
-      for (let offset = 0; offset < total; offset += deliveryBytes / 3) {
+      for (let offset = 0; offset < total; offset += deliveryBuckets) {
          signal?.throwIfAborted();
-         const end = Math.min(total, offset + deliveryBytes / 3);
+         const end = Math.min(total, offset + deliveryBuckets);
          onChunk({ offset, peaks: stored.subarray(offset * 3, end * 3), rate, stored: true });
       }
       return { rate, buckets: total };

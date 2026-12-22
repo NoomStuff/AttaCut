@@ -24,7 +24,7 @@ import type { PlaybackSpeed } from "../playback/speed";
 import { AudioPicker } from "./AudioPicker";
 import { VolumeControl } from "./VolumeControl";
 import type { PlayerFeedback } from "../playback/feedback";
-import { continuesStreak, formatSkip } from "../playback/feedback";
+import { continuesStreak, formatSkip, holdMs } from "../playback/feedback";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
    faPlay,
@@ -32,16 +32,14 @@ import {
    faBackwardStep,
    faForwardStep,
    faCompress,
-   faBackward,
-   faForward,
+   faChevronLeft,
+   faChevronRight,
    faVolumeHigh,
    faVolumeLow,
    faVolumeOff,
    faVolumeXmark,
 } from "@fortawesome/free-solid-svg-icons";
 
-/** How long a press on the video waits before it counts as holding, which plays at double speed. */
-const holdMs = 350;
 /** Wheel travel per volume step: one notch of a mouse wheel. */
 const wheelStep = 100;
 /** A pause in wheel input this long starts a new gesture, so trackpad leftovers don't step later. */
@@ -58,6 +56,8 @@ export function Player({
    keptOnly,
    speed,
    onSpeed,
+   boosted,
+   onBoost,
    volume,
    muted,
    onPlaying,
@@ -90,6 +90,8 @@ export function Player({
    keptOnly: boolean;
    speed: PlaybackSpeed;
    onSpeed: (speed: PlaybackSpeed) => void;
+   boosted: boolean;
+   onBoost: (value: boolean) => void;
    volume: number;
    muted: boolean;
    onPlaying: (playing: boolean) => void;
@@ -269,9 +271,10 @@ export function Player({
       video.volume = volume;
       video.muted = muted;
    }, [volume, muted, video]);
+   const boostSpeed = Math.max(2, speed);
    useLayoutEffect(() => {
-      video.playbackRate = speed;
-   }, [speed, video]);
+      video.playbackRate = boosted ? boostSpeed : speed;
+   }, [boosted, boostSpeed, speed, video]);
    // Skips and volume steps that arrive while a cue shows update it in place.
    const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
    const [skip, setSkip] = useState<{ streak: number; pulse: number; seconds: number } | null>(null);
@@ -313,20 +316,16 @@ export function Player({
       };
    }, [feedback]);
    // Releasing a hold must not count as a click.
-   const [boosted, setBoosted] = useState(false);
-   const boostPresence = useExitValue(boosted ? Math.max(2, speed) : null, 200);
+   const boostPresence = useExitValue(boosted ? boostSpeed : null, 200);
    const hold = useRef<{ timer: number; boosted: boolean; swallowClick: boolean }>({ timer: 0, boosted: false, swallowClick: false });
-   const speedRef = useRef(speed);
-   speedRef.current = speed;
    const endHold = useCallback(() => {
       window.clearTimeout(hold.current.timer);
       hold.current.timer = 0;
       if (!hold.current.boosted) return false;
       hold.current.boosted = false;
-      setBoosted(false);
-      video.playbackRate = speedRef.current;
+      onBoost(false);
       return true;
-   }, [video]);
+   }, [onBoost]);
    useEffect(() => () => void endHold(), [endHold]);
    // Ignore the second click of a double-click that began elsewhere, like the file that opened this video.
    const press = useRef({ at: 0, paired: false });
@@ -347,7 +346,6 @@ export function Player({
    };
    const stageClass = [
       "player-stage",
-      !frameReady && !failed && !showPoster ? "pending" : "",
       inFullscreen ? "fullscreen" : "",
       returningFromFullscreen ? "fullscreen-returning" : "",
       inFullscreen && !controlsShown ? "no-controls" : "",
@@ -373,8 +371,7 @@ export function Player({
                hold.current.timer = 0;
                if (video.paused) return;
                hold.current.boosted = true;
-               video.playbackRate = Math.max(2, speedRef.current);
-               setBoosted(true);
+               onBoost(true);
             }, holdMs);
          }}
          onPointerUp={() => {
@@ -437,12 +434,8 @@ export function Player({
                data-side={skipPresence.value.seconds < 0 ? "back" : "forward"}
                aria-hidden="true"
             >
-               <span className="player-skip-mark">
-                  <FontAwesomeIcon key={skipPresence.value.pulse} icon={skipPresence.value.seconds < 0 ? faBackward : faForward} />
-               </span>
-               <span key={skipPresence.value.pulse} className="player-skip-amount">
-                  {formatSkip(skipPresence.value.seconds)}
-               </span>
+               <FontAwesomeIcon key={skipPresence.value.pulse} icon={skipPresence.value.seconds < 0 ? faChevronLeft : faChevronRight} />
+               <span>{formatSkip(skipPresence.value.seconds)}</span>
             </span>
          )}
          {levelPresence.value && !boostPresence.value && (

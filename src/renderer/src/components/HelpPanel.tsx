@@ -173,16 +173,22 @@ export function HelpPanel({ initialTab = "intro", onClose }: { initialTab?: Help
    const [tab, setTab] = useState<HelpTab>(initialTab);
    const body = useRef<HTMLDivElement>(null);
    return (
-      <Modal title="Help" onClose={onClose} className="panel-modal">
-         <TabList
-            label="Help topics"
-            tabs={topics}
-            value={tab}
-            onChange={(next) => {
-               setTab(next);
-               body.current?.scrollTo(0, 0);
-            }}
-         />
+      <Modal
+         title="Help"
+         onClose={onClose}
+         className="panel-modal"
+         tabs={
+            <TabList
+               label="Help topics"
+               tabs={topics}
+               value={tab}
+               onChange={(next) => {
+                  setTab(next);
+                  body.current?.scrollTo(0, 0);
+               }}
+            />
+         }
+      >
          <div className="modal-body help-body" key={tab} ref={body}>
             {topics.find((topic) => topic.id === tab)!.body}
          </div>

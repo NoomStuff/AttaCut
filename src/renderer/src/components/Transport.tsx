@@ -2,9 +2,11 @@ import { audioStreams } from "../../../shared/media";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { MediaSource } from "../../../shared/types";
 import type { EditDocument } from "../editor/model";
-import { selectedClip } from "../editor/model";
+import { gapAt, selectedClip } from "../editor/model";
 import type { DraftStore } from "../editor/draftStore";
+import type { PlaybackClock } from "../playback/clock";
 import { formatTime, parseTime } from "../../../shared/time";
+import { ClipDetails } from "./ClipDetails";
 import { Button, IconButton } from "./Controls";
 import {
    faPlay,
@@ -23,7 +25,7 @@ import { AudioPicker } from "./AudioPicker";
 import { VolumeControl } from "./VolumeControl";
 import { clipColor } from "../editor/colors";
 
-function TimeField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => number }) {
+function TimeInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => number }) {
    const [text, setText] = useState(formatTime(value));
    const [feedback, setFeedback] = useState<string | null>(null);
    const feedbackId = useId();
@@ -58,8 +60,7 @@ function TimeField({ label, value, onChange }: { label: string; value: number; o
       setText(formatTime(actual));
    };
    return (
-      <label className="time-field">
-         <span>{label}</span>
+      <>
          <input
             aria-label={`Clip ${label.toLowerCase()}`}
             value={text}
@@ -93,11 +94,12 @@ function TimeField({ label, value, onChange }: { label: string; value: number; o
                {feedback}
             </span>
          )}
-      </label>
+      </>
    );
 }
 export function Transport({
    document,
+   clock,
    draftStore,
    source,
    playing,
@@ -116,6 +118,7 @@ export function Transport({
    zoom,
 }: {
    document: EditDocument;
+   clock: PlaybackClock;
    /** Subscribes to the live handle-drag draft, which outranks the committed document. */
    draftStore: DraftStore;
    source: MediaSource;
@@ -137,30 +140,36 @@ export function Transport({
    // The live drag draft wins, so the readout does not flicker to the gap message mid-drag.
    const live = useSyncExternalStore(draftStore.subscribe, draftStore.get) ?? document;
    const clip = selectedClip(live);
-   const index = live.clips.findIndex((item) => item.id === live.selectedId);
+   // A string, so playback re-renders this only when the playhead enters another gap.
+   const gapKey = useSyncExternalStore(clock.subscribe, () => {
+      const found = clip ? null : gapAt(live, clock.get(), source.duration);
+      return found && `${found.start}:${found.end}`;
+   });
+   const [start, end] = clip ? [clip.start, clip.end] : (gapKey?.split(":").map(Number) ?? [0, source.duration]);
+   const subject = clip?.id ?? `gap:${gapKey}`;
    return (
       <div className="transport">
-         <div className="clip-details">
-            {clip ? (
-               <>
-                  <span className="selected-clip-label">
-                     <i style={{ background: clipColor(clip.color) }} />
-                     {live.clips.length === 1 ? "Clip" : `Clip ${index + 1}`}
-                     {live.clips.length > 1 && <span className="muted">of {live.clips.length}</span>}
-                  </span>
-                  <div className="clip-boundaries">
-                     <TimeField key={`${clip.id}:start`} label="Start" value={clip.start} onChange={(value) => onBoundary("start", value)} />
-                     <TimeField key={`${clip.id}:end`} label="End" value={clip.end} onChange={(value) => onBoundary("end", value)} />
-                     <span className="clip-duration">
-                        <small>Duration</small>
-                        <time>{formatTime(clip.end - clip.start)}</time>
-                     </span>
-                  </div>
-               </>
-            ) : (
-               <span className="muted">Add a clip to keep this part of the video.</span>
-            )}
-         </div>
+         <ClipDetails
+            subject={subject}
+            clip={clip ? { number: live.clips.indexOf(clip) + 1, color: clipColor(clip.color) } : null}
+            total={live.clips.length}
+            longest={formatTime(source.duration)}
+            start={
+               clip ? (
+                  <TimeInput key={subject} label="Start" value={clip.start} onChange={(value) => onBoundary("start", value)} />
+               ) : (
+                  <time key={subject}>{formatTime(start!)}</time>
+               )
+            }
+            end={
+               clip ? (
+                  <TimeInput key={subject} label="End" value={clip.end} onChange={(value) => onBoundary("end", value)} />
+               ) : (
+                  <time key={subject}>{formatTime(end!)}</time>
+               )
+            }
+            length={formatTime(end! - start!)}
+         />
          <div className="playback-controls">
             <IconButton command="previous" icon={faBackwardStep} label="Previous cut" />
             <IconButton
@@ -174,32 +183,32 @@ export function Transport({
             <IconButton command="next" icon={faForwardStep} label="Next cut" />
          </div>
          <div className="transport-tools">
-            <div className="audio-controls">
+            <div className="audio-controls control-tray">
                <SpeedPicker speed={speed} onChange={onSpeed} />
                <AudioPicker tracks={audioStreams(source)} selected={audioIndices} onSelect={onAudio} />
                <VolumeControl volume={volume} muted={muted} onChange={onVolume} />
             </div>
-            <span className="control-divider preview-tools-divider" />
             <div className="view-controls">
-               <div className="zoom-controls" role="group" aria-label="Timeline zoom">
+               <div className="zoom-controls control-tray" role="group" aria-label="Timeline zoom">
                   <IconButton command="zoomOut" icon={faMagnifyingGlassMinus} label="Zoom out" />
                   <Button shortcut="" command="fit" className="zoom-percent" aria-label="Fit timeline">
                      {Math.round(zoom)}%
                   </Button>
                   <IconButton command="zoomIn" icon={faMagnifyingGlassPlus} label="Zoom in" />
                </div>
-               <span className="control-divider" />
-               <IconButton
-                  command="snap"
-                  icon={faMagnet}
-                  label="Snap to keyframes"
-                  active={snapping}
-                  aria-pressed={snapping}
-                  aria-busy={readingKeys}
-                  disabled={readingKeys}
-               />
-               <IconButton command="fullscreen" icon={faExpand} label="Fullscreen video" onClick={onFullscreen} />
-               <IconButton icon={faSliders} label="Settings" onClick={onSettings} shortcutFrom="options" />
+               <div className="control-tray">
+                  <IconButton
+                     command="snap"
+                     icon={faMagnet}
+                     label="Snap to keyframes"
+                     active={snapping}
+                     aria-pressed={snapping}
+                     aria-busy={readingKeys}
+                     disabled={readingKeys}
+                  />
+                  <IconButton command="fullscreen" icon={faExpand} label="Fullscreen video" onClick={onFullscreen} />
+                  <IconButton icon={faSliders} label="Settings" onClick={onSettings} shortcutFrom="options" />
+               </div>
             </div>
          </div>
       </div>

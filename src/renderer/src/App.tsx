@@ -218,14 +218,10 @@ export default function App() {
       preferences.shortcuts,
       mac,
       !!menu,
-      preferences.holdToSnap === "none" ? false : preferences.holdToSnap === "Control" ? (mac ? "Ctrl" : "Mod") : preferences.holdToSnap,
-      // Space shows the play or pause mark over the video. The transport's own button doesn't.
-      (id) => {
-         if (id === "play") feedback.show({ kind: "play", playing: playback.get().intent !== "paused" });
-      }
+      preferences.holdToSnap === "none" ? false : preferences.holdToSnap === "Control" ? (mac ? "Ctrl" : "Mod") : preferences.holdToSnap
    );
    return (
-      <CommandContext.Provider value={{ commands, overrides: preferences.shortcuts, mac, holdToSnap: preferences.holdToSnap }}>
+      <CommandContext.Provider value={{ commands, overrides: preferences.shortcuts, mac, trimming: editing.trimming, holdToSnap: preferences.holdToSnap }}>
          <div
             className={`app-shell ${draggingFile ? "file-over" : ""}`}
             onDragOver={(event) => {
@@ -290,6 +286,8 @@ export default function App() {
                         keptOnly={preferences.keptOnly}
                         speed={session.player.speed}
                         onSpeed={session.player.setSpeed}
+                        boosted={session.player.boosted}
+                        onBoost={session.player.setBoosted}
                         volume={preferences.volume}
                         muted={muted}
                         audioIndices={audioIndices}
@@ -374,6 +372,7 @@ export default function App() {
                      />
                      <Transport
                         document={timelineDocument}
+                        clock={clock}
                         draftStore={dragStore}
                         source={source}
                         playing={playing || playWhenReady}
