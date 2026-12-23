@@ -134,7 +134,8 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </p>
             <p>
                <strong>Force lossless export</strong>, under Advanced in the export dialog, does this at export time without moving your clips. Each clip starts
-               at the keyframe before your start, so it can run a little longer than you marked, but nothing you selected is cut off.
+               at the keyframe before your start, so it can run a little longer than you marked, but nothing you selected is cut off. If you join clips that are
+               close together, the part between them can come back too.
             </p>
             <p>Either way, the export dialog tells you how much would be encoded again before you start.</p>
          </>

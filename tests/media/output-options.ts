@@ -86,16 +86,27 @@ assert.ok(
    "A lossless cut starts on a keyframe"
 );
 assert.ok(report!.clip.start <= 1.3 && report!.clip.end >= 7.7 - 0.0005, "A lossless cut keeps every selected frame");
-// The second clip's keyframe before it falls inside the first clip, so it starts at the next one instead of repeating footage.
+// The second clip's keyframe before it falls inside the first clip, so both become one piece instead of losing footage.
 const neighbours = await service.inspect(fixture, {
    sourceId: fixture.id,
    mode: "combined",
-   items: [clip("a", 1.3, 4.2), clip("b", 4.6, 9)],
+   items: [clip("a", 1.3, 4.2), clip("b", 4.6, 9), clip("c", 13, 15)],
    lossless: true,
 });
-assert.ok(neighbours.every((part) => part.method === "copy"));
-assert.ok(neighbours[1]!.clip.start >= neighbours[0]!.clip.end - 0.0005, "Joined lossless cuts never overlap");
-await exported(fixture, { mode: "combined", name: "lossless-neighbours", items: [clip("a", 1.3, 4.2), clip("b", 4.6, 9)], lossless: true });
+assert.deepEqual(
+   neighbours.map((part) => part.method),
+   ["copy", "copy"]
+);
+assert.ok(neighbours[0]!.clip.start <= 1.3 && neighbours[0]!.clip.end >= 9 - 0.0005, "Joined lossless clips keep every selected frame");
+assert.ok(neighbours[1]!.clip.start <= 13 && neighbours[1]!.clip.start > neighbours[0]!.clip.end, "Clips with a keyframe between them stay apart");
+const [joinedClips] = await exported(fixture, {
+   mode: "combined",
+   name: "lossless-neighbours",
+   clipChapters: true,
+   items: [clip("a", 1.3, 4.2), clip("b", 4.6, 9), clip("c", 13, 15)],
+   lossless: true,
+});
+assert.deepEqual(await chapterTitles(joinedClips!), ["a", "b", "c"]);
 for (const [input, container] of [
    ["work/formats/transport.ts", ".mp4"],
    ["work/formats/hevc-open-gop.mp4", ".mkv"],
