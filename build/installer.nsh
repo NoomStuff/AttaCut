@@ -1,3 +1,4 @@
+!include "FileFunc.nsh"
 !include "nsDialogs.nsh"
 
 AllowRootDirInstall true
@@ -7,7 +8,24 @@ Var AttaCutDesktopShortcutCheckbox
 Var AttaCutCreateDesktopShortcut
 Var AttaCutUpgrade
 
+; Uninstalling deletes the whole install folder, so it must never be a drive root.
+; Only the setup window can add the app subfolder. Silent installs skip its pages.
+Function AttaCutRefuseDriveRoot
+  ${GetRoot} "$INSTDIR" $0
+  StrLen $1 $INSTDIR
+  ${If} $1 <= 3
+  ${OrIf} $INSTDIR == $0
+  ${OrIf} $INSTDIR == "$0\"
+    MessageBox MB_OK|MB_ICONSTOP "AttaCut can't be installed directly onto a drive. Choose a folder on it instead." /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+FunctionEnd
+
 !macro customInit
+  ${If} ${Silent}
+    Call AttaCutRefuseDriveRoot
+  ${EndIf}
   StrCpy $AttaCutUpgrade "0"
   ReadRegStr $0 SHCTX "${INSTALL_REGISTRY_KEY}" "InstallLocation"
   ${If} $0 != ""
@@ -26,6 +44,9 @@ Var AttaCutUpgrade
   ${EndIf}
   ${If} ${isUpdated}
     StrCpy $AttaCutUpgrade "1"
+  ${EndIf}
+  ${If} $AttaCutUpgrade == "1"
+    Call AttaCutRefuseDriveRoot
   ${EndIf}
 !macroend
 
