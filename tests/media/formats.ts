@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { runMedia, ffmpegBase } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe.ts";
@@ -24,6 +24,8 @@ interface Fixture {
    format?: string;
    /** Stream-copy the finished file from this many seconds, so its edit list starts between two frames. */
    trim?: number;
+   /** Color code written over the container's own, so it disagrees with the stream. */
+   containerColor?: number;
 }
 const fixtures: Fixture[] = [
    { name: "h264", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"] },
@@ -184,6 +186,15 @@ const fixtures: Fixture[] = [
       extension: ".mov",
       video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18", "-timecode", "01:00:00:00"],
    },
+   { name: "mp4-timecode", extension: ".mp4", video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18", "-timecode", "01:00:00:00"] },
+   // The container and the stream name different colors, so encoded frames must match the copied ones beside them.
+   {
+      name: "h264-color-conflict",
+      extension: ".mp4",
+      filter: "setparams=color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m",
+      video: ["-c:v", "libx264", "-g", "48", "-sc_threshold", "0", "-crf", "18"],
+      containerColor: 1,
+   },
 ];
 const selected = process.env["ATTACUT_FORMATS"]?.split(",");
 const outcomes: { name: string; passed: boolean; details: string; source?: string; output?: string }[] = [];
@@ -282,6 +293,13 @@ for (const fixture of fixtures.filter((item) => !selected || selected.includes(i
             ]);
             await rm(path);
             await rename(withCover, path);
+         }
+         if (fixture.containerColor !== undefined) {
+            const bytes = await readFile(path);
+            const color = bytes.indexOf("colrnclx") + 8;
+            assert.ok(color > 8, "The fixture needs a color box");
+            for (const offset of [0, 2, 4]) bytes.writeUInt16BE(fixture.containerColor, color + offset);
+            await writeFile(path, bytes);
          }
          if (fixture.trim !== undefined) {
             const trimmed = join(folder, `${fixture.name}-trimmed${fixture.extension}`);

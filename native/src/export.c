@@ -164,6 +164,7 @@ struct Export {
    int map[256];
    bool mp4;
    bool matroska;
+   bool drop_timecode;
    int64_t total;
    int64_t done;
    int64_t reported;
@@ -343,7 +344,7 @@ static void remember_parameter_sets(Export *e, const AVPacket *packet) {
 
 /* ---- Video encoding ---- */
 
-static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder) {
+static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder, const AVFrame *frame) {
    const Json *config = e->encoder_config;
    const char *name = json_string(config, "name");
    const AVCodec *codec = name ? avcodec_find_encoder_by_name(name) : NULL;
@@ -363,11 +364,12 @@ static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder) {
    if (json_length(clock) == 2) encoder->time_base = (AVRational){(int)clock->child->number, (int)clock->child->next->number};
    encoder->framerate = stream->avg_frame_rate.num ? stream->avg_frame_rate : stream->r_frame_rate;
    encoder->sample_aspect_ratio = p->sample_aspect_ratio.num ? p->sample_aspect_ratio : decoder->sample_aspect_ratio;
-   encoder->color_primaries = p->color_primaries;
-   encoder->color_trc = p->color_trc;
-   encoder->colorspace = p->color_space;
-   encoder->color_range = p->color_range != AVCOL_RANGE_UNSPECIFIED ? p->color_range : decoder->color_range;
-   encoder->chroma_sample_location = p->chroma_location;
+   /* The container can name other colors than the stream; copied frames keep the stream's, so encoded ones follow it. */
+   encoder->color_primaries = frame->color_primaries != AVCOL_PRI_UNSPECIFIED ? frame->color_primaries : p->color_primaries;
+   encoder->color_trc = frame->color_trc != AVCOL_TRC_UNSPECIFIED ? frame->color_trc : p->color_trc;
+   encoder->colorspace = frame->colorspace != AVCOL_SPC_UNSPECIFIED ? frame->colorspace : p->color_space;
+   encoder->color_range = frame->color_range != AVCOL_RANGE_UNSPECIFIED ? frame->color_range : p->color_range;
+   encoder->chroma_sample_location = frame->chroma_location != AVCHROMA_LOC_UNSPECIFIED ? frame->chroma_location : p->chroma_location;
    encoder->field_order = p->field_order;
    encoder->thread_count = 0;
    int qscale = (int)json_int(config, "qscale", 0);
@@ -416,7 +418,7 @@ static void drain_encoder(Export *e, Segment *segment, int64_t shift) {
 
 static void encode_frame(Export *e, Segment *segment, AVFrame *frame, int64_t shift) {
    if (!segment->encoder) {
-      segment->encoder = video_encoder(e, segment->decoder);
+      segment->encoder = video_encoder(e, segment->decoder, frame);
       if (!segment->encoder) return;
       if (segment->encoder->pix_fmt != (enum AVPixelFormat)frame->format) {
          segment->scale = sws_getContext(frame->width, frame->height, (enum AVPixelFormat)frame->format, frame->width, frame->height,
@@ -551,6 +553,8 @@ static bool open_audio_encoder(Export *e, AudioTrack *track) {
    return true;
 }
 
+static bool is_timecode(const AVStream *stream) { return stream->codecpar->codec_tag == MKTAG('t', 'm', 'c', 'd'); }
+
 static bool setup_streams(Export *e) {
    const Json *args = e->args;
    AVStream *video = copy_stream(e, e->video);
@@ -586,12 +590,20 @@ static bool setup_streams(Export *e) {
       if (!stream) return false;
       e->videos_out[i] = stream->index;
    }
-   e->data_count = read_indices(json_get(args, "data"), e->data, 32);
-   for (int i = 0; i < e->data_count; i++) {
-      AVStream *stream = copy_stream(e, e->data[i]);
+   bool timecode = false, kept = false;
+   for (unsigned i = 0; i < e->input->nb_streams; i++) timecode |= is_timecode(e->input->streams[i]);
+   int data = read_indices(json_get(args, "data"), indices, 32);
+   for (int i = 0; i < data; i++) {
+      /* MP4 cannot copy a timecode track; its muxer writes one from the video's timecode tag. */
+      bool code = is_timecode(e->input->streams[indices[i]]);
+      kept |= code;
+      if (code && strcmp(e->output->oformat->name, "mov")) continue;
+      AVStream *stream = copy_stream(e, indices[i]);
       if (!stream) return false;
-      e->data_out[i] = stream->index;
+      e->data[e->data_count] = indices[i];
+      e->data_out[e->data_count++] = stream->index;
    }
+   e->drop_timecode = timecode && !kept;
    int covers = read_indices(json_get(args, "covers"), indices, 32);
    for (int i = 0; i < covers; i++)
       if (!copy_stream(e, indices[i])) return false;
@@ -1130,6 +1142,7 @@ void op_export(Request *request) {
       const Json *muxer = json_get(request->args, "muxerOptions");
       for (const Json *item = muxer ? muxer->child : NULL; item; item = item->next)
          if (item->type == JSON_STRING) av_dict_set(&options, item->key, item->string, 0);
+      if (e->mp4 && e->drop_timecode) av_dict_set(&options, "write_tmcd", "0", 0);
       if (!e->error[0]) {
          code = avformat_write_header(e->output, &options);
          if (code < 0) fail_av(e, code, "Could not start the export");

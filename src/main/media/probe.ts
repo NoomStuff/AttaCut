@@ -127,6 +127,7 @@ function mediaStream(stream: z.infer<typeof coreStreamSchema>, origin: number): 
       ...(stream.description ? { description: stream.description } : {}),
       // MP4 stores chapters as a text track.
       ...(stream.type === "data" && stream.codecTag === "text" ? { chapterTrack: true } : {}),
+      ...(stream.codecTag === "tmcd" ? { timecodeTrack: true } : {}),
       disposition: stream.disposition,
    };
 }

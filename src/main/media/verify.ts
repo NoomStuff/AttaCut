@@ -41,9 +41,11 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const duration = cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0);
    const start = cuts[0]!.clip.start;
    const expected = source.streams.filter((stream) => keepsStream(stream, options) && !ignored.includes(stream.type) && !stream.chapterTrack);
+   // A timecode kept as a tag becomes a track in MP4-family outputs.
+   const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
       const before = expected.filter((stream) => stream.type === type);
-      const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack);
+      const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
       if (before.length !== after.length) throw new Error(`The export did not preserve the expected ${type} tracks. No output was published.`);
       for (const [index, stream] of before.entries()) {
          const result = after[index]!;

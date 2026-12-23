@@ -6,7 +6,7 @@ import type { PlanRequest } from "../../src/shared/types.ts";
 import { frameIndex, probeSource } from "../../src/main/media/probe.ts";
 import { secondsAt } from "../../src/shared/media.ts";
 import type { ProbedSource } from "../../src/main/media/probe.ts";
-import { runMedia } from "../media-cli.ts";
+import { ffmpegBase, runMedia } from "../media-cli.ts";
 import { verifyCut } from "../../src/main/media/verify.ts";
 import { analyzeCut } from "../../src/main/media/cut.ts";
 import { mediaCore } from "../../src/main/media/core.ts";
@@ -42,6 +42,25 @@ assert.deepEqual(
 );
 assert.equal(output.streams.find((stream) => stream.type === "subtitle")!.codec, "mov_text");
 console.log("PASS another container converts subtitles, refuses attachments and leaves out turned off tracks");
+
+const timecoded = await probeSource(resolve("work/formats/mp4-timecode.mp4"));
+const timecode = timecoded.streams.find((stream) => stream.timecodeTrack)!.index;
+const tagged = resolve(directory, "timecode-tag.mkv");
+await runMedia("ffmpeg", [...ffmpegBase, "-i", timecoded.path, "-map", "0:v", "-map", "0:a", "-c", "copy", tagged]);
+const timecodeCases: [string, ProbedSource, Partial<Request>, boolean][] = [
+   ["timecode-off", timecoded, { excludedStreams: [timecode] }, false],
+   ["timecode-mov", timecoded, { container: ".mov" }, true],
+   ["timecode-tag", await probeSource(tagged), { container: ".mp4" }, true],
+];
+for (const [name, source, options, kept] of timecodeCases) {
+   const [cut] = await exported(source, { items: [clip(name, 1.25, 8.75)], ...options });
+   assert.equal(
+      (await probeSource(cut!)).streams.some((stream) => stream.timecodeTrack),
+      kept,
+      name
+   );
+}
+console.log("PASS timecode survives in MP4 and MOV and can be turned off");
 
 const fixture = await probeSource(resolve("work/fixture.mp4"));
 const chapterTitles = async (path: string) =>

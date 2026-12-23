@@ -37,6 +37,7 @@ export interface MediaStream {
    description?: string;
    /** MP4 chapter text track; chapters are rewritten separately, so it is never copied as data. */
    chapterTrack?: boolean;
+   timecodeTrack?: boolean;
    disposition: Record<string, number>;
 }
 /**
