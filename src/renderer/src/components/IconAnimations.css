@@ -24,7 +24,7 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="scissors"] {
    }
 }
 
-button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="plus"] {
+button:is(.icon-hover:not(:disabled), .shortcut-active) :is([data-icon="plus"], [data-icon="xmark"]) {
    animation: icon-plus 460ms var(--ease-spring);
 }
 @keyframes icon-plus {
@@ -410,18 +410,6 @@ button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="check"] {
    }
    100% {
       transform: none;
-   }
-}
-
-button:is(.icon-hover:not(:disabled), .shortcut-active) [data-icon="xmark"] {
-   animation: icon-turn-x 320ms var(--icon-ease);
-}
-@keyframes icon-turn-x {
-   from {
-      transform: rotate(0);
-   }
-   to {
-      transform: rotate(90deg);
    }
 }
 

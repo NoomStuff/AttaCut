@@ -3,10 +3,15 @@ import type { Clip } from "../../../shared/types";
 export interface ExitingClip {
    clip: Clip;
    index: number;
+   /** Only this part of the clip went. The rest of it is still there. */
+   part: boolean;
 }
 
-/** Classify edits by their kept ranges, including undo/redo of splits and merges. */
-export function clipChanges(previous: Clip[], next: Clip[]) {
+/**
+ * Classify edits by their kept ranges, including undo/redo of splits and merges. An edit that `carved` parts out of
+ * clips shows those parts leaving. Dragging a handle shortens a clip too, but there the edge itself is the motion.
+ */
+export function clipChanges(previous: Clip[], next: Clip[], carved = false) {
    const entering: string[] = [];
    const exiting: ExitingClip[] = [];
    const flashes = new Map<string, ("start" | "end")[]>();
@@ -28,9 +33,20 @@ export function clipChanges(previous: Clip[], next: Clip[]) {
       }
    }
    previous.forEach((clip, index) => {
+      const left = carved ? next.filter((item) => contains(clip, item)) : [];
+      let from = clip.start;
+      for (const piece of left) {
+         flashes.set(
+            piece.id,
+            (["start", "end"] as const).filter((side) => piece[side] !== clip[side])
+         );
+         if (piece.start > from) exiting.push({ clip: { ...clip, start: from, end: piece.start }, index, part: true });
+         from = piece.end;
+      }
+      if (left.length && from < clip.end) exiting.push({ clip: { ...clip, start: from }, index, part: true });
       if (nextIds.has(clip.id)) return;
       const merged = next.find((item) => contains(item, clip));
-      if (!merged) exiting.push({ clip, index });
+      if (!merged) exiting.push({ clip, index, part: false });
       else {
          flashes.set(merged.id, []);
          for (const time of [clip.start, clip.end]) {

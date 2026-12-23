@@ -52,6 +52,7 @@ export function IdleTimeline() {
             {shown.map(({ clip, leaving }) => (
                <div
                   key={clip.id}
+                  data-lifted={handle === "dragging" && clip === clips.at(-1)}
                   className={`clip-range${clip === selected ? " selected" : ""}${leaving ? " leaving" : flashes.has(clip.id) ? " flash" : ""}`}
                   style={{ left: clip.start, width: clip.end - clip.start, "--clip-color": clipColor(clip.color) } as CSSProperties}
                >

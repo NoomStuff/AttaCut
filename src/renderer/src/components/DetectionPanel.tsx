@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MediaSource } from "../../../shared/media";
 import { formatTime } from "../../../shared/time";
 import { chapterSplitTimes, rangesInClips, removeRanges, splitAtSceneCuts, timeEpsilon, type EditDocument } from "../editor/model";
@@ -172,8 +172,19 @@ export function DetectionPanel({
    }, [document, items, skipped, removing, minimum]);
    const changed = result.document !== document;
    const ready = !busy && changed && !result.error;
+   // Applied once the dialog is gone, so the clips can be seen changing. It reads the latest result, as the video can be edited meanwhile.
+   const close = useRef<() => void>(null);
+   const applying = useRef(false);
+   const latest = useRef(result.document);
+   useEffect(() => {
+      latest.current = result.document;
+   }, [result.document]);
    const apply = () => {
-      onApply(result.document);
+      applying.current = true;
+      close.current!();
+   };
+   const closed = () => {
+      if (applying.current) onApply(latest.current);
       onClose();
    };
    const text = copy[request.mode];
@@ -184,7 +195,7 @@ export function DetectionPanel({
       </div>
    );
    return (
-      <Modal title="Auto detect cuts" onClose={onClose} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
+      <Modal title="Auto detect cuts" close={close} onClose={closed} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
          <div className="modal-body">
             <SegmentedControl
                label="Detect"

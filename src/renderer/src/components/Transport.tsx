@@ -1,11 +1,12 @@
-import { audioStreams } from "../../../shared/media";
+import { audioStreams, primaryVideo } from "../../../shared/media";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { MediaSource } from "../../../shared/types";
 import type { EditDocument } from "../editor/model";
 import { gapAt, selectedClip } from "../editor/model";
 import type { DraftStore } from "../editor/draftStore";
 import type { PlaybackClock } from "../playback/clock";
-import { formatTime, parseTime } from "../../../shared/time";
+import { formatTime } from "../../../shared/time";
+import { evaluateTime, type TimeContext } from "../editor/timeExpression";
 import { ClipDetails } from "./ClipDetails";
 import { Button, IconButton } from "./Controls";
 import {
@@ -25,8 +26,19 @@ import { AudioPicker } from "./AudioPicker";
 import { VolumeControl } from "./VolumeControl";
 import { clipColor } from "../editor/colors";
 
-function TimeInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => number }) {
+function TimeInput({
+   label,
+   value,
+   context,
+   onChange,
+}: {
+   label: string;
+   value: number;
+   context: () => Omit<TimeContext, "value">;
+   onChange: (value: number) => number;
+}) {
    const [text, setText] = useState(formatTime(value));
+   const [result, setResult] = useState<number | null>(null);
    const [feedback, setFeedback] = useState<string | null>(null);
    const feedbackId = useId();
    const cancelled = useRef(false);
@@ -44,18 +56,20 @@ function TimeInput({ label, value, onChange }: { label: string; value: number; o
       const timer = window.setTimeout(() => setFeedback(null), 5000);
       return () => window.clearTimeout(timer);
    }, [feedback]);
+   const evaluate = (typed: string) => evaluateTime(typed, { value, ...context() });
    const commit = () => {
-      const parsed = cancelled.current ? null : parseTime(text);
+      setResult(null);
+      const parsed = cancelled.current ? null : evaluate(text);
       if (!cancelled.current && parsed === null) {
          setText(formatTime(value));
-         setFeedback(`${label} unchanged. Enter seconds or a time such as 01:23.45.`);
+         setFeedback(`${label} unchanged. Try a time like 1:23.45, 90s or +5.`);
          dirty.current = false;
          return;
       }
       setFeedback(null);
       cancelled.current = false;
       dirty.current = false;
-      const unchanged = [2, 6].some((precision) => text === formatTime(value, precision) || parsed === parseTime(formatTime(value, precision)));
+      const unchanged = [2, 6].some((precision) => text === formatTime(value, precision) || parsed === evaluate(formatTime(value, precision)));
       const actual = parsed === null || unchanged ? value : onChange(parsed);
       setText(formatTime(actual));
    };
@@ -67,7 +81,10 @@ function TimeInput({ label, value, onChange }: { label: string; value: number; o
             aria-describedby={feedback ? feedbackId : undefined}
             title={formatTime(value, 6)}
             onChange={(event) => {
-               setText(event.target.value);
+               const typed = event.target.value;
+               setText(typed);
+               // A plain time speaks for itself.
+               setResult(/^[\d:.,]*$/.test(typed) ? null : evaluate(typed));
                dirty.current = true;
                setFeedback(null);
             }}
@@ -89,9 +106,9 @@ function TimeInput({ label, value, onChange }: { label: string; value: number; o
                }
             }}
          />
-         {feedback && (
+         {(feedback || result !== null) && (
             <span id={feedbackId} className="bubble time-feedback" role="status">
-               {feedback}
+               {feedback ?? formatTime(result!)}
             </span>
          )}
       </>
@@ -146,6 +163,7 @@ export function Transport({
       return found && `${found.start}:${found.end}`;
    });
    const [start, end] = clip ? [clip.start, clip.end] : (gapKey?.split(":").map(Number) ?? [0, source.duration]);
+   const timeContext = () => ({ start: start!, end: end!, playhead: clock.getFrame(), frameRate: primaryVideo(source)?.frameRate || null });
    const subject = clip?.id ?? `gap:${gapKey}`;
    return (
       <div className="transport">
@@ -158,13 +176,17 @@ export function Transport({
             range={{ start: start!, end: end! }}
             start={
                clip ? (
-                  <TimeInput key={subject} label="Start" value={clip.start} onChange={(value) => onBoundary("start", value)} />
+                  <TimeInput key={subject} label="Start" value={clip.start} context={timeContext} onChange={(value) => onBoundary("start", value)} />
                ) : (
                   <time>{formatTime(start!)}</time>
                )
             }
             end={
-               clip ? <TimeInput key={subject} label="End" value={clip.end} onChange={(value) => onBoundary("end", value)} /> : <time>{formatTime(end!)}</time>
+               clip ? (
+                  <TimeInput key={subject} label="End" value={clip.end} context={timeContext} onChange={(value) => onBoundary("end", value)} />
+               ) : (
+                  <time>{formatTime(end!)}</time>
+               )
             }
             length={formatTime(end! - start!)}
          />

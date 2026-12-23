@@ -150,7 +150,7 @@ export class WaveformRenderer {
     */
    lift(clip: Clip, canvas: HTMLCanvasElement, follow: boolean): () => void {
       const lifted = { clip, canvas };
-      this.copy(lifted);
+      this.copy(lifted, !follow);
       if (!follow) return () => {};
       this.lifted.set(clip.id, lifted);
       this.place();
@@ -159,12 +159,16 @@ export class WaveformRenderer {
          this.place();
       };
    }
-   private copy({ clip, canvas }: Lifted): void {
+   private copy({ clip, canvas }: Lifted, part = false): void {
       const { shown } = this;
       const band = shown?.bands.find((band) => band.id === clip.id);
       if (!shown || !band) return;
-      const left = Math.floor(band.left);
-      const width = Math.ceil(band.left + band.width) - left;
+      // What leaves can be a part of the clip that was drawn.
+      const x = (seconds: number) => seconds * shown.pixelsPerSecond - shown.start;
+      const left = Math.floor(part ? Math.max(band.left, x(clip.start)) : band.left);
+      const right = band.left + band.width;
+      const width = Math.ceil(part ? Math.min(right, x(clip.end)) : right) - left;
+      if (width <= 0) return;
       canvas.width = width;
       canvas.height = shown.height;
       canvas.getContext("2d")!.drawImage(this.canvas, left, 0, width, shown.height, 0, 0, width, shown.height);

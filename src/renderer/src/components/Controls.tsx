@@ -1,7 +1,7 @@
 import { CommandContext, commandDefinitions, bindingsFor, displayBinding, displayBindings } from "../editor/commands";
 import type { CommandId } from "../editor/commands";
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode, Ref } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -146,6 +146,7 @@ export function Modal({
    children,
    className = "",
    closeDisabled = false,
+   close,
 }: {
    title: string;
    description?: string;
@@ -157,6 +158,8 @@ export function Modal({
    children: ReactNode;
    className?: string;
    closeDisabled?: boolean;
+   /** Receives a function that closes the dialog like its own button does. `onClose` runs once it has faded. */
+   close?: Ref<() => void>;
 }) {
    const ref = useRef<HTMLDialogElement>(null);
    const titleId = useId();
@@ -178,6 +181,7 @@ export function Modal({
       ref.current?.close();
       timer.current = window.setTimeout(onClose, 140);
    };
+   useImperativeHandle(close, () => requestClose);
    // A drag that starts inside and ends on the backdrop fires a click there, so only presses that began outside may close.
    const downOutside = useRef(false);
    const outside = (event: ReactMouseEvent<HTMLDialogElement>) => {

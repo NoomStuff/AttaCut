@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
 import { clipChanges } from "../editor/clipChanges";
+import type { Clip } from "../../../shared/types";
 import type { ExitingClip } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
@@ -36,6 +37,8 @@ interface TimelineProps {
    snapping: boolean;
    playing: boolean;
    trimAnimating: boolean;
+   /** The clips as a tool left them after removing parts, which are shown leaving. */
+   carved: Clip[] | null;
    waveform: Waveform | null;
    onSelect: (id: string) => void;
    onCommit: (document: EditDocument, group?: string) => void;
@@ -73,6 +76,7 @@ export function Timeline({
    snapping,
    playing,
    trimAnimating,
+   carved,
    waveform,
    onSelect,
    onCommit,
@@ -106,13 +110,17 @@ export function Timeline({
    });
    if (presence.clips !== document.clips) {
       const kept = new Set(document.clips.map((clip) => clip.id));
-      const changes = clipChanges(presence.clips, document.clips);
+      const changes = clipChanges(presence.clips, document.clips, document.clips === carved);
       setPresence({
          clips: document.clips,
          entering: [...new Set([...presence.entering.filter((id) => kept.has(id)), ...changes.entering])],
          flashes: new Map([...presence.flashes].filter(([id]) => kept.has(id)).concat([...changes.flashes])),
          seams: [...presence.seams.filter((seam) => !changes.seams.some((next) => next.time === seam.time)), ...changes.seams],
-         exiting: [...presence.exiting.filter(({ clip }) => !kept.has(clip.id)), ...changes.exiting],
+         exiting: [
+            ...presence.exiting.filter(({ clip, part }) => part || !kept.has(clip.id)),
+            // Out of view nothing would end their animation.
+            ...changes.exiting.filter(({ clip }) => clip.end > view.start && clip.start < view.start + view.length),
+         ],
          feedback: changes.flashes.size || changes.entering.length || changes.seams.length ? changes : presence.feedback,
       });
    }
@@ -463,46 +471,51 @@ export function Timeline({
                   onAnimationEnd={() => setPresence((current) => ({ ...current, seams: current.seams.filter((item) => item !== seam) }))}
                />
             ))}
-            {presence.exiting.map(({ clip, index }) => (
-               <div
-                  key={clip.id}
-                  className="clip-range leaving selected"
-                  aria-hidden="true"
-                  style={
-                     {
-                        left: x(clip.start),
-                        width: `${((clip.end - clip.start) / drawn.length) * 100}%`,
-                        "--clip-color": clipColor(clip.color),
-                     } as CSSProperties
-                  }
-                  onAnimationEnd={(event) => {
-                     if (event.animationName === "clip-leave")
-                        setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item.clip.id !== clip.id) }));
-                  }}
-               >
-                  <span className="clip-number">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="clip-sides" />
-                  <span className="trim-handle start">
-                     <span />
-                  </span>
-                  <span className="trim-handle end">
-                     <span />
-                  </span>
-                  {waveform && <LiftedWaveform waveform={waveform} clip={clip} leaving />}
-               </div>
-            ))}
+            {presence.exiting.map((exit) => {
+               const { clip, index, part } = exit;
+               return (
+                  <div
+                     key={`${clip.id}:${clip.start}`}
+                     className={`clip-range leaving${part ? "" : " selected"}`}
+                     aria-hidden="true"
+                     style={
+                        {
+                           left: x(clip.start),
+                           width: `${((clip.end - clip.start) / drawn.length) * 100}%`,
+                           "--clip-color": clipColor(clip.color),
+                        } as CSSProperties
+                     }
+                     onAnimationEnd={(event) => {
+                        if (event.animationName === "clip-leave")
+                           setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item !== exit) }));
+                     }}
+                  >
+                     {!part && <span className="clip-number">{String(index + 1).padStart(2, "0")}</span>}
+                     <span className="clip-sides" />
+                     <span className="trim-handle start">
+                        <span />
+                     </span>
+                     <span className="trim-handle end">
+                        <span />
+                     </span>
+                     {waveform && <LiftedWaveform waveform={waveform} clip={clip} leaving />}
+                  </div>
+               );
+            })}
             {shownClips.map(({ clip, index }) => {
                const draggingHere = dragging?.id === clip.id;
                const displayed = drawnClips[index] ?? clip;
                const entering = !presence.flashes.has(clip.id) && presence.entering.includes(clip.id);
                const start = edgeId === clip.id && edgeSide === "start" ? drawEdge : displayed.start;
                const end = edgeId === clip.id && edgeSide === "end" ? drawEdge : displayed.end;
+               const sliver = pxPerSecond > 0 && (end - start) * pxPerSecond < 10;
                return (
                   <div
                      key={clip.id}
                      data-clip-id={clip.id}
                      data-compact={(end - start) * pxPerSecond < 40}
-                     data-sliver={pxPerSecond > 0 && (end - start) * pxPerSecond < 10}
+                     data-sliver={sliver}
+                     data-lifted={draggingHere && dragMoved}
                      className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : entering ? " entering" : ""}`}
                      onAnimationEnd={(event) => {
                         if (event.target !== event.currentTarget || !["clip-flash", "clip-enter"].includes(event.animationName)) return;
@@ -523,7 +536,8 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
-                           "--edge-limit": pxPerSecond > 0 ? `${((end - start) * pxPerSecond) / 3}px` : undefined,
+                           // On a sliver the two sides meet in the middle.
+                           "--edge-limit": pxPerSecond > 0 ? `${((end - start) * pxPerSecond) / (sliver ? 2 : 3)}px` : undefined,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
                      }
@@ -536,7 +550,7 @@ export function Timeline({
                      {(["start", "end"] as const).map((side) => (
                         <button
                            key={side}
-                           className={`trim-handle ${side}${draggingHere && dragging?.side === side ? " dragging" : ""}${hoveredEdge?.id === clip.id && hoveredEdge.side === side ? " nearby" : ""}${presence.flashes.get(clip.id)?.includes(side) ? " split-edge" : ""}`}
+                           className={`trim-handle ${side}${draggingHere && dragging?.side === side ? " dragging" : ""}${!draggingHere && hoveredEdge?.id === clip.id && hoveredEdge.side === side ? " nearby" : ""}${presence.flashes.get(clip.id)?.includes(side) ? " split-edge" : ""}`}
                            role="slider"
                            data-adjacent={
                               side === "start"
@@ -626,6 +640,7 @@ export function Timeline({
          onCommit,
          onSeek,
          dragging,
+         dragMoved,
          edgeId,
          edgeSide,
          drawEdge,

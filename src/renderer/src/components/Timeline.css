@@ -193,7 +193,7 @@
    border-radius: 3px 0 0 3px;
    background: var(--end-color);
 }
-.clip-range:has(.trim-handle.dragging) {
+.clip-range[data-lifted="true"] {
    box-shadow: var(--shadow-clip-lifted);
 }
 .clip-range:hover {
@@ -206,9 +206,10 @@
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-selected));
    --outline-color: color-mix(in srgb, var(--clip-handle) 55%, transparent);
 }
-/* Too narrow for sides and a middle, so the whole clip takes the side color. */
-.clip-range[data-sliver="true"] {
-   --clip-surface: var(--clip-handle);
+/* Too narrow for a middle, so the sides fill the clip. */
+.clip-range[data-sliver="true"] > .clip-sides::before,
+.clip-range[data-sliver="true"] > .clip-sides::after {
+   border-radius: 0;
 }
 /* The handle nearest the pointer opens. It lights up only under the pointer, where a press would grab it. */
 .clip-range:has(.trim-handle.start:is(:hover, .nearby, .dragging, :focus-visible)) {

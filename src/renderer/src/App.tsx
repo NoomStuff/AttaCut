@@ -367,6 +367,7 @@ export default function App() {
                         snapping={snapping}
                         playing={playing || playWhenReady}
                         trimAnimating={trimAnimating}
+                        carved={editing.carved}
                         waveform={waveform}
                         onSelect={(id) => remember(editor.document.clips.find((item) => item.id === id))}
                         onCommit={commit}
@@ -435,7 +436,7 @@ export default function App() {
                            ? exportDraft.audioTracks
                            : resolveAudioSelection(audioStreams(source), preferences.exportAudio, true)
                      )}
-                     onApply={commit}
+                     onApply={editing.carve}
                      onClose={() => setPanel(null)}
                   />
                )}

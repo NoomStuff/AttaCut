@@ -138,6 +138,13 @@
    font-weight: 500;
    font-variant-numeric: tabular-nums;
 }
+/* Sums need more room than a time does. */
+.time-field input:focus {
+   field-sizing: content;
+   width: auto;
+   min-width: var(--time-width);
+   max-width: 12rem;
+}
 .time-feedback {
    position: absolute;
    bottom: calc(100% + 0.75rem);

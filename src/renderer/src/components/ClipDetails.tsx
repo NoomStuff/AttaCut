@@ -69,7 +69,8 @@ export function ClipDetails({
    if ((Object.keys(now) as (keyof Shown)[]).some((key) => now[key] !== shown[key])) {
       // Dragging a handle changes the times of the same clip, and those follow the pointer without a fade.
       const fades = now.subject !== shown.subject || now.number !== shown.number || now.total !== shown.total;
-      setState({ shown: now, previous: fades ? shown : null, id: fades ? id + 1 : id });
+      // A change during a fade lets it run on, so scrubbing over many clips doesn't keep starting it again.
+      setState({ shown: now, previous: fades ? (previous ?? shown) : null, id: fades && !previous ? id + 1 : id });
    }
    const fade = (read: (values: Shown) => ReactNode) => ({
       id,
