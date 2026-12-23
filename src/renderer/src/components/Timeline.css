@@ -249,18 +249,11 @@
    }
 }
 .clip-range.entering {
-   animation: clip-enter 180ms var(--ease-out);
+   animation: clip-enter 260ms cubic-bezier(0.2, 0.6, 0.35, 1);
 }
 .clip-range.leaving {
    pointer-events: none;
-   animation: clip-leave 140ms ease-in forwards;
-}
-/* A merged clip dissolves into the one that now covers its place, pulsing along with it. */
-.clip-range.absorbed {
-   z-index: 5;
-   animation:
-      clip-absorb 260ms ease-out forwards,
-      clip-flash 450ms ease-out;
+   animation: clip-leave 240ms cubic-bezier(0.2, 0.6, 0.35, 1) forwards;
 }
 .lifted-waveform {
    position: absolute;
@@ -279,11 +272,6 @@
    to {
       opacity: 0;
       scale: 0.96 0.8;
-   }
-}
-@keyframes clip-absorb {
-   to {
-      opacity: 0;
    }
 }
 @keyframes clip-flash {
@@ -592,23 +580,42 @@
    cursor: grabbing;
 }
 
-/* A fresh cut starts wide and settles. */
-.clip-range:has(.start.split-edge) .clip-sides {
-   animation: split-start 360ms var(--ease-out);
+/* The two handles of a fresh cut appear open and close from there. This ends with clip-flash, which removes the class. */
+.clip-range:has(.start.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-start 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
 }
-.clip-range:has(.end.split-edge) .clip-sides {
-   animation: split-end 360ms var(--ease-out);
+.clip-range:has(.end.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-end 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
+}
+.clip-range:has(.start.split-edge):has(.end.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-start 450ms cubic-bezier(0.3, 0.5, 0.3, 1),
+      split-end 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
+}
+.clip-range:not([data-sliver="true"]) .trim-handle.split-edge span {
+   animation: split-grip 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
 }
 @keyframes split-start {
    from {
-      --start-edge: min(14px, var(--edge-limit, 1rem));
+      --start-edge: min(17px, var(--edge-limit, 1rem));
       --start-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }
 @keyframes split-end {
    from {
-      --end-edge: min(14px, var(--edge-limit, 1rem));
+      --end-edge: min(17px, var(--edge-limit, 1rem));
       --end-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
+   }
+}
+@keyframes split-grip {
+   from {
+      opacity: 1;
+      transform: translateX(-50%) scaleY(1.45);
    }
 }
 

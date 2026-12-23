@@ -332,7 +332,6 @@ export default function App() {
                      <EmptyState
                         onImport={() => void choose()}
                         loading={loading}
-                        mac={mac}
                         recent={recent}
                         onOpenRecent={(path) => void openPath(path)}
                         onRemoveRecent={(path) => void window.desktop.removeRecentFile(path).catch(notices.error)}

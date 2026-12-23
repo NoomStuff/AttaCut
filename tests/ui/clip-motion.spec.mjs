@@ -82,8 +82,8 @@ test("clips carry their waveform while they come and go, and fade when highlight
    expect((await motion(".clip-range.entering")).opacity).toBeLessThan(1);
    await expect(page.locator(".lifted-waveform")).toHaveCount(0);
    await page.keyboard.press("e");
-   await expect(page.locator(".clip-range.absorbed")).toHaveCount(1);
    await expect(page.locator(".clip-range.flash")).toHaveCount(1);
+   await expect(page.locator(".clip-range.leaving")).toHaveCount(0);
    await expect(page.locator(clips)).toHaveCount(1);
    await page.keyboard.press("s");
    await expect(page.locator(clips)).toHaveCount(2);

@@ -93,108 +93,36 @@
    min-height: 2.75rem;
    padding: 0 1.375rem;
 }
-.empty-shortcut {
-   margin-top: 1rem;
-   font-size: var(--font-xs);
-   color: var(--faint);
-}
-.empty-shortcut .keycap {
-   margin-left: 0.125rem;
-}
-.empty-timeline {
+/* Clips, handles and playhead come from Timeline.css, at a smaller size. */
+.idle-timeline {
    position: relative;
-   width: 320px;
-   height: 24px;
-   margin-top: 52px;
+   width: 560px;
+   height: 71px;
+   margin-top: 3rem;
+   zoom: 0.6;
+   opacity: 0.7;
+   pointer-events: none;
+   /* The playhead's outline takes the color behind it. */
+   --surface: var(--background);
 }
-.empty-track {
-   position: absolute;
-   left: 1px;
-   right: 1px;
-   top: 10px;
-   height: 4px;
-   border-radius: 2px;
-   background: var(--line);
+.idle-timeline .clip-range:has(.dragging) {
+   transition:
+      left var(--travel) ease-in-out,
+      width var(--travel) ease-in-out,
+      --start-edge 170ms var(--ease-out),
+      --start-color var(--fade);
 }
-.empty-clip {
-   position: absolute;
-   top: 4px;
-   height: 16px;
-   background: color-mix(in srgb, var(--clip-color) 22%, var(--surface));
-   border-top: 1px solid color-mix(in srgb, var(--clip-color) 45%, transparent);
-   border-bottom: 1px solid color-mix(in srgb, var(--clip-color) 45%, transparent);
+.idle-timeline .playhead {
+   transition:
+      left var(--travel) linear,
+      opacity 250ms ease-out;
 }
-.empty-clip::before,
-.empty-clip::after {
-   content: "";
-   position: absolute;
-   top: -3px;
-   bottom: -3px;
-   width: 8px;
-   background: var(--clip-color);
-}
-.empty-clip::before {
-   left: 0;
-   border-radius: 3px 1px 1px 3px;
-}
-.empty-clip::after {
-   right: 0;
-   border-radius: 1px 3px 3px 1px;
-}
-.empty-clip.c0 {
-   --clip-color: var(--clip-sequence-0, var(--clip-0));
-   left: 0;
-   width: 31%;
-}
-.empty-clip.c1 {
-   --clip-color: var(--clip-sequence-1, var(--clip-1));
-   left: 38%;
-   width: 24%;
-}
-.empty-clip.c2 {
-   --clip-color: var(--clip-sequence-2, var(--clip-2));
-   left: 69%;
-   width: 31%;
-}
-.empty-playhead {
-   position: absolute;
-   top: 0;
-   bottom: 0;
-   width: 8px;
-   opacity: 0.72;
-   animation: empty-sweep 12s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
-}
-.empty-playhead::before {
-   content: "";
-   position: absolute;
-   top: 0;
-   left: 0;
-   width: 8px;
-   height: 7px;
-   background: var(--text);
-   border-radius: 2px 2px 1px 1px;
-   clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%);
-}
-.empty-playhead::after {
-   content: "";
-   position: absolute;
-   top: 5px;
-   bottom: 0;
-   left: 3px;
-   width: 2px;
-   background: var(--text);
-}
-@keyframes empty-sweep {
-   from {
-      left: 1%;
-   }
-   to {
-      left: 97%;
-   }
+.idle-timeline .playhead[data-trimming="true"] {
+   transition-timing-function: ease-in-out;
 }
 @media (max-height: 650px) {
-   .empty-timeline {
-      margin-top: 24px;
+   .idle-timeline {
+      margin-top: 1.5rem;
    }
    .empty-hero {
       margin-bottom: 18px;

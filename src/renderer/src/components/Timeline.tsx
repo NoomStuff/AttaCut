@@ -124,7 +124,7 @@ export function Timeline({
          const id = element.dataset["clipId"]!;
          if (!feedback.flashes.has(id) && !feedback.entering.includes(id)) continue;
          for (const animation of element.getAnimations({ subtree: true })) {
-            if (animation instanceof CSSAnimation && ["clip-flash", "clip-enter", "split-start", "split-end"].includes(animation.animationName)) {
+            if (animation instanceof CSSAnimation && ["clip-flash", "clip-enter", "split-start", "split-end", "split-grip"].includes(animation.animationName)) {
                animation.cancel();
                animation.play();
             }
@@ -463,10 +463,10 @@ export function Timeline({
                   onAnimationEnd={() => setPresence((current) => ({ ...current, seams: current.seams.filter((item) => item !== seam) }))}
                />
             ))}
-            {presence.exiting.map(({ clip, index, absorbed }) => (
+            {presence.exiting.map(({ clip, index }) => (
                <div
                   key={clip.id}
-                  className={`clip-range leaving${absorbed ? " absorbed" : " selected"}`}
+                  className="clip-range leaving selected"
                   aria-hidden="true"
                   style={
                      {
@@ -476,7 +476,7 @@ export function Timeline({
                      } as CSSProperties
                   }
                   onAnimationEnd={(event) => {
-                     if (["clip-leave", "clip-absorb"].includes(event.animationName))
+                     if (event.animationName === "clip-leave")
                         setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item.clip.id !== clip.id) }));
                   }}
                >

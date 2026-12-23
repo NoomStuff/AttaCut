@@ -190,7 +190,9 @@ async function start(): Promise<void> {
       releaseSplash();
    };
    ipcMain.on(IpcEvents.rendererReady, (event) => {
-      if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame) presentWindow();
+      if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return;
+      presentWindow();
+      window.webContents.send(IpcEvents.windowMaximized, window.isMaximized());
    });
    setTimeout(() => {
       if (!window.isDestroyed()) presentWindow();

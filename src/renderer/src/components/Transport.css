@@ -12,6 +12,8 @@
    align-items: center;
    gap: 0.5rem;
    white-space: nowrap;
+   /* One text smoothing for the whole row, or values would look bolder or thinner while they fade. */
+   will-change: opacity;
 }
 
 .clip-details > i {
@@ -47,13 +49,39 @@
    font-weight: 450;
 }
 
-/* Only the parts that changed remount, so only those fade in. A freshly opened video shows its values at once. */
-.clip-details[data-changed] :is(.clip-name > span > *, .time-field > :is(input, time), .clip-duration > time) {
-   animation: clip-value-in 180ms ease-out;
+/* Adding the two together keeps characters they share at full strength, so only the ones that differ seem to change. */
+.crossfade {
+   display: grid;
+   isolation: isolate;
 }
-@keyframes clip-value-in {
+.crossfade > span {
+   grid-area: 1 / 1;
+   mix-blend-mode: plus-lighter;
+   will-change: opacity;
+   white-space: pre;
+   color: var(--text);
+}
+.crossfade > span[data-gap] {
+   color: var(--muted);
+}
+.crossfade :is(input, time) {
+   display: block;
+}
+.crossfade > .previous + span {
+   animation: value-in 220ms ease-out;
+}
+.crossfade > .previous {
+   pointer-events: none;
+   animation: value-out 220ms ease-out forwards;
+}
+@keyframes value-in {
    from {
-      opacity: 0.2;
+      opacity: 0;
+   }
+}
+@keyframes value-out {
+   to {
+      opacity: 0;
    }
 }
 
@@ -64,9 +92,6 @@
    background: transparent;
    box-shadow: none;
    cursor: default;
-}
-.clip-details[data-gap] :is(.clip-name, time) {
-   color: var(--muted);
 }
 
 .clip-boundaries {
@@ -100,7 +125,7 @@
    padding-left: 0.5rem;
 }
 /* The wrapper draws the hover and focus states. */
-:root .time-field > :is(input, time) {
+:root .time-field :is(input, time) {
    box-sizing: content-box;
    width: var(--time-width);
    min-height: 0;
@@ -129,7 +154,7 @@
    font-weight: 500;
    font-variant-numeric: tabular-nums;
 }
-.clip-duration > time {
+.clip-duration time {
    min-width: var(--time-width);
 }
 .clip-duration small {

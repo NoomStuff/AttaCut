@@ -78,3 +78,15 @@ test("the start screen drops a missing file, and a project that didn't open leav
    await expect(recent.getByRole("listitem")).toHaveCount(1);
    await expect(recent).toContainText("b.mp4");
 });
+
+test("the maximize button still matches the window after a reload", async ({ launchApp, profile }) => {
+   const app = await launchApp(profile);
+   const page = await app.firstWindow();
+   await page.getByRole("button", { name: "Maximize window", exact: true }).click();
+   const restore = page.getByRole("button", { name: "Restore window", exact: true });
+   await expect(restore).toBeVisible();
+   await page.reload();
+   await expect(restore).toBeVisible();
+   await restore.click();
+   await expect(page.getByRole("button", { name: "Maximize window", exact: true })).toBeVisible();
+});

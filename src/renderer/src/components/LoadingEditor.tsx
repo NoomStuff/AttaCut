@@ -160,6 +160,7 @@ export function LoadingEditor({
                      clip={{ number: index + 1, color: clipColor(selected.color) }}
                      total={clips.length}
                      longest={formatTime(duration ?? 0)}
+                     range={selected}
                      start={<input value={time(selected.start)} readOnly tabIndex={-1} />}
                      end={<input value={time(selected.end)} readOnly tabIndex={-1} />}
                      length={whole ? unknownTime : formatTime(selected.end - selected.start)}

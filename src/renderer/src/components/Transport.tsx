@@ -155,19 +155,16 @@ export function Transport({
             clip={clip ? { number: live.clips.indexOf(clip) + 1, color: clipColor(clip.color) } : null}
             total={live.clips.length}
             longest={formatTime(source.duration)}
+            range={{ start: start!, end: end! }}
             start={
                clip ? (
                   <TimeInput key={subject} label="Start" value={clip.start} onChange={(value) => onBoundary("start", value)} />
                ) : (
-                  <time key={subject}>{formatTime(start!)}</time>
+                  <time>{formatTime(start!)}</time>
                )
             }
             end={
-               clip ? (
-                  <TimeInput key={subject} label="End" value={clip.end} onChange={(value) => onBoundary("end", value)} />
-               ) : (
-                  <time key={subject}>{formatTime(end!)}</time>
-               )
+               clip ? <TimeInput key={subject} label="End" value={clip.end} onChange={(value) => onBoundary("end", value)} /> : <time>{formatTime(end!)}</time>
             }
             length={formatTime(end! - start!)}
          />

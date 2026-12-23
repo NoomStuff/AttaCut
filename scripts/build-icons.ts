@@ -22,7 +22,7 @@ const png = await sharp(Buffer.from(svg)).resize(1024, 1024).png().toBuffer();
 await writeFile("build/icon.png", png);
 const ico = await pngToIco(await sharp(png).resize(256, 256).toBuffer());
 await writeFile("build/icon.ico", ico);
-await writeFile("src/renderer/public/favicon.ico", ico);
+await writeFile("public/favicon.ico", ico);
 // BMPs are bottom-up 24-bit BGR with rows padded to 4 bytes; sharp cannot emit them.
 const width = 216;
 const height = 148;
