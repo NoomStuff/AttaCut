@@ -109,7 +109,7 @@
    transition:
       left var(--travel) ease-in-out,
       width var(--travel) ease-in-out,
-      --start-edge 170ms var(--ease-out),
+      --start-reach 170ms var(--ease-out),
       --start-color var(--fade);
 }
 .idle-timeline .playhead {

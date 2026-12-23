@@ -101,12 +101,12 @@
    border-radius: 2px;
 }
 /* Registered so a clip's sides can animate as a handle widens and lights up. */
-@property --start-edge {
+@property --start-reach {
    syntax: "<length>";
    inherits: true;
    initial-value: 0px;
 }
-@property --end-edge {
+@property --end-reach {
    syntax: "<length>";
    inherits: true;
    initial-value: 0px;
@@ -139,8 +139,11 @@
    --clip-surface: oklch(from var(--clip-color) var(--clip-body));
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-rest));
    --clip-held: oklch(from var(--clip-color) var(--clip-handle-held));
-   --start-edge: min(11px, var(--edge-limit, 1rem));
-   --end-edge: min(11px, var(--edge-limit, 1rem));
+   /* Only the reach animates. The limit follows the clip's width exactly, or the handles would lag behind a drag. */
+   --start-reach: 11px;
+   --end-reach: 11px;
+   --start-edge: min(var(--start-reach), var(--edge-limit, 1rem));
+   --end-edge: min(var(--end-reach), var(--edge-limit, 1rem));
    --start-color: var(--clip-handle);
    --end-color: var(--clip-handle);
    --outline-color: color-mix(in srgb, var(--clip-handle) 22%, transparent);
@@ -155,8 +158,8 @@
    /* The waveform's color fades along in waveform-render-worker.ts. */
    transition:
       box-shadow 180ms var(--ease-out),
-      --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out),
+      --start-reach 170ms var(--ease-out),
+      --end-reach 170ms var(--ease-out),
       --clip-surface var(--surface-fade),
       --outline-color var(--fade),
       --start-color var(--fade),
@@ -184,13 +187,13 @@
 .clip-sides::before {
    left: 0;
    width: var(--start-edge);
-   border-radius: 0 3px 3px 0;
+   border-radius: 0 var(--edge-radius, 3px) var(--edge-radius, 3px) 0;
    background: var(--start-color);
 }
 .clip-sides::after {
    right: 0;
    width: var(--end-edge);
-   border-radius: 3px 0 0 3px;
+   border-radius: var(--edge-radius, 3px) 0 0 var(--edge-radius, 3px);
    background: var(--end-color);
 }
 .clip-range[data-lifted="true"] {
@@ -206,17 +209,12 @@
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-selected));
    --outline-color: color-mix(in srgb, var(--clip-handle) 55%, transparent);
 }
-/* Too narrow for a middle, so the sides fill the clip. */
-.clip-range[data-sliver="true"] > .clip-sides::before,
-.clip-range[data-sliver="true"] > .clip-sides::after {
-   border-radius: 0;
-}
 /* The handle nearest the pointer opens. It lights up only under the pointer, where a press would grab it. */
 .clip-range:has(.trim-handle.start:is(:hover, .nearby, .dragging, :focus-visible)) {
-   --start-edge: min(17px, var(--edge-limit, 1rem));
+   --start-reach: 17px;
 }
 .clip-range:has(.trim-handle.end:is(:hover, .nearby, .dragging, :focus-visible)) {
-   --end-edge: min(17px, var(--edge-limit, 1rem));
+   --end-reach: 17px;
 }
 .clip-range:has(.trim-handle.start:is(:hover, .dragging)) {
    --start-color: var(--clip-held);
@@ -597,13 +595,13 @@
 }
 @keyframes split-start {
    from {
-      --start-edge: min(17px, var(--edge-limit, 1rem));
+      --start-reach: 17px;
       --start-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }
 @keyframes split-end {
    from {
-      --end-edge: min(17px, var(--edge-limit, 1rem));
+      --end-reach: 17px;
       --end-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }

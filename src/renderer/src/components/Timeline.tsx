@@ -525,12 +525,15 @@ export function Timeline({
                const entering = !presence.flashes.has(clip.id) && presence.entering.includes(clip.id);
                const start = edgeId === clip.id && edgeSide === "start" ? drawEdge : displayed.start;
                const end = edgeId === clip.id && edgeSide === "end" ? drawEdge : displayed.end;
-               const sliver = pxPerSecond > 0 && (end - start) * pxPerSecond < 10;
+               const width = (end - start) * pxPerSecond;
+               const sliver = pxPerSecond > 0 && width < 10;
+               // The middle closes gradually, until the two sides meet at 10px.
+               const middle = clamp((width - 10) / 6, 0, 1);
                return (
                   <div
                      key={clip.id}
                      data-clip-id={clip.id}
-                     data-compact={(end - start) * pxPerSecond < 40}
+                     data-compact={width < 40}
                      data-sliver={sliver}
                      data-lifted={draggingHere && dragMoved}
                      className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : entering ? " entering" : ""}`}
@@ -553,8 +556,8 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
-                           // On a sliver the two sides meet in the middle.
-                           "--edge-limit": pxPerSecond > 0 ? `${((end - start) * pxPerSecond) / (sliver ? 2 : 3)}px` : undefined,
+                           "--edge-limit": pxPerSecond > 0 ? `${width / (2 + middle)}px` : undefined,
+                           "--edge-radius": pxPerSecond > 0 ? `${3 * middle}px` : undefined,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
                      }
