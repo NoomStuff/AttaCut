@@ -422,6 +422,19 @@
    width: 10px;
    transition: opacity 100ms ease-out;
 }
+/* The frame on screen, once the timeline is zoomed in far enough to tell frames apart. */
+.playhead-frame {
+   --toward: to right;
+   position: absolute;
+   top: 26px;
+   height: 36px;
+   z-index: 6;
+   pointer-events: none;
+   background: linear-gradient(var(--toward), color-mix(in srgb, var(--text) 34%, transparent), color-mix(in srgb, var(--text) 12%, transparent));
+}
+.playhead-frame[data-before] {
+   --toward: to left;
+}
 .playhead[data-trimming="true"] {
    opacity: 0.25;
 }

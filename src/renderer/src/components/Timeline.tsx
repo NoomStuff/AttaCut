@@ -363,7 +363,7 @@ export function Timeline({
       (clientX: number) => {
          const raw = pointAt(clientX);
          // At frame level the frame grid replaces keyframe snapping, since every legal cut sits on it.
-         if (frameLevel) return quantizeToFrame(raw, frameStep, 0, duration);
+         if (frameLevel) return clamp(Math.floor(raw / frameStep + 0.001) * frameStep, 0, duration);
          return snapping ? snapPlayhead(raw, keyframes, duration) : raw;
       },
       [pointAt, frameLevel, frameStep, duration, snapping, keyframes]
@@ -679,7 +679,8 @@ export function Timeline({
                   pressScrub.current = null;
                   scrubbing.current = event.pointerId;
                }
-               if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId)
+                  onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
             }}
             onPointerDown={(event) => {
                if (event.button === 1) {
@@ -696,11 +697,12 @@ export function Timeline({
                pressScrub.current = event.pointerId;
                landing.current = null;
                event.currentTarget.setPointerCapture(event.pointerId);
-               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
             }}
             onPointerUp={(event) => {
                // Apply the release position in case the final move was not delivered.
-               if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId)
+                  onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
                release();
                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
             }}
@@ -710,7 +712,7 @@ export function Timeline({
                event.preventDefault();
                if (drag.current || scrubbing.current !== null) return;
                // The menu acts at the playhead, so bring it to the spot that was clicked first.
-               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
                onContextMenu({ x: event.clientX, y: event.clientY });
             }}
             onAuxClick={(event) => {
@@ -751,6 +753,7 @@ export function Timeline({
             )}
             <TimelinePlayhead
                clock={clock}
+               clips={visible.clips}
                duration={duration}
                frameStep={frameStep}
                playing={playing}
@@ -759,7 +762,9 @@ export function Timeline({
                dragging={!!edge}
                dragBoundary={edge ? dragDrawTime : null}
                dragKey={edge ? `${edge.id}:${edge.side}` : null}
+               dragSide={edge?.side ?? null}
                dragMoved={dragMoved}
+               pxPerSecond={pxPerSecond}
                scrubbingRef={scrubbing}
                dragRef={drag}
             />

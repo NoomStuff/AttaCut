@@ -133,7 +133,7 @@ export function useEditorCommands({
       const from = clock.currentFrame(video, seeker.pending);
       void frameTime(current, from, direction)
          .then((target) => {
-            if (sequence === frameSequence.current && sourceRef.current?.id === id) seek(target, false, true, "start");
+            if (sequence === frameSequence.current && sourceRef.current?.id === id) seek(target, false, true, "start", target + frameStep / 2);
          })
          .catch((value: unknown) => {
             if (sourceRef.current?.id === id) showError(errorText(value));

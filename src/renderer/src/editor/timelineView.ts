@@ -49,6 +49,13 @@ export function frameLevelActive(viewLength: number, frameStep: number): boolean
    return frameStep > 0 && viewLength / frameStep <= frameLevelFrames;
 }
 
+/** How far the playhead has settled onto its frame while zooming in: from 0, three doublings before frame level, to 1 once there. */
+export function frameSettle(viewLength: number, frameStep: number): number {
+   if (!(frameStep > 0 && viewLength > 0)) return 0;
+   const share = clamp(1 - Math.log2(viewLength / frameStep / frameLevelFrames) / 3, 0, 1);
+   return share * share * (3 - 2 * share);
+}
+
 export function quantizeToFrame(value: number, frameStep: number, min: number, max: number): number {
    return clamp(Math.round(value / frameStep) * frameStep, min, max);
 }
