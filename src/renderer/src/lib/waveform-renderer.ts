@@ -1,3 +1,4 @@
+import type { Clip } from "../../../shared/types";
 import { cutToClips } from "./waveform-cut";
 
 /** One picture of the waveform. Everything is in device pixels, on a grid that starts at the start of the video. */
@@ -11,6 +12,8 @@ export interface WaveformView {
    reducedMotion?: boolean;
 }
 interface ClipShape {
+   /** The clip's id. */
+   id: string;
    from: number;
    to: number;
    /** Corner radii in device pixels at the start and end, so loud audio stays inside a rounded clip. */
@@ -43,6 +46,11 @@ export interface WaveformWindow {
    /** The clips as they are now. During a drag the picture reaches past them. */
    clips: ClipShape[];
 }
+/** A clip that carries its own picture while it enters, so one animation moves the clip and its audio together. */
+interface Lifted {
+   clip: Clip;
+   canvas: HTMLCanvasElement;
+}
 interface Mounted {
    id: number;
    view: WaveformView;
@@ -61,6 +69,7 @@ export class WaveformRenderer {
    private observer: MutationObserver;
    private colors = new Map<string, string>();
    private audible = false;
+   private readonly lifted = new Map<string, Lifted>();
    constructor(duration: number, failed: () => void) {
       this.worker.onerror = () => failed();
       this.worker.onmessage = ({ data }: MessageEvent<WaveformPicture>) => this.show(data);
@@ -128,11 +137,42 @@ export class WaveformRenderer {
       if (canvas.height !== view.height) canvas.height = view.height;
       this.context.transferFromImageBitmap(bitmap);
       this.shown = view;
+      for (const lifted of this.lifted.values()) this.copy(lifted);
       this.place();
       if (audio && !this.audible) {
          this.audible = true;
          if (!view.reducedMotion) canvas.animate({ opacity: [0, 1] }, { duration: 280, easing: "ease-out" });
       }
+   }
+   /**
+    * Copies a clip's audio onto a canvas inside the clip. With `follow`, the clip also leaves the shared picture and its
+    * canvas takes every new one until the returned function puts it back.
+    */
+   lift(clip: Clip, canvas: HTMLCanvasElement, follow: boolean): () => void {
+      const lifted = { clip, canvas };
+      this.copy(lifted);
+      if (!follow) return () => {};
+      this.lifted.set(clip.id, lifted);
+      this.place();
+      return () => {
+         if (this.lifted.get(clip.id) === lifted) this.lifted.delete(clip.id);
+         this.place();
+      };
+   }
+   private copy({ clip, canvas }: Lifted): void {
+      const { shown } = this;
+      const band = shown?.bands.find((band) => band.id === clip.id);
+      if (!shown || !band) return;
+      const left = Math.floor(band.left);
+      const width = Math.ceil(band.left + band.width) - left;
+      canvas.width = width;
+      canvas.height = shown.height;
+      canvas.getContext("2d")!.drawImage(this.canvas, left, 0, width, shown.height, 0, 0, width, shown.height);
+      // Placed by share of the clip, so it stays put when the timeline zooms. The clip's end border is outside its content box.
+      const length = clip.end - clip.start;
+      const share = (seconds: number) => `calc((100% + 1px) * ${seconds / length})`;
+      canvas.style.left = share((shown.start + left) / shown.pixelsPerSecond - clip.start);
+      canvas.style.width = share(width / shown.pixelsPerSecond);
    }
    /** Pictures arrive a frame late, so the last one is moved and stretched to where the clips are now. */
    private place(): void {
@@ -145,7 +185,12 @@ export class WaveformRenderer {
       const left = shown.start * scale - from * pixelsPerSecond * ratio;
       canvas.style.width = `${shown.width / ratio}px`;
       canvas.style.transform = `translateX(${(settled ? Math.round(left) : left) / ratio}px) scaleX(${settled ? 1 : scale})`;
-      canvas.parentElement!.style.clipPath = cutToClips(shown, mounted.window, ratio) ?? "";
+      canvas.parentElement!.style.clipPath =
+         cutToClips(
+            shown,
+            this.lifted.size ? { ...mounted.window, clips: mounted.window.clips.filter(({ id }) => !this.lifted.has(id)) } : mounted.window,
+            ratio
+         ) ?? "";
    }
    dispose(): void {
       this.observer.disconnect();

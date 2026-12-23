@@ -14,6 +14,27 @@ const reveal = new WaveformReveal();
 let paintedSeconds = -1;
 let priorityBands: { from: number; to: number; reveal: WaveformReveal }[] = [];
 let paintedPriority = "";
+/** The same length as the clip's own fade in Timeline.css. */
+const tintMs = 160;
+/** Each clip's color, and the one it is fading from. */
+const tints = new Map<string, { color: string; from: string | null; start: number }>();
+
+/** Clips change color when they become highlighted. Pruned to the clips on screen, so one that scrolls in starts in its own color. */
+function retint(bands: WaveformBand[], now: number, reducedMotion: boolean): void {
+   const seen = new Set(bands.map((band) => band.id));
+   for (const id of tints.keys()) if (!seen.has(id)) tints.delete(id);
+   for (const { id, color } of bands) {
+      const tint = tints.get(id);
+      if (!tint) tints.set(id, { color, from: null, start: now });
+      else if (tint.color !== color) tints.set(id, { color, from: reducedMotion ? null : tintAt(id, now), start: now });
+   }
+}
+function tintAt(id: string, now: number): string {
+   const { color, from, start } = tints.get(id)!;
+   const left = 1 - (now - start) / tintMs;
+   if (!from || left <= 0) return color;
+   return `color-mix(in oklab, ${color}, ${from} ${(Math.min(1, left) ** 2 * 100).toFixed(1)}%)`;
+}
 
 function schedule(): void {
    // Follow display frames just like the clip geometry. A 33ms timer limited the
@@ -37,10 +58,13 @@ function paint(): void {
    const prioritySignature = JSON.stringify(priorityFrames.map((band) => [band.from, band.frame.seconds, band.frame.active]));
    const priorityChanged = prioritySignature !== paintedPriority;
    paintedPriority = prioritySignature;
+   const now = performance.now();
+   const tinting = [...tints.values()].some((tint) => tint.from);
+   for (const tint of tints.values()) if (now - tint.start >= tintMs) tint.from = null;
    const before = paintedSeconds;
    paintedSeconds = seconds;
    for (const [id, entry] of views) {
-      if (!entry.dirty && before === seconds && !priorityChanged) continue;
+      if (!entry.dirty && !tinting && before === seconds && !priorityChanged) continue;
       entry.dirty = false;
       const { canvas, context, view } = entry;
       if (canvas.width !== view.width) canvas.width = view.width;
@@ -63,7 +87,7 @@ function paint(): void {
          drawWaveformDataBand({
             context,
             waveform: waveform!,
-            color: band.color,
+            color: tintAt(band.id, now),
             from: (view.start + first) / scale,
             to: (view.start + first + width) / scale,
             width,
@@ -86,7 +110,7 @@ function paint(): void {
       const bitmap = canvas.transferToImageBitmap();
       port.postMessage({ id, view, bitmap, audio: seconds > 0 || priorityFrames.length > 0 }, [bitmap]);
    }
-   if (active || priorityActive) schedule();
+   if (active || priorityActive || tinting) schedule();
 }
 
 port.onmessage = ({ data: message }) => {
@@ -116,6 +140,7 @@ port.onmessage = ({ data: message }) => {
       waveform.filled = 1;
       reveal.retarget(waveformDuration(waveform), performance.now());
    } else if (message.type === "view") {
+      retint(message.view.bands, performance.now(), !!message.view.reducedMotion);
       const entry = views.get(message.id);
       if (entry) {
          entry.view = message.view;

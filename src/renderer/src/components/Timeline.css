@@ -121,6 +121,16 @@
    inherits: true;
    initial-value: transparent;
 }
+@property --clip-surface {
+   syntax: "<color>";
+   inherits: true;
+   initial-value: transparent;
+}
+@property --outline-color {
+   syntax: "<color>";
+   inherits: true;
+   initial-value: transparent;
+}
 .clip-range {
    position: absolute;
    top: 2px;
@@ -141,11 +151,16 @@
    background: var(--clip-surface) padding-box;
    box-shadow: var(--shadow-clip);
    cursor: pointer;
-   /* The fill never fades. Its waveform is drawn separately and switches at once, so the two would come apart. */
+   --surface-fade: var(--fade);
+   /* The waveform's color fades along in waveform-render-worker.ts. */
    transition:
       box-shadow 180ms var(--ease-out),
       --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out);
+      --end-edge 170ms var(--ease-out),
+      --clip-surface var(--surface-fade),
+      --outline-color var(--fade),
+      --start-color var(--fade),
+      --end-color var(--fade);
 }
 /* The outline and handles sit above the waveform and are cut to the clip's rounded shape. */
 .clip-sides {
@@ -183,14 +198,10 @@
 }
 .clip-range:hover {
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-hover));
-   transition:
-      box-shadow 180ms var(--ease-out),
-      --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out),
-      --start-color var(--fade),
-      --end-color var(--fade);
+   --surface-fade: 60ms ease-out;
 }
 .clip-range.selected {
+   --surface-fade: var(--fade);
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-selected));
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-selected));
    --outline-color: color-mix(in srgb, var(--clip-handle) 55%, transparent);
@@ -238,22 +249,39 @@
    }
 }
 .clip-range.entering {
-   animation: clip-enter 120ms ease-out;
+   animation: clip-enter 180ms var(--ease-out);
 }
 .clip-range.leaving {
    pointer-events: none;
-   animation: clip-leave 100ms ease-out forwards;
+   animation: clip-leave 140ms ease-in forwards;
 }
-/* Half visible at once, so the waveform never shows without its clip or the clip without its waveform. */
+/* A merged clip dissolves into the one that now covers its place, pulsing along with it. */
+.clip-range.absorbed {
+   z-index: 5;
+   animation:
+      clip-absorb 260ms ease-out forwards,
+      clip-flash 450ms ease-out;
+}
+.lifted-waveform {
+   position: absolute;
+   top: 0;
+   height: 100%;
+   z-index: 1;
+   pointer-events: none;
+}
 @keyframes clip-enter {
    from {
-      opacity: 0.5;
+      opacity: 0;
+      scale: 0.96 0.8;
    }
 }
 @keyframes clip-leave {
-   from {
-      opacity: 0.5;
+   to {
+      opacity: 0;
+      scale: 0.96 0.8;
    }
+}
+@keyframes clip-absorb {
    to {
       opacity: 0;
    }
