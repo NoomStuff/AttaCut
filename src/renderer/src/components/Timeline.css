@@ -307,26 +307,6 @@
       transform: translateX(-50%) translateY(0);
    }
 }
-.clip-number {
-   position: absolute;
-   left: 10px;
-   top: 0;
-   z-index: 2;
-   color: oklch(from var(--clip-color) var(--clip-number));
-   font-size: 0.6875rem;
-   font-weight: 700;
-   line-height: 36px;
-   white-space: nowrap;
-   pointer-events: none;
-   /* The outline clears the waveform around the digits without boxing them in. */
-   -webkit-text-stroke: 4px var(--clip-surface);
-   paint-order: stroke fill;
-   translate: var(--start-edge) 0;
-   transition: opacity 160ms ease-out;
-}
-.clip-range[data-compact="true"] .clip-number {
-   opacity: 0;
-}
 .trim-handle {
    position: absolute;
    top: 0;

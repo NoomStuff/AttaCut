@@ -103,7 +103,6 @@
    --clip-handle-selected: l c h;
    --clip-handle-held: calc(l + 0.16) calc(c * 0.3) h;
    --clip-wave-selected: calc(l + 0.03) calc(c * 0.9) h;
-   --clip-number: 0.9 calc(c * 0.3) h;
    --clip-handle-rest: calc(l - 0.06) calc(c * 0.9) h;
    --clip-wave: calc(l - 0.02) calc(c * 0.9) h;
    --clip-0: #8cc3f2;
@@ -164,7 +163,6 @@
    --clip-handle-selected: calc(l + 0.03) c h;
    --clip-handle-held: calc(l - 0.1) c h;
    --clip-wave-selected: calc(l - 0.09) c h;
-   --clip-number: 0.34 calc(c * 0.5) h;
    --clip-handle-rest: calc(l + 0.12) calc(c * 0.75) h;
    --clip-wave: calc(l - 0.02) calc(c * 0.9) h;
    --clip-0: #3576b8;

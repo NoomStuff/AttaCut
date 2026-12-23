@@ -24,7 +24,7 @@ it("closes the seam of a merge and flashes the whole clip", () => {
 it("adds and deletes clips without a flash", () => {
    const deleted = clipChanges(halves, halves.slice(0, 1));
    expect(deleted.flashes.size).toBe(0);
-   expect(deleted.exiting).toEqual([{ clip: halves[1], index: 1, part: false }]);
+   expect(deleted.exiting).toEqual([{ clip: halves[1], part: false }]);
    expect(clipChanges(halves.slice(0, 1), halves).flashes.size).toBe(0);
 });
 

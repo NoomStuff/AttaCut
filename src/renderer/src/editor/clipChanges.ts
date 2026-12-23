@@ -2,7 +2,6 @@ import type { Clip } from "../../../shared/types";
 
 export interface ExitingClip {
    clip: Clip;
-   index: number;
    /** Only this part of the clip went. The rest of it is still there. */
    part: boolean;
 }
@@ -32,7 +31,7 @@ export function clipChanges(previous: Clip[], next: Clip[], carved = false) {
          }
       }
    }
-   previous.forEach((clip, index) => {
+   previous.forEach((clip) => {
       const left = carved ? next.filter((item) => contains(clip, item)) : [];
       let from = clip.start;
       for (const piece of left) {
@@ -40,13 +39,13 @@ export function clipChanges(previous: Clip[], next: Clip[], carved = false) {
             piece.id,
             (["start", "end"] as const).filter((side) => piece[side] !== clip[side])
          );
-         if (piece.start > from) exiting.push({ clip: { ...clip, start: from, end: piece.start }, index, part: true });
+         if (piece.start > from) exiting.push({ clip: { ...clip, start: from, end: piece.start }, part: true });
          from = piece.end;
       }
-      if (left.length && from < clip.end) exiting.push({ clip: { ...clip, start: from }, index, part: true });
+      if (left.length && from < clip.end) exiting.push({ clip: { ...clip, start: from }, part: true });
       if (nextIds.has(clip.id)) return;
       const merged = next.find((item) => contains(item, clip));
-      if (!merged) exiting.push({ clip, index, part: false });
+      if (!merged) exiting.push({ clip, part: false });
       else {
          flashes.set(merged.id, []);
          for (const time of [clip.start, clip.end]) {

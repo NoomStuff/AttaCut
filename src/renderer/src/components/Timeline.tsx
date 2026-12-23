@@ -476,7 +476,7 @@ export function Timeline({
                />
             ))}
             {presence.exiting.map((exit) => {
-               const { clip, index, part } = exit;
+               const { clip, part } = exit;
                return (
                   <div
                      key={`${clip.id}:${clip.start}`}
@@ -494,7 +494,6 @@ export function Timeline({
                            setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item !== exit) }));
                      }}
                   >
-                     {!part && <span className="clip-number">{String(index + 1).padStart(2, "0")}</span>}
                      <span className="clip-sides" />
                      <span className="trim-handle start">
                         <span />
@@ -546,9 +545,6 @@ export function Timeline({
                         } as CSSProperties
                      }
                   >
-                     <span className="clip-number" aria-hidden="true">
-                        {String(index + 1).padStart(2, "0")}
-                     </span>
                      <span className="clip-sides" />
                      {entering && waveform && <LiftedWaveform waveform={waveform} clip={clip} />}
                      {(["start", "end"] as const).map((side) => (
