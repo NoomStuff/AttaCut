@@ -49,11 +49,18 @@ export function frameLevelActive(viewLength: number, frameStep: number): boolean
    return frameStep > 0 && viewLength / frameStep <= frameLevelFrames;
 }
 
-/** How far the playhead has settled onto its frame while zooming in: from 0, three doublings before frame level, to 1 once there. */
+/** How far the playhead has settled onto its frame while zooming in: from 0, two doublings before frame level, to 1 once there. */
 export function frameSettle(viewLength: number, frameStep: number): number {
    if (!(frameStep > 0 && viewLength > 0)) return 0;
-   const share = clamp(1 - Math.log2(viewLength / frameStep / frameLevelFrames) / 3, 0, 1);
+   const share = clamp(1 - Math.log2(viewLength / frameStep / frameLevelFrames) / 2, 0, 1);
    return share * share * (3 - 2 * share);
+}
+
+/** Where the playhead rests once frames can be told apart: on the start of a frame, on the end of the video, or anywhere in the sound left after the last frame. */
+export function restingTime(time: number, frame: number, frameStep: number, lastFrame: number, duration: number): number {
+   if (time <= lastFrame) return frame;
+   if (time >= duration - frameStep / 2) return duration;
+   return time <= lastFrame + frameStep / 2 ? lastFrame : time;
 }
 
 export function quantizeToFrame(value: number, frameStep: number, min: number, max: number): number {

@@ -428,7 +428,8 @@
    position: absolute;
    top: 26px;
    height: 36px;
-   z-index: 6;
+   /* Above the waveform and under the handles. */
+   z-index: 2;
    pointer-events: none;
    background: linear-gradient(var(--toward), color-mix(in srgb, var(--text) 34%, transparent), color-mix(in srgb, var(--text) 12%, transparent));
 }

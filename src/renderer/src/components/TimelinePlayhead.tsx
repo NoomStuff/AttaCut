@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type RefObject } from "react";
 import { clamp, formatTime } from "../../../shared/time";
 import type { Clip } from "../../../shared/types";
-import { frameSettle } from "../editor/timelineView";
+import { frameSettle, restingTime } from "../editor/timelineView";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import type { PlaybackClock } from "../playback/clock";
 import { useClock } from "../playback/clock";
@@ -10,6 +10,7 @@ import { useClock } from "../playback/clock";
 export function TimelinePlayhead({
    clock,
    clips,
+   lastFrame,
    duration,
    frameStep,
    playing,
@@ -26,6 +27,7 @@ export function TimelinePlayhead({
 }: {
    clock: PlaybackClock;
    clips: Clip[];
+   lastFrame: number;
    duration: number;
    frameStep: number;
    playing: boolean;
@@ -63,19 +65,21 @@ export function TimelinePlayhead({
    // A clip's end is a place of its own: the frame shown there is the one before it.
    const settle = playing || dragging ? 0 : frameSettle(drawnLength, frameStep);
    const atEnd = frameOffset < 0 && clips.some((clip) => clip.end === time);
-   const toFrame = settle > 0 && !atEnd ? (resolved ?? Math.round(time / frameStep) * frameStep) - time : 0;
+   const toFrame = settle > 0 && !atEnd ? restingTime(time, resolved ?? Math.round(time / frameStep) * frameStep, frameStep, lastFrame, duration) - time : 0;
    const lineTime = drawTime + toFrame * settle;
-   const endsHere = dragSide ? dragSide === "end" : atEnd || time >= duration;
-   const frameStart = endsHere ? lineTime - frameStep : lineTime;
-   const frameOpacity = playing ? 0 : clamp((frameStep * pxPerSecond - 24) / 24, 0, 1);
+   const pastLast = !dragSide && time + toFrame > lastFrame;
+   const endsHere = dragSide ? dragSide === "end" : atEnd || pastLast;
+   const frameStart = pastLast || (endsHere && lineTime > lastFrame + frameStep / 2) ? lastFrame : endsHere ? lineTime - frameStep : lineTime;
+   const frameEnd = frameStart >= lastFrame - frameStep / 2 ? duration : frameStart + frameStep;
+   const frameOpacity = playing ? 0 : clamp((frameStep * pxPerSecond - 18) / 16, 0, 1);
    const percent = (seconds: number) => `${((seconds - drawnStart) / drawnLength) * 100}%`;
    return (
       <>
-         {frameOpacity > 0 && frameStart + frameStep > drawnStart && frameStart < drawnStart + drawnLength && (
+         {frameOpacity > 0 && frameEnd > drawnStart && frameStart < drawnStart + drawnLength && (
             <div
                className="playhead-frame"
                data-before={endsHere || undefined}
-               style={{ left: percent(frameStart), width: `${(frameStep / drawnLength) * 100}%`, opacity: frameOpacity }}
+               style={{ left: percent(frameStart), width: `${((frameEnd - frameStart) / drawnLength) * 100}%`, opacity: frameOpacity }}
             />
          )}
          {lineTime >= drawnStart && lineTime <= drawnStart + drawnLength && (

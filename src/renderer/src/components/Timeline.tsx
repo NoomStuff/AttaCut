@@ -1,4 +1,4 @@
-import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, zoomLength } from "../editor/timelineView";
+import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, restingTime, zoomLength } from "../editor/timelineView";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
@@ -34,6 +34,7 @@ interface TimelineProps {
    zoomRequest: { id: number; direction: number };
    viewRequest: { id: number; start: number; end: number; zoom: boolean };
    keyframes: number[];
+   lastFrame: number;
    snapping: boolean;
    playing: boolean;
    trimAnimating: boolean;
@@ -73,6 +74,7 @@ export function Timeline({
    zoomRequest,
    viewRequest,
    keyframes,
+   lastFrame,
    snapping,
    playing,
    trimAnimating,
@@ -363,11 +365,23 @@ export function Timeline({
       (clientX: number) => {
          const raw = pointAt(clientX);
          // At frame level the frame grid replaces keyframe snapping, since every legal cut sits on it.
-         if (frameLevel) return clamp(Math.floor(raw / frameStep + 0.001) * frameStep, 0, duration);
+         if (frameLevel) return restingTime(raw, Math.max(0, Math.floor(raw / frameStep + 0.001) * frameStep), frameStep, lastFrame, duration);
          return snapping ? snapPlayhead(raw, keyframes, duration) : raw;
       },
-      [pointAt, frameLevel, frameStep, duration, snapping, keyframes]
+      [pointAt, frameLevel, frameStep, lastFrame, duration, snapping, keyframes]
    );
+   const scrubTo = (clientX: number) => {
+      const raw = pointAt(clientX);
+      const target = scrubTarget(clientX);
+      const end = drawn.start + drawn.length;
+      // A frame can start just outside the view, which would hide the playhead.
+      if (frameLevel && ((raw >= drawn.start && raw <= end) || raw === duration)) {
+         const outside = Math.min(0, target - drawn.start) + Math.max(0, target - end);
+         if (outside !== 0 && Math.abs(outside) <= frameStep)
+            setView((current) => ({ ...current, start: constrainViewStart(outside < 0 ? target : target - current.length, current.length, duration) }));
+      }
+      onSeek(target, false, false, frameLevel ? "start" : undefined, raw);
+   };
    const x = useCallback((point: number) => `${((point - drawn.start) / drawn.length) * 100}%`, [drawn.start, drawn.length]);
    const startDrag = useCallback(
       (event: ReactPointerEvent<HTMLButtonElement>, id: string, side: "start" | "end") => {
@@ -679,8 +693,7 @@ export function Timeline({
                   pressScrub.current = null;
                   scrubbing.current = event.pointerId;
                }
-               if (scrubbing.current === event.pointerId)
-                  onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId) scrubTo(event.clientX);
             }}
             onPointerDown={(event) => {
                if (event.button === 1) {
@@ -697,12 +710,11 @@ export function Timeline({
                pressScrub.current = event.pointerId;
                landing.current = null;
                event.currentTarget.setPointerCapture(event.pointerId);
-               onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
+               scrubTo(event.clientX);
             }}
             onPointerUp={(event) => {
                // Apply the release position in case the final move was not delivered.
-               if (scrubbing.current === event.pointerId)
-                  onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId) scrubTo(event.clientX);
                release();
                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
             }}
@@ -712,7 +724,7 @@ export function Timeline({
                event.preventDefault();
                if (drag.current || scrubbing.current !== null) return;
                // The menu acts at the playhead, so bring it to the spot that was clicked first.
-               onSeek(scrubTarget(event.clientX), false, false, frameLevel ? "start" : undefined, pointAt(event.clientX));
+               scrubTo(event.clientX);
                onContextMenu({ x: event.clientX, y: event.clientY });
             }}
             onAuxClick={(event) => {
@@ -754,6 +766,7 @@ export function Timeline({
             <TimelinePlayhead
                clock={clock}
                clips={visible.clips}
+               lastFrame={lastFrame}
                duration={duration}
                frameStep={frameStep}
                playing={playing}
