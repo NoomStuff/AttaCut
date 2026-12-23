@@ -556,7 +556,7 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
-                           "--edge-limit": pxPerSecond > 0 ? `${width / (2 + middle)}px` : undefined,
+                           "--edge-limit": pxPerSecond > 0 ? `${Math.max(2, width / (2 + middle))}px` : undefined,
                            "--edge-radius": pxPerSecond > 0 ? `${3 * middle}px` : undefined,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
@@ -806,19 +806,25 @@ export function Timeline({
             {shownClips.flatMap(({ clip }) =>
                (["start", "end"] as const).map((side) => {
                   const held = dragging?.id === clip.id && dragging.side === side;
-                  const point = edgeId === clip.id && edgeSide === side ? drawEdge : clip[side];
+                  const start = edgeId === clip.id && edgeSide === "start" ? drawEdge : clip.start;
+                  const end = edgeId === clip.id && edgeSide === "end" ? drawEdge : clip.end;
+                  const point = side === "start" ? start : end;
                   const onScreen = point >= drawn.start && point <= drawn.start + drawn.length;
                   const active = onScreen && (held || (!dragging && hoveredEdge?.id === clip.id && hoveredEdge.side === side));
                   // Direction cues fade in as the clip shrinks from 28px to 16px, where its handles start to touch.
-                  const width =
-                     ((edgeId === clip.id && edgeSide === "start" ? drawEdge : clip.start) - (edgeId === clip.id && edgeSide === "end" ? drawEdge : clip.end)) *
-                     -pxPerSecond;
+                  const width = (end - start) * pxPerSecond;
                   const cap = clamp((28 - width) / 12, 0, 1);
                   return (
                      <span
                         key={`${clip.id}:${side}`}
                         className={`handle-direction ${side}${active ? " active" : ""}`}
-                        style={{ left: x(point), "--clip-color": clipColor(clip.color), "--direction-cap": cap } as CSSProperties}
+                        style={
+                           {
+                              left: side === "start" ? x(start) : `max(${x(end)}, ${x(start)} + 2px)`,
+                              "--clip-color": clipColor(clip.color),
+                              "--direction-cap": cap,
+                           } as CSSProperties
+                        }
                      >
                         <FontAwesomeIcon icon={side === "start" ? faCaretLeft : faCaretRight} />
                      </span>
