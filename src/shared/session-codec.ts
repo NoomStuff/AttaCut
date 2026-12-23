@@ -1,7 +1,7 @@
 import type { Clip, SavedDocument, SavedSession } from "./editing";
 import { clipLimit } from "./defaults";
 
-export interface ClipDelta {
+interface ClipDelta {
    remove: string[];
    set: Clip[];
    selectedId: string | null;
@@ -14,25 +14,38 @@ export type SessionInput = SavedSession | StoredSession;
 function checkDocument(document: SavedDocument): void {
    if (
       document.clips.length > clipLimit ||
-      new Set(document.clips.map((clip) => clip.id)).size !== document.clips.length ||
       document.clips.some((clip, index) => index > 0 && clip.start < document.clips[index - 1]!.end) ||
       (document.selectedId !== null && !document.clips.some((clip) => clip.id === document.selectedId))
    )
       throw new Error("Saved history contains inconsistent clips.");
 }
 
+/**
+ * Timelines are never changed in place, so an edit's delta is worked out once. A save then only
+ * encodes the edits made since the last one, however long the history is.
+ */
+const deltas = new WeakMap<readonly Clip[], WeakMap<readonly Clip[], ClipDelta>>();
+function remember(from: SavedDocument, to: SavedDocument, delta: ClipDelta): ClipDelta {
+   const known = deltas.get(from.clips) ?? new WeakMap<readonly Clip[], ClipDelta>();
+   deltas.set(from.clips, known.set(to.clips, delta));
+   return delta;
+}
+
 function difference(from: SavedDocument, to: SavedDocument): ClipDelta {
+   const known = deltas.get(from.clips)?.get(to.clips);
+   if (known?.selectedId === to.selectedId) return known;
    checkDocument(to);
    const before = new Map(from.clips.map((clip) => [clip.id, clip]));
    const after = new Set(to.clips.map((clip) => clip.id));
-   return {
+   if (after.size !== to.clips.length) throw new Error("Saved history repeats a clip.");
+   return remember(from, to, {
       remove: from.clips.filter((clip) => !after.has(clip.id)).map((clip) => clip.id),
       set: to.clips.filter((clip) => {
          const previous = before.get(clip.id);
          return !previous || previous.start !== clip.start || previous.end !== clip.end || previous.color !== clip.color;
       }),
       selectedId: to.selectedId,
-   };
+   });
 }
 
 /** Each branch starts at the current timeline and walks outward, one edit at a time. */
@@ -54,8 +67,8 @@ export function encodeSession(session: SessionInput): StoredSession {
 export function decodeSession(session: StoredSession): SavedSession {
    const decode = (deltas: ClipDelta[]) => {
       let previous: SavedDocument = session;
+      const clips = new Map(session.clips.map((clip) => [clip.id, clip]));
       return deltas.map((delta) => {
-         const clips = new Map(previous.clips.map((clip) => [clip.id, clip]));
          const removed = new Set(delta.remove);
          if (removed.size !== delta.remove.length || new Set(delta.set.map((clip) => clip.id)).size !== delta.set.length)
             throw new Error("Saved history repeats a clip change.");
@@ -66,6 +79,7 @@ export function decodeSession(session: StoredSession): SavedSession {
          }
          const document = { clips: [...clips.values()].sort((a, b) => a.start - b.start), selectedId: delta.selectedId };
          checkDocument(document);
+         remember(previous, document, delta);
          previous = document;
          return document;
       });

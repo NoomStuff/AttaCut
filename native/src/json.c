@@ -365,8 +365,3 @@ void js_null(Str *s) {
    separate(s);
    str_append(s, "null", 4);
 }
-
-void js_raw(Str *s, const char *raw) {
-   separate(s);
-   str_append(s, raw, strlen(raw));
-}

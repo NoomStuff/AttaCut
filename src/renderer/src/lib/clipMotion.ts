@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import type { Clip } from "../../../shared/types";
 
 /** Clip edges and waveform bands consume the same displayed source boundaries. */
-export class ClipMotion {
+class ClipMotion {
    value: Clip[];
    private target: Clip[];
    private run: { from: Clip[]; start: number } | null = null;

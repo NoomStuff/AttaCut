@@ -2,10 +2,11 @@ import { extname } from "node:path";
 import { audioStreams, primaryVideo, secondsAt } from "../../shared/types";
 import type { MediaStream } from "../../shared/types";
 import type { ProbedSource } from "./probe.ts";
-import { frameIndex, probeSource, readPath } from "./probe.ts";
+import { doubles, frameIndex, probeSource, readPath } from "./probe.ts";
 import type { MediaCore } from "./core.ts";
 import type { CutAnalysis, CutOptions } from "./cut.ts";
 import { keepsStream } from "./cut.ts";
+import { lowerBound } from "../../shared/sorted";
 import { isLosslessAudio } from "./mux";
 import { containerKeepsData } from "./formats.ts";
 
@@ -40,9 +41,11 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const duration = cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0);
    const start = cuts[0]!.clip.start;
    const expected = source.streams.filter((stream) => keepsStream(stream, options) && !ignored.includes(stream.type) && !stream.chapterTrack);
+   // A timecode kept as a tag becomes a track in MP4-family outputs.
+   const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
       const before = expected.filter((stream) => stream.type === type);
-      const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack);
+      const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
       if (before.length !== after.length) throw new Error(`The export did not preserve the expected ${type} tracks. No output was published.`);
       for (const [index, stream] of before.entries()) {
          const result = after[index]!;
@@ -106,10 +109,10 @@ async function frameTimes(core: MediaCore, path: string, signal?: AbortSignal): 
    let times = new Float64Array(0);
    await core.call(
       "index",
-      { path, scan: true },
+      { path },
       {
          signal,
-         onChunk: ({ meta, data }) => (times = Float64Array.from({ length: (meta as { count: number }).count }, (_, i) => data.readDoubleLE(i * 8))),
+         onChunk: ({ meta, data }) => (times = doubles(data, 0, (meta as { count: number }).count)),
       }
    );
    return times;
@@ -122,9 +125,8 @@ async function verifyTiming(core: MediaCore, source: ProbedSource, cuts: CutAnal
    const expected: number[] = [];
    let offset = 0;
    for (const cut of cuts) {
-      for (const time of sourceTimes) {
-         if (time >= cut.range.start && time < cut.range.end) expected.push(secondsAt(source.clock, time - cut.range.start) + offset);
-      }
+      for (let index = lowerBound(sourceTimes, cut.range.start); index < sourceTimes.length && sourceTimes[index]! < cut.range.end; index++)
+         expected.push(secondsAt(source.clock, sourceTimes[index]! - cut.range.start) + offset);
       offset += secondsAt(source.clock, cut.range.end - cut.range.start);
    }
    if (outputTimes.length !== expected.length) throw new Error("The exported frame count does not match the selected clips. No output was published.");
@@ -154,6 +156,8 @@ async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnal
       offset += cut.range.end - cut.range.start;
    }
    if (!checks.length) return;
+   // In time order the engine reads each file once instead of returning to the keyframe for every check.
+   checks.sort((a, b) => a.output - b.output);
    const frame = Math.max(1, ...cuts.map((cut) => cut.frameDuration ?? 0));
    const outputTolerance = Math.max(1, Math.floor((frame * clock.num * output.den) / (2 * clock.den * output.num)));
    const result = await core.call<{ checks: { found: boolean; match?: boolean }[] }>(

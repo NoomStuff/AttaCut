@@ -18,7 +18,7 @@ const savedDocumentInvariant = (document: { clips: Clip[]; selectedId: string | 
    new Set(document.clips.map((clip) => clip.id)).size === document.clips.length &&
    document.clips.every((clip, index) => index === 0 || clip.start >= document.clips[index - 1]!.end) &&
    (document.selectedId === null || document.clips.some((clip) => clip.id === document.selectedId));
-export const savedDocumentSchema = z.object(savedDocumentShape).refine(savedDocumentInvariant, "Saved clips are inconsistent.");
+const savedDocumentSchema = z.object(savedDocumentShape).refine(savedDocumentInvariant, "Saved clips are inconsistent.");
 export type SavedDocument = z.infer<typeof savedDocumentSchema>;
 export const sessionViewSchema = z.object({
    time: z.number().finite().nonnegative(),

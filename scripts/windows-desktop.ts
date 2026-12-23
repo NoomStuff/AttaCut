@@ -3,8 +3,6 @@ import { dlopen, ptr, type Pointer } from "bun:ffi";
 const user32 = dlopen("user32.dll", {
    CreateDesktopW: { args: ["ptr", "ptr", "ptr", "u32", "u32", "ptr"], returns: "ptr" },
    OpenDesktopW: { args: ["ptr", "u32", "i32", "u32"], returns: "ptr" },
-   GetThreadDesktop: { args: ["u32"], returns: "ptr" },
-   GetUserObjectInformationW: { args: ["ptr", "i32", "ptr", "u32", "ptr"], returns: "i32" },
 });
 const kernel32 = dlopen("kernel32.dll", {
    CreateProcessW: {
@@ -12,12 +10,10 @@ const kernel32 = dlopen("kernel32.dll", {
       returns: "i32",
    },
    CloseHandle: { args: ["ptr"], returns: "i32" },
-   GetCurrentThreadId: { args: [], returns: "u32" },
    GetLastError: { args: [], returns: "u32" },
 });
 
 const GENERIC_ALL = 0x10000000;
-const UOI_NAME = 2;
 const CREATE_NO_WINDOW = 0x08000000;
 const CREATE_NEW_PROCESS_GROUP = 0x00000200;
 const CREATE_UNICODE_ENVIRONMENT = 0x00000400;
@@ -30,15 +26,6 @@ export function openDesktop(name: string): Pointer {
    const created = user32.symbols.CreateDesktopW(ptr(wide(name)), null, null, 0, GENERIC_ALL, null);
    if (!created) throw new Error(`Couldn't create the ${name} desktop (error ${kernel32.symbols.GetLastError()}).`);
    return created;
-}
-
-export function currentDesktop(): string {
-   const desktop = user32.symbols.GetThreadDesktop(kernel32.symbols.GetCurrentThreadId());
-   if (!desktop) return "";
-   const name = Buffer.alloc(512);
-   const length = new Uint32Array(1);
-   if (!user32.symbols.GetUserObjectInformationW(desktop, UOI_NAME, ptr(name), name.byteLength, ptr(length))) return "";
-   return name.toString("utf16le").split("\0")[0] ?? "";
 }
 
 const quote = (argument: string): string => (/^[^\s"]+$/.test(argument) ? argument : `"${argument.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`);

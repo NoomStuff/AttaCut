@@ -2,7 +2,7 @@ import type { Clip } from "../../../shared/types";
 import { timeEpsilon } from "./model";
 
 /** YouTube reads whole seconds: `m:ss` under an hour, `h:mm:ss` from there. */
-export function youtubeTime(seconds: number): string {
+function youtubeTime(seconds: number): string {
    const total = Math.max(0, Math.floor(seconds + 0.000001));
    const hours = Math.floor(total / 3600);
    const minutes = Math.floor((total % 3600) / 60);

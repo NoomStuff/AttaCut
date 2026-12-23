@@ -10,7 +10,7 @@ export function markShortcut(event: KeyboardEvent): void {
 const navigation = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", " "]);
 const textEntry = 'textarea, [contenteditable="true"], input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"], [type="submit"])';
 
-export function navigatesByKeyboard(
+function navigatesByKeyboard(
    event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">,
    target: Element | null,
    shortcut: boolean,

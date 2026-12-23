@@ -49,8 +49,6 @@ static AVFormatContext *open_format(Request *request, const char *path, bool pac
    return format;
 }
 
-AVFormatContext *open_source_quiet(Request *request, const char *path, int *error) { return open_format(request, path, false, error); }
-
 static AVFormatContext *open_or_report(Request *request, const char *path, bool packets) {
    int error = 0;
    AVFormatContext *format = open_format(request, path, packets, &error);
@@ -75,9 +73,13 @@ int primary_video_index(const AVFormatContext *format) {
    return -1;
 }
 
+void read_only(AVFormatContext *format, int index) {
+   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+}
+
 bool seek_start(AVFormatContext *format, int index) {
    const AVStream *stream = format->streams[index];
-   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   int64_t start = known_time(stream->start_time);
    bool bytes = !(format->iformat->flags & AVFMT_NO_BYTE_SEEK);
    /* Transport streams land late on timestamp seeks. ASF lands late when asked for a positive start, and drops a packet after a byte seek. */
    if (bytes && (format->iformat->flags & AVFMT_TS_DISCONT) && av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE) >= 0) return true;
@@ -304,4 +306,24 @@ void webcodecs_codec(const AVStream *stream, char *out, size_t size) {
    }
    default: return;
    }
+}
+
+static size_t start_code(const uint8_t *data, size_t size, size_t from) {
+   for (size_t at = from + 2; at < size; at++) {
+      const uint8_t *one = memchr(data + at, 1, size - at);
+      if (!one) break;
+      at = (size_t)(one - data);
+      if (!data[at - 1] && !data[at - 2]) return at - 2;
+   }
+   return size;
+}
+
+bool next_nal(const uint8_t *data, size_t size, size_t *at, const uint8_t **nal, size_t *length) {
+   size_t start = start_code(data, size, *at) + 3;
+   if (start > size) return false;
+   size_t end = *at = start_code(data, size, start);
+   while (end > start && !data[end - 1]) end--;
+   *nal = data + start;
+   *length = end - start;
+   return true;
 }

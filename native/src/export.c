@@ -164,6 +164,7 @@ struct Export {
    int map[256];
    bool mp4;
    bool matroska;
+   bool drop_timecode;
    int64_t total;
    int64_t done;
    int64_t reported;
@@ -291,42 +292,31 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    e->parameter_sets_size = out.length;
 }
 
+/** Gives a packet a new payload of its own: `prefix`, then `body`. */
+static bool set_payload(AVPacket *packet, const uint8_t *prefix, size_t prefix_size, const uint8_t *body, size_t body_size) {
+   AVBufferRef *buffer = av_buffer_allocz(prefix_size + body_size + AV_INPUT_BUFFER_PADDING_SIZE);
+   if (!buffer) return false;
+   if (prefix_size) memcpy(buffer->data, prefix, prefix_size);
+   memcpy(buffer->data + prefix_size, body, body_size);
+   av_buffer_unref(&packet->buf);
+   packet->buf = buffer;
+   packet->data = buffer->data;
+   packet->size = (int)(prefix_size + body_size);
+   return true;
+}
+
 /** Rewrites an encoder's Annex B packet into the output's framing. */
 static bool frame_encoded_packet(Export *e, AVPacket *packet) {
    if (!e->length_prefixed) return true;
    Str out;
    str_init(&out);
-   const uint8_t *data = packet->data;
-   size_t size = (size_t)packet->size, i = 0;
-   while (i + 3 <= size) {
-      size_t start;
-      if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) start = i + 3;
-      else if (i + 4 <= size && data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1) start = i + 4;
-      else {
-         i++;
-         continue;
-      }
-      size_t end = start;
-      while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (data[end + 2] == 0 && end + 3 < size && data[end + 3] == 1))))
-         end++;
-      if (end + 3 > size) end = size;
-      while (end > start && data[end - 1] == 0) end--;
-      if (end > start) put_nal(e, &out, data + start, end - start);
-      i = end;
-   }
-   AVBufferRef *buffer = av_buffer_alloc(out.length + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) {
-      str_free(&out);
-      return false;
-   }
-   memcpy(buffer->data, out.data, out.length);
-   memset(buffer->data + out.length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = (int)out.length;
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);)
+      if (length) put_nal(e, &out, nal, length);
+   bool ok = set_payload(packet, NULL, 0, (const uint8_t *)out.data, out.length);
    str_free(&out);
-   return true;
+   return ok;
 }
 
 /**
@@ -336,23 +326,14 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
 static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
    if (e->length_prefixed || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
-   const uint8_t *data = packet->data;
-   size_t size = (size_t)packet->size;
    Str found;
    str_init(&found);
-   for (size_t i = 0; i + 3 < size;) {
-      if (!(data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)) {
-         i++;
-         continue;
-      }
-      size_t start = i + 3, end = start;
-      while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (data[end + 2] == 0 && end + 3 < size && data[end + 3] == 1))))
-         end++;
-      if (end + 3 > size) end = size;
-      int type = codec == AV_CODEC_ID_H264 ? data[start] & 0x1F : (data[start] >> 1) & 0x3F;
-      bool parameter_set = codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34;
-      if (parameter_set && end > start) put_nal(e, &found, data + start, end - start);
-      i = end;
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);) {
+      if (!length) continue;
+      int type = codec == AV_CODEC_ID_H264 ? nal[0] & 0x1F : (nal[0] >> 1) & 0x3F;
+      if (codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34) put_nal(e, &found, nal, length);
    }
    if (found.length) {
       free(e->parameter_sets);
@@ -361,23 +342,9 @@ static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    } else str_free(&found);
 }
 
-static void inject_parameter_sets(Export *e, AVPacket *packet) {
-   if (!e->parameter_sets_size) return;
-   AVBufferRef *buffer = av_buffer_alloc(e->parameter_sets_size + (size_t)packet->size + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) return;
-   memcpy(buffer->data, e->parameter_sets, e->parameter_sets_size);
-   memcpy(buffer->data + e->parameter_sets_size, packet->data, (size_t)packet->size);
-   memset(buffer->data + e->parameter_sets_size + packet->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-   int size = (int)(e->parameter_sets_size + (size_t)packet->size);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = size;
-}
-
 /* ---- Video encoding ---- */
 
-static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder) {
+static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder, const AVFrame *frame) {
    const Json *config = e->encoder_config;
    const char *name = json_string(config, "name");
    const AVCodec *codec = name ? avcodec_find_encoder_by_name(name) : NULL;
@@ -397,11 +364,12 @@ static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder) {
    if (json_length(clock) == 2) encoder->time_base = (AVRational){(int)clock->child->number, (int)clock->child->next->number};
    encoder->framerate = stream->avg_frame_rate.num ? stream->avg_frame_rate : stream->r_frame_rate;
    encoder->sample_aspect_ratio = p->sample_aspect_ratio.num ? p->sample_aspect_ratio : decoder->sample_aspect_ratio;
-   encoder->color_primaries = p->color_primaries;
-   encoder->color_trc = p->color_trc;
-   encoder->colorspace = p->color_space;
-   encoder->color_range = p->color_range != AVCOL_RANGE_UNSPECIFIED ? p->color_range : decoder->color_range;
-   encoder->chroma_sample_location = p->chroma_location;
+   /* The container can name other colors than the stream; copied frames keep the stream's, so encoded ones follow it. */
+   encoder->color_primaries = frame->color_primaries != AVCOL_PRI_UNSPECIFIED ? frame->color_primaries : p->color_primaries;
+   encoder->color_trc = frame->color_trc != AVCOL_TRC_UNSPECIFIED ? frame->color_trc : p->color_trc;
+   encoder->colorspace = frame->colorspace != AVCOL_SPC_UNSPECIFIED ? frame->colorspace : p->color_space;
+   encoder->color_range = frame->color_range != AVCOL_RANGE_UNSPECIFIED ? frame->color_range : p->color_range;
+   encoder->chroma_sample_location = frame->chroma_location != AVCHROMA_LOC_UNSPECIFIED ? frame->chroma_location : p->chroma_location;
    encoder->field_order = p->field_order;
    encoder->thread_count = 0;
    int qscale = (int)json_int(config, "qscale", 0);
@@ -450,7 +418,7 @@ static void drain_encoder(Export *e, Segment *segment, int64_t shift) {
 
 static void encode_frame(Export *e, Segment *segment, AVFrame *frame, int64_t shift) {
    if (!segment->encoder) {
-      segment->encoder = video_encoder(e, segment->decoder);
+      segment->encoder = video_encoder(e, segment->decoder, frame);
       if (!segment->encoder) return;
       if (segment->encoder->pix_fmt != (enum AVPixelFormat)frame->format) {
          segment->scale = sws_getContext(frame->width, frame->height, (enum AVPixelFormat)frame->format, frame->width, frame->height,
@@ -585,6 +553,8 @@ static bool open_audio_encoder(Export *e, AudioTrack *track) {
    return true;
 }
 
+static bool is_timecode(const AVStream *stream) { return stream->codecpar->codec_tag == MKTAG('t', 'm', 'c', 'd'); }
+
 static bool setup_streams(Export *e) {
    const Json *args = e->args;
    AVStream *video = copy_stream(e, e->video);
@@ -620,12 +590,20 @@ static bool setup_streams(Export *e) {
       if (!stream) return false;
       e->videos_out[i] = stream->index;
    }
-   e->data_count = read_indices(json_get(args, "data"), e->data, 32);
-   for (int i = 0; i < e->data_count; i++) {
-      AVStream *stream = copy_stream(e, e->data[i]);
+   bool timecode = false, kept = false;
+   for (unsigned i = 0; i < e->input->nb_streams; i++) timecode |= is_timecode(e->input->streams[i]);
+   int data = read_indices(json_get(args, "data"), indices, 32);
+   for (int i = 0; i < data; i++) {
+      /* MP4 cannot copy a timecode track; its muxer writes one from the video's timecode tag. */
+      bool code = is_timecode(e->input->streams[indices[i]]);
+      kept |= code;
+      if (code && strcmp(e->output->oformat->name, "mov")) continue;
+      AVStream *stream = copy_stream(e, indices[i]);
       if (!stream) return false;
-      e->data_out[i] = stream->index;
+      e->data[e->data_count] = indices[i];
+      e->data_out[e->data_count++] = stream->index;
    }
+   e->drop_timecode = timecode && !kept;
    int covers = read_indices(json_get(args, "covers"), indices, 32);
    for (int i = 0; i < covers; i++)
       if (!copy_stream(e, indices[i])) return false;
@@ -949,7 +927,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
       int64_t from = s->kind == SEG_ENCODE ? s->decode_from : s->start;
       if (from < first_key) first_key = from;
    }
-   int64_t video_start = video->start_time == AV_NOPTS_VALUE ? 0 : video->start_time;
+   int64_t video_start = known_time(video->start_time);
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
@@ -1024,7 +1002,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   AVPacket *copy = av_packet_clone(packet);
                   if (!s->injected && key) {
                      /* After encoded frames the decoder holds their parameter sets; restore the source's. */
-                     if (e->any_encode) inject_parameter_sets(e, copy);
+                     if (e->any_encode && e->parameter_sets_size)
+                        set_payload(copy, e->parameter_sets, e->parameter_sets_size, copy->data, (size_t)copy->size);
                      s->injected = true;
                   }
                   copy->pts += shift;
@@ -1044,6 +1023,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                   s->feeding = true;
                }
                if (s->feeding) {
+                  skip_unreferenced(s->decoder, packet, s->start);
                   /* A damaged packet is skipped like players skip it; the frame check catches a visible change. */
                   (void)avcodec_send_packet(s->decoder, packet);
                   receive_frames(e, s, shift);
@@ -1106,12 +1086,14 @@ static void measure_reorder(Export *e, const Json *clips) {
       table_init(&table);
       if (read_window(e->request, json_string(e->args, "path"), e->video, json_int(item, "start", 0), json_int(item, "start", 0), &table)) {
          /* Rows are in presentation order; a packet decoded k-th that ranks r-th needs a depth of k - r. */
-         for (size_t i = 0; i < table.count; i++) {
-            size_t decoded = 0;
-            for (size_t j = 0; j < table.count; j++) decoded += table.dts[j] < table.dts[i];
+         int64_t *order = av_memdup(table.dts, table.count * sizeof *order);
+         if (order) table_sort_values(order, table.count);
+         for (size_t i = 0; order && i < table.count; i++) {
+            size_t decoded = lower_bound(order, table.count, table.dts[i]);
             if ((int64_t)decoded - (int64_t)i > frames) frames = (int)(decoded - i);
             if (i && table.pts[i] - table.pts[i - 1] > 0 && table.pts[i] - table.pts[i - 1] < step) step = table.pts[i] - table.pts[i - 1];
          }
+         av_free(order);
       }
       table_free(&table);
    }
@@ -1160,6 +1142,7 @@ void op_export(Request *request) {
       const Json *muxer = json_get(request->args, "muxerOptions");
       for (const Json *item = muxer ? muxer->child : NULL; item; item = item->next)
          if (item->type == JSON_STRING) av_dict_set(&options, item->key, item->string, 0);
+      if (e->mp4 && e->drop_timecode) av_dict_set(&options, "write_tmcd", "0", 0);
       if (!e->error[0]) {
          code = avformat_write_header(e->output, &options);
          if (code < 0) fail_av(e, code, "Could not start the export");

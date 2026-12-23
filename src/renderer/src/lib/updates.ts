@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AvailableUpdate } from "../../../shared/types";
 import { errorText } from "./errors";
 
-export const updateRecheckMs = 4 * 60 * 60 * 1000;
+const updateRecheckMs = 4 * 60 * 60 * 1000;
 
 /**
  * Automatic checks stay quiet. Only an explicit check reports that nothing newer exists. A previous restart that did not install its update is reported first, and that version is not retried automatically.

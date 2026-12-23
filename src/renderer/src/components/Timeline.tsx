@@ -1,28 +1,26 @@
-import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, visibleKeyframes, zoomLength } from "../editor/timelineView";
+import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, zoomLength } from "../editor/timelineView";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
 import type { Clip } from "../../../shared/types";
 import { clipChanges } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
 import type { PlaybackClock } from "../playback/clock";
-import { useClock } from "../playback/clock";
 import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
+import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
+import { TimelinePlayhead } from "./TimelinePlayhead";
+import { TimelineWaveform } from "./TimelineWaveform";
 import { SkimLine } from "../skim/SkimView";
 import type { Skimmer } from "../skim/skimmer";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import { useTimelineMotion } from "../lib/timelineMotion";
 import { useClipMotion } from "../lib/clipMotion";
 import type { Waveform } from "../lib/waveform";
-import type { WaveformView, WaveformWindow } from "../lib/waveform-renderer";
 import { faCaretLeft, faCaretRight, faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-
-// Fixed ruler steps keep a tick's time the same while zooming and panning.
-const RULER_STEPS = Array.from({ length: 25 }, (_, index) => 0.125 * 2 ** index);
 
 interface TimelineProps {
    skimmer: Skimmer | null;
@@ -58,9 +56,8 @@ interface Drag {
    side: "start" | "end";
    target: HTMLElement;
 }
-/** Keyframe ticks appear in a wave from the playhead at this many px per second, capped at the given spread. */
-const keyframeWaveSpeed = 3200;
-const keyframeWaveMs = 380;
+/** Below this many clips all of them are drawn, so keyboard focus can reach a handle outside the view. */
+const alwaysDrawn = 100;
 
 export function Timeline({
    skimmer,
@@ -187,6 +184,13 @@ export function Timeline({
    const visible = draft ?? document;
    const drawnClips = useClipMotion(visible.clips, trimAnimating && drag.current === null);
    const dragging = drag.current;
+   const shownClips = useMemo(() => {
+      const clips = visible.clips.map((clip, index) => ({ clip, index }));
+      if (clips.length <= alwaysDrawn) return clips;
+      const from = drawn.start - drawn.length / 4;
+      const to = drawn.start + drawn.length * 1.25;
+      return clips.filter(({ clip }) => (clip.end >= from && clip.start <= to) || clip.id === visible.selectedId || clip.id === dragging?.id);
+   }, [visible, drawn.start, drawn.length, dragging]);
    // The playhead leaf mirrors this follower, so the edge and the playhead line cannot drift apart.
    const dragDrawTime = useSmoothValue(dragging ? visible.clips.find((clip) => clip.id === dragging.id)![dragging.side] : 0, {
       ...(dragging ? { follow: pointerSmoothingMs } : { duration: 170 }),
@@ -208,7 +212,6 @@ export function Timeline({
    }, []);
    const pxPerSecond = viewportWidth > 0 && drawn.length > 0 ? viewportWidth / drawn.length : 0;
    const frameLevel = frameLevelActive(drawn.length, frameStep);
-   const keyframeView = useMemo(() => visibleKeyframes(keyframes, drawn.start, drawn.length, pxPerSecond), [keyframes, drawn.start, drawn.length, pxPerSecond]);
    latest.current = { view, duration, playing };
    useEffect(() => onZoom((100 * duration) / view.length, viewportWidth), [duration, view.length, viewportWidth, onZoom]);
    useEffect(() => {
@@ -392,6 +395,12 @@ export function Timeline({
          start: clamp(active.start - ((clientX - active.x) * active.length) / width, 0, duration - active.length),
       });
    };
+   const release = () => {
+      setPanActive(false);
+      panning.current = null;
+      scrubbing.current = null;
+      pressScrub.current = null;
+   };
    const moveDrag = useCallback(
       (event: ReactPointerEvent<HTMLButtonElement>) => {
          const current = drag.current;
@@ -419,97 +428,15 @@ export function Timeline({
       },
       [applyDrag, onDraft, onTrimming, onCommit, onSeek]
    );
-   const rulerStep = RULER_STEPS.find((step) => step * pxPerSecond >= 100) ?? RULER_STEPS.at(-1)!;
-   const minorStep = rulerStep / 2;
-   const minorSpacing = minorStep * pxPerSecond;
-   const minorOpacity = clamp((minorSpacing - 50) / 50, 0, 1);
-   // Minor-tick labels fade in before the tick turns major, so the switch does not pop.
-   const minorLabelOpacity = clamp((minorSpacing - 70) / 30, 0, 1);
-   // Labels fade near the centered time chip instead of vanishing, so panning never pops them.
-   const chipHalf = chipWidth / 2;
    const fadeScale = drawn.length * 0.04;
    const leftFade = clamp(drawn.start / fadeScale, 0, 1) * 44;
    const rightFade = clamp((duration - drawn.start - drawn.length) / fadeScale, 0, 1) * 44;
    const leftStop = leftFade > 0.5 ? Math.min(leftFade, viewportWidth / 2) : 0;
    const rightStop = rightFade > 0.5 ? Math.min(rightFade, viewportWidth / 2) : 0;
-   // The memoized ruler and track keep playback from re-rendering the Timeline.
-   const ruler = useMemo(() => {
-      const labelFade = (point: number) => {
-         if (chipHalf <= 0) return 1;
-         const distance = Math.abs(point - (drawn.start + drawn.length / 2)) * pxPerSecond;
-         return clamp((distance - chipHalf) / 14, 0, 1);
-      };
-      const tickAlign = (point: number) => {
-         const percent = ((point - drawn.start) / drawn.length) * 100;
-         return leftStop === 0 && percent < 2 ? " edge-start" : rightStop === 0 && percent > 98 ? " edge-end" : "";
-      };
-      const rulerMarks = (() => {
-         if (pxPerSecond <= 0) return { major: [], minor: [] as number[] };
-         const first = Math.ceil((drawn.start - 0.0001) / rulerStep) * rulerStep;
-         const major: number[] = [];
-         for (let point = first; point <= drawn.start + drawn.length; point += rulerStep) major.push(+point.toFixed(6));
-         const minor: number[] = [];
-         if (minorOpacity > 0) {
-            const minorFirst = Math.ceil((drawn.start - 0.0001) / minorStep) * minorStep;
-            for (let point = minorFirst; point <= drawn.start + drawn.length; point += minorStep) {
-               if (Math.abs(point / rulerStep - Math.round(point / rulerStep)) > 0.001) minor.push(+point.toFixed(6));
-            }
-         }
-         return { major, minor };
-      })();
-      return (
-         <div className="timeline-ruler" aria-hidden="true">
-            {rulerMarks.major.map((point) => (
-               <span key={point} className={`ruler-tick major${tickAlign(point)}`} style={{ left: `${Math.round((point - drawn.start) * pxPerSecond)}px` }}>
-                  <em style={{ opacity: labelFade(point) }}>{formatTime(point, rulerStep < 1 ? 2 : 0)}</em>
-               </span>
-            ))}
-            {rulerMarks.minor.map((point) => (
-               <span
-                  key={point}
-                  className={`ruler-tick minor${tickAlign(point)}`}
-                  style={{ left: `${Math.round((point - drawn.start) * pxPerSecond)}px`, opacity: minorOpacity }}
-               >
-                  {minorLabelOpacity > 0 && <em style={{ opacity: labelFade(point) * minorLabelOpacity }}>{formatTime(point, minorStep < 1 ? 2 : 0)}</em>}
-               </span>
-            ))}
-         </div>
-      );
-   }, [pxPerSecond, rulerStep, minorStep, minorOpacity, minorLabelOpacity, drawn.start, drawn.length, chipHalf, leftStop, rightStop]);
-   const keyframeLayer = useMemo(
-      () =>
-         (snapping || tickExit) && (
-            <div className="keyframe-ruler" aria-hidden="true">
-               {(() => {
-                  // The first and last frames are always keyframes in practice, so marking them says nothing.
-                  const edge = Math.max(frameStep, 0.0001);
-                  const ticks = keyframeView.ticks.filter((point) => point >= edge / 2 && point <= duration - edge * 1.5);
-                  const wave = (point: number, origin: number) =>
-                     pxPerSecond > 0 ? Math.round(Math.min((Math.abs(point - origin) * pxPerSecond) / keyframeWaveSpeed, keyframeWaveMs / 1000) * 1000) : 0;
-                  const leaving = !snapping && tickExit;
-                  // Both waves start at the playhead, so ticks leave in the order they arrived.
-                  return ticks.map((point) => {
-                     const delay = leaving ? wave(point, leaving.time) : pop ? wave(point, pop.time) : null;
-                     return (
-                        <i
-                           key={point}
-                           className={`keyframe-tick${pop ? " pop" : ""}${leaving ? " leaving" : ""}`}
-                           style={
-                              {
-                                 left: `${Math.round((point - drawn.start) * pxPerSecond)}px`,
-                                 opacity: keyframeView.opacity,
-                                 "--kf-o": keyframeView.opacity,
-                                 ...(delay !== null ? { "--pop-delay": `${delay}ms` } : {}),
-                              } as CSSProperties
-                           }
-                        />
-                     );
-                  });
-               })()}
-            </div>
-         ),
-      [snapping, tickExit, keyframeView, pop, pxPerSecond, drawn.start, frameStep, duration]
-   );
+   const endKeyboardGesture = useCallback(() => {
+      keyboardGesture.current = null;
+   }, []);
+   // Memoized so playback does not re-render the clips.
    const track = useMemo(
       () => (
          <div className="timeline-track">
@@ -547,7 +474,7 @@ export function Timeline({
                   <span className="trim-handle end" />
                </div>
             ))}
-            {visible.clips.map((clip, index) => {
+            {shownClips.map(({ clip, index }) => {
                const draggingHere = dragging?.id === clip.id;
                const displayed = drawnClips[index] ?? clip;
                const start = draggingHere && dragging!.side === "start" ? drawEdge : displayed.start;
@@ -618,12 +545,8 @@ export function Timeline({
                               if (drag.current) cancel();
                            }}
                            data-press-ignore
-                           onKeyUp={() => {
-                              keyboardGesture.current = null;
-                           }}
-                           onBlur={() => {
-                              keyboardGesture.current = null;
-                           }}
+                           onKeyUp={endKeyboardGesture}
+                           onBlur={endKeyboardGesture}
                            onKeyDown={(event) => {
                               if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.altKey && !event.ctrlKey && !event.metaKey) {
                                  event.preventDefault();
@@ -666,6 +589,7 @@ export function Timeline({
       ),
       [
          visible,
+         shownClips,
          drawnClips,
          presence,
          hoveredEdge,
@@ -689,6 +613,7 @@ export function Timeline({
          startDrag,
          moveDrag,
          endDrag,
+         endKeyboardGesture,
          x,
       ]
    );
@@ -739,24 +664,11 @@ export function Timeline({
             onPointerUp={(event) => {
                // Apply the release position in case the final move was not delivered.
                if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
-               setPanActive(false);
-               panning.current = null;
-               scrubbing.current = null;
-               pressScrub.current = null;
+               release();
                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
             }}
-            onPointerCancel={() => {
-               setPanActive(false);
-               panning.current = null;
-               scrubbing.current = null;
-               pressScrub.current = null;
-            }}
-            onLostPointerCapture={() => {
-               setPanActive(false);
-               panning.current = null;
-               scrubbing.current = null;
-               pressScrub.current = null;
-            }}
+            onPointerCancel={release}
+            onLostPointerCapture={release}
             onContextMenu={(event) => {
                event.preventDefault();
                if (drag.current || scrubbing.current !== null) return;
@@ -768,8 +680,26 @@ export function Timeline({
                if (event.button === 1) event.preventDefault();
             }}
          >
-            {ruler}
-            {keyframeLayer}
+            <TimelineRuler
+               start={drawn.start}
+               length={drawn.length}
+               pxPerSecond={pxPerSecond}
+               chipWidth={chipWidth}
+               fadeStart={leftStop > 0}
+               fadeEnd={rightStop > 0}
+            />
+            {(snapping || tickExit) && (
+               <KeyframeRuler
+                  keyframes={keyframes}
+                  start={drawn.start}
+                  length={drawn.length}
+                  pxPerSecond={pxPerSecond}
+                  frameStep={frameStep}
+                  duration={duration}
+                  arriveFrom={pop?.time ?? null}
+                  leaveFrom={snapping ? null : (tickExit?.time ?? null)}
+               />
+            )}
             {track}
             {skimmer && (
                <SkimLine
@@ -815,7 +745,7 @@ export function Timeline({
                })()}
          </div>
          <div className="timeline-handle-directions" aria-hidden="true">
-            {visible.clips.flatMap((clip) =>
+            {shownClips.flatMap(({ clip }) =>
                (["start", "end"] as const).map((side) => {
                   const held = dragging?.id === clip.id && dragging.side === side;
                   const point = held ? drawEdge : clip[side];
@@ -856,139 +786,5 @@ export function Timeline({
             />
          </div>
       </section>
-   );
-}
-// Peak reduction and drawing run in a worker, so React only sends geometry when it changes.
-function TimelineWaveform({
-   waveform,
-   clips,
-   from,
-   to,
-   width,
-   dragging,
-   drawEdge,
-   duration,
-   selectedId,
-}: {
-   selectedId: string | null;
-   duration: number;
-   waveform: Waveform;
-   clips: Clip[];
-   from: number;
-   to: number;
-   width: number;
-   dragging: Drag | null;
-   drawEdge: number;
-}) {
-   const container = useRef<HTMLDivElement>(null);
-   const ratio = window.devicePixelRatio || 1;
-   const pixelsPerSecond = width / (to - from);
-   const px = pixelsPerSecond * ratio;
-   // Room on both sides keeps the edges filled while a pan or zoom waits for the next picture.
-   const margin = Math.round(width * ratio * 0.25);
-   const first = Math.floor(from * px) - margin;
-   const columns = Math.ceil(width * ratio) + 2 * margin + 1;
-   const inset = (2 * ratio) / px;
-   const corner = 11 * ratio;
-   const shapes = clips.flatMap((clip, index) => {
-      const side = dragging?.id === clip.id ? dragging.side : null;
-      // Starts under the outline, so it never shows past the clip's rounded corners.
-      const from = (side === "start" ? drawEdge : clip.start) + inset;
-      const to = (side === "end" ? drawEdge : clip.end) - inset;
-      if (to <= from) return [];
-      // A dragged side is drawn up to its neighbor and cut at the handle, so the audio keeps up with the pointer.
-      const reach = {
-         from: side === "start" ? (clips[index - 1]?.end ?? 0) : from,
-         to: side === "end" ? (clips[index + 1]?.start ?? duration) : to,
-      };
-      return [{ clip, side, from, to, reach }];
-   });
-   const view: WaveformView = {
-      start: first,
-      pixelsPerSecond: px,
-      width: columns,
-      height: Math.round(36 * ratio),
-      reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-      bands: shapes.flatMap(({ clip, side, reach }) => {
-         const start = Math.max(first / px, reach.from);
-         const end = Math.min((first + columns) / px, reach.to);
-         if (end <= start) return [];
-         return [
-            {
-               from: start,
-               to: end,
-               left: start * px - first,
-               width: (end - start) * px,
-               corners: [start === reach.from && side !== "start" ? corner : 0, end === reach.to && side !== "end" ? corner : 0],
-               color: `oklch(from ${clipColor(clip.color)} var(${clip.id === selectedId ? "--clip-wave-selected" : "--clip-wave"}))`,
-               // Keep the reveal visible when hours of recording fit on screen.
-               fadeSeconds: (32 * ratio) / px,
-            },
-         ];
-      }),
-   };
-   const place: WaveformWindow = { from, pixelsPerSecond, width, clips: shapes.map(({ from, to }) => ({ from, to, corners: [corner, corner] })) };
-   const latest = useRef({ view, window: place });
-   latest.current = { view, window: place };
-   useLayoutEffect(() => waveform.attach(container.current!, latest.current.view, latest.current.window), [waveform]);
-   useLayoutEffect(() => waveform.update(latest.current.view, latest.current.window));
-   return <div ref={container} className="clip-waveform" aria-hidden="true" />;
-}
-// Playback re-renders only this leaf. While a handle is dragged, it mirrors the drag follower so the playhead and moving edge stay aligned.
-function TimelinePlayhead({
-   clock,
-   duration,
-   frameStep,
-   playing,
-   drawnStart,
-   drawnLength,
-   dragging,
-   dragBoundary,
-   dragKey,
-   dragMoved,
-   scrubbingRef,
-   dragRef,
-}: {
-   clock: PlaybackClock;
-   duration: number;
-   frameStep: number;
-   playing: boolean;
-   drawnStart: number;
-   drawnLength: number;
-   dragging: boolean;
-   dragBoundary: number | null;
-   dragKey: string | null;
-   dragMoved: boolean;
-   scrubbingRef: RefObject<number | null>;
-   dragRef: RefObject<Drag | null>;
-}) {
-   const time = useClock(clock);
-   // Refs are read during render, which stays fresh because every clock change re-renders this leaf.
-   const pointerDriven = scrubbingRef.current !== null || dragRef.current !== null;
-   // During playback the playhead snaps to the clock, since a gliding playhead would land after the content it points at.
-   // Small jumps snap too, so frame stepping stays 1:1, unless a seek asks to glide.
-   const drawTime = useSmoothValue(dragging ? (dragBoundary ?? 0) : time, {
-      ...(dragging
-         ? { snap: () => true }
-         : {
-              ...(pointerDriven ? { follow: pointerSmoothingMs } : { duration: 170, jump: Math.max(frameStep * 1.5, 0.05), glide: clock.getGlide }),
-              snap: () => playing,
-           }),
-      key: dragging && dragKey ? "drag:" + dragKey : (scrubbingRef.current ?? "idle"),
-   });
-   return (
-      <>
-         {drawTime >= drawnStart && drawTime <= drawnStart + drawnLength && (
-            <div className="playhead" data-trimming={dragging && dragMoved} style={{ left: `${((drawTime - drawnStart) / drawnLength) * 100}%` }}>
-               <span />
-               <i />
-            </div>
-         )}
-         <div className="timeline-time" aria-label="Playback time">
-            <time>{formatTime(time)}</time>
-            <span>/</span>
-            <time>{formatTime(duration)}</time>
-         </div>
-      </>
    );
 }

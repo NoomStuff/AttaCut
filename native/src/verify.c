@@ -61,6 +61,18 @@ static AVFrame *frame_near(FrameReader *reader, int64_t pts, int64_t tolerance) 
    return frame;
 }
 
+typedef struct {
+   FrameReader reader;
+   int64_t pts, tolerance;
+   AVFrame *frame;
+} Side;
+
+static void *find_side(void *data) {
+   Side *side = data;
+   side->frame = frame_near(&side->reader, side->pts, side->tolerance);
+   return NULL;
+}
+
 /**
  * Compares output frames with the source frames they came from. Copied frames must match to the
  * bit; encoded frames must keep the picture (SSIM). Times are in each stream's own ticks.
@@ -70,21 +82,26 @@ void op_verify(Request *request) {
    const char *source_path = json_string(args, "source"), *output_path = json_string(args, "output");
    const Json *checks = json_get(args, "checks");
    if (!source_path || !output_path || !checks) return send_error(request, "Missing source, output or checks");
-   FrameReader source, output;
-   if (!reader_open(&source, request, source_path, (int)json_int(args, "sourceStream", -1), 0)) return;
-   if (!reader_open(&output, request, output_path, (int)json_int(args, "outputStream", -1), 0)) {
-      reader_close(&source);
+   Side source, output;
+   if (!reader_open(&source.reader, request, source_path, (int)json_int(args, "sourceStream", -1), 0)) return;
+   if (!reader_open(&output.reader, request, output_path, (int)json_int(args, "outputStream", -1), 0)) {
+      reader_close(&source.reader);
       return;
    }
-   /* Copied frames are compared exactly, so neither decoder may reuse frames across threads differently. */
    Str json;
    str_init(&json);
    js_begin_object(&json);
    js_key(&json, "checks");
    js_begin_array(&json);
    for (const Json *check = checks->child; check && !request_cancelled(request); check = check->next) {
-      AVFrame *a = frame_near(&source, json_int(check, "source", 0), json_int(check, "sourceTolerance", 0));
-      AVFrame *b = frame_near(&output, json_int(check, "output", 0), json_int(check, "outputTolerance", 0));
+      source.pts = json_int(check, "source", 0), source.tolerance = 0;
+      output.pts = json_int(check, "output", 0), output.tolerance = json_int(check, "outputTolerance", 0);
+      pthread_t thread;
+      bool threaded = !pthread_create(&thread, NULL, find_side, &output);
+      find_side(&source);
+      if (threaded) pthread_join(thread, NULL);
+      else find_side(&output);
+      AVFrame *a = source.frame, *b = output.frame;
       bool encoded = json_bool(check, "encoded", false);
       js_begin_object(&json);
       js_key(&json, "found");
@@ -107,8 +124,8 @@ void op_verify(Request *request) {
    }
    js_end_array(&json);
    js_end_object(&json);
-   reader_close(&source);
-   reader_close(&output);
+   reader_close(&source.reader);
+   reader_close(&output.reader);
    if (request_cancelled(request)) send_error(request, "Cancelled");
    else send_result(request, &json);
    str_free(&json);
@@ -172,18 +189,10 @@ static void hash_packet(const Normalizer *n, const AVPacket *packet, uint8_t out
          at += length;
       }
    } else if (n->framing == FRAMING_ANNEXB) {
-      size_t i = 0;
-      while (i + 3 <= size) {
-         if (!(data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)) {
-            i++;
-            continue;
-         }
-         size_t start = i + 3, end = start;
-         while (end + 3 <= size && !(data[end] == 0 && data[end + 1] == 0 && data[end + 2] <= 1)) end++;
-         if (end + 3 > size) end = size;
-         if (picture_nal(n->codec, data + start, end - start)) hash_nal(md5, data + start, end - start);
-         i = end;
-      }
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(data, size, &at, &nal, &length);)
+         if (picture_nal(n->codec, nal, length)) hash_nal(md5, nal, length);
    } else if (n->codec == AV_CODEC_ID_AAC && size >= 7 && data[0] == 0xFF && (data[1] & 0xF6) == 0xF0) {
       size_t header = data[1] & 1 ? 7 : 9;
       if (header < size) av_md5_update(md5, data + header, size - header);
@@ -288,9 +297,5 @@ void op_hash(Request *request) {
       str_free(&meta);
       str_free(&hashes[k]);
    }
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }

@@ -92,9 +92,6 @@ export function outputExtension(source: Pick<MediaSource, "extension">): string 
    if ([".mp4", ".m4v", ".mov", ".mkv", ".webm"].includes(extension)) return extension;
    return ".mkv";
 }
-export function isHdrTransfer(transfer: string): boolean {
-   return ["smpte2084", "arib-std-b67"].includes(transfer);
-}
 export function isMp4Container(extension: string): boolean {
    return [".mp4", ".mov", ".m4v"].includes(extension.toLowerCase());
 }
@@ -130,8 +127,8 @@ function topFieldFirst(video: MediaStream): boolean {
 }
 /**
  * Encoded boundary frames must not reorder more than the source does, because the joined stream
- * keeps one decode delay; so encoders run without B-frames. Quality settings keep boundaries
- * visually identical to their neighbours.
+ * keeps one decode delay; so encoders run without B-frames. Fast presets at a low quantizer keep
+ * boundaries visually identical to their neighbours; they cost bitrate only for the few encoded frames.
  */
 export function encoderConfig(video: MediaStream): EncoderConfig | null {
    const rgbH264 = video.codec === "h264" && video.pixelFormat === "gbrp";
@@ -152,8 +149,8 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
             pixelFormat,
             maxBFrames: delay,
             options: {
-               preset: "fast",
-               crf: "17",
+               preset: "superfast",
+               crf: "16",
                "x264-params": [
                   "open-gop=0",
                   "repeat-headers=1",
@@ -167,8 +164,8 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
             pixelFormat,
             maxBFrames: 0,
             options: {
-               preset: "fast",
-               crf: "17",
+               preset: "superfast",
+               crf: "16",
                "x265-params": [
                   "open-gop=0",
                   "repeat-headers=1",
@@ -185,12 +182,26 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
          return {
             name: "libvpx-vp9",
             pixelFormat,
-            options: { deadline: "good", "cpu-used": "4", crf: "18", b: "0", "auto-alt-ref": "0", "lag-in-frames": "0" },
+            options: {
+               deadline: "realtime",
+               "cpu-used": "6",
+               crf: "16",
+               b: "0",
+               "row-mt": "1",
+               "tile-columns": "2",
+               "tile-rows": "1",
+               "auto-alt-ref": "0",
+               "lag-in-frames": "0",
+            },
          };
       case "vp8":
          return { name: "libvpx", pixelFormat, options: { deadline: "good", "cpu-used": "4", crf: "6", b: "8M", "auto-alt-ref": "0", "lag-in-frames": "0" } };
       case "av1":
-         return { name: "libaom-av1", pixelFormat, options: { "cpu-used": "8", crf: "18", b: "0", "row-mt": "1", "lag-in-frames": "0" } };
+         return {
+            name: "libaom-av1",
+            pixelFormat,
+            options: { usage: "realtime", "cpu-used": "8", crf: "12", b: "0", "row-mt": "1", "tile-columns": "1", "tile-rows": "1", "lag-in-frames": "0" },
+         };
       case "mpeg4":
          // The decoder also keeps the first VOL header it reads, the source's.
          return simple("mpeg4", { maxBFrames: delay });

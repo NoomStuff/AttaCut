@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { localMediaEnv } from "../../scripts/provision-media.ts";
 import { mediaCore } from "../../src/main/media/core.ts";
 
-// Suites run in this order. Some read files that earlier suites write under work/.
+// Within a lane suites run in this order. Some read files that earlier suites write under work/.
 const suites = [
    "architecture",
    "verification",
@@ -32,7 +34,15 @@ const needs: Partial<Record<Suite, Suite[]>> = {
 };
 const outputs: Partial<Record<Suite, string>> = { formats: "work/formats/results.json", metadata: "work/details/multiple-tracks.mkv" };
 
+/** Suites that share no files run side by side, each lane in its own process. */
+const lanes: Suite[][] = [
+   ["cut-accuracy", "aspect", "dynamic-hdr", "cancellation", "joins"],
+   ["formats", "metadata", "keyframes", "exports", "output-options"],
+   ["architecture", "verification", "waveform", "skim", "scenes"],
+];
+
 const args = process.argv.slice(2);
+const lane = process.env["ATTACUT_MEDIA_LANE"] === "1";
 const fresh = args.includes("--fresh");
 const requested = args.filter((arg) => arg !== "--fresh");
 const unknown = requested.filter((name) => !isSuite(name));
@@ -46,16 +56,35 @@ if (requested.length) {
          const output = outputs[need];
          // Producer outputs are generated sources, so an earlier run's copy is reusable unless --fresh asks otherwise.
          if (fresh || wanted.has(need) || !output || !existsSync(output)) wanted.add(need);
-         else console.log(`Reusing ${output} from an earlier ${need} run. Pass --fresh to rebuild it.`);
+         else if (!lane) console.log(`Reusing ${output} from an earlier ${need} run. Pass --fresh to rebuild it.`);
       }
    }
    selected = suites.filter((suite) => wanted.has(suite));
 }
 
-Object.assign(process.env, await localMediaEnv());
-await import("../create-fixtures.ts");
-for (const suite of selected) {
-   console.log(`\n=== media: ${suite}`);
-   await import(`./${suite}.ts`);
+if (lane) {
+   for (const suite of selected) {
+      console.log(`\n=== media: ${suite}`);
+      await import(`./${suite}.ts`);
+   }
+   mediaCore.stop();
+} else {
+   Object.assign(process.env, await localMediaEnv());
+   await import("../create-fixtures.ts");
+   const failed = await Promise.all(
+      lanes.map(async (members) => {
+         const run = members.filter((suite) => selected.includes(suite));
+         if (!run.length) return [];
+         const child = spawn(process.execPath, [import.meta.filename, ...run, ...(fresh ? ["--fresh"] : [])], {
+            env: { ...process.env, ATTACUT_MEDIA_LANE: "1" },
+         });
+         const output: Buffer[] = [];
+         for (const stream of [child.stdout, child.stderr]) stream.on("data", (data: Buffer) => output.push(data));
+         const [code] = (await once(child, "close")) as [number | null];
+         process.stdout.write(Buffer.concat(output));
+         return code === 0 ? [] : [run.join(", ")];
+      })
+   );
+   const names = failed.flat();
+   if (names.length) throw new Error(`Media suites failed in: ${names.join("; ")}`);
 }
-mediaCore.stop();

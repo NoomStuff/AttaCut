@@ -3,10 +3,11 @@ import { basename, dirname, extname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Clock, MediaSource, MediaStream } from "../../shared/types.ts";
-import { secondsAt } from "../../shared/types.ts";
 import { lowerBound } from "../../shared/sorted";
 import { outputExtension } from "./formats.ts";
+import { cachePath, touchCached, writeCached } from "./cache";
 import { mediaCore } from "./core.ts";
+import { waitForWork } from "./shared-work";
 import type { MediaCore } from "./core.ts";
 
 const dictionary = z.record(z.string(), z.string());
@@ -55,7 +56,7 @@ const coreProbeSchema = z.object({
    streams: z.array(coreStreamSchema),
 });
 
-export function streamTitle(tags: Record<string, string> = {}): string {
+function streamTitle(tags: Record<string, string> = {}): string {
    const normalized = Object.fromEntries(Object.entries(tags).map(([key, value]) => [key.toLowerCase(), value.trim()]));
    const title = normalized["title"] || normalized["name"];
    if (title) return title;
@@ -126,6 +127,7 @@ function mediaStream(stream: z.infer<typeof coreStreamSchema>, origin: number): 
       ...(stream.description ? { description: stream.description } : {}),
       // MP4 stores chapters as a text track.
       ...(stream.type === "data" && stream.codecTag === "text" ? { chapterTrack: true } : {}),
+      ...(stream.codecTag === "tmcd" ? { timecodeTrack: true } : {}),
       disposition: stream.disposition,
    };
 }
@@ -199,7 +201,19 @@ export interface FrameIndex {
    frames: Float64Array;
    keys: Float64Array;
 }
+/** A column of `count` little-endian doubles starting at column `column` of an engine table. */
+export function doubles(data: Buffer, column: number, count: number, origin = 0): Float64Array<ArrayBuffer> {
+   const start = data.byteOffset + column * count * 8;
+   const values = new Float64Array(data.buffer.slice(start, start + count * 8) as ArrayBuffer);
+   if (origin) for (let index = 0; index < count; index++) values[index]! -= origin;
+   return values;
+}
 const indexes = new WeakMap<ProbedSource, Promise<FrameIndex>>();
+let indexFolder: string | null = null;
+/** Containers without a table of contents are read end to end once, and their index is kept here. */
+export function configureIndexCache(folder: string): void {
+   indexFolder = folder;
+}
 /**
  * The engine reads MP4 sample tables and Matroska block headers directly and scans packets for other containers,
  * so a missing index is never a reason to fall back to estimates.
@@ -207,33 +221,27 @@ const indexes = new WeakMap<ProbedSource, Promise<FrameIndex>>();
 export function frameIndex(source: ProbedSource, signal?: AbortSignal): Promise<FrameIndex> {
    let pending = indexes.get(source);
    if (!pending) {
-      let meta: { count: number } = { count: 0 };
-      let data: Buffer = Buffer.alloc(0);
-      pending = mediaCore
-         .call("index", { path: readPath(source), scan: true }, { onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) })
-         .then(() => {
-            const count = meta.count;
-            const frames = new Float64Array(count);
-            const keys: number[] = [];
-            const origin = source.clock.origin;
-            for (let i = 0; i < count; i++) {
-               frames[i] = data.readDoubleLE(i * 8) - origin;
-               if (data[count * 8 + i]) keys.push(frames[i]!);
-            }
-            return { frames, keys: Float64Array.from(keys) };
-         });
+      pending = readIndex(source);
       pending.catch(() => {
          if (indexes.get(source) === pending) indexes.delete(source);
       });
       indexes.set(source, pending);
    }
-   if (!signal) return pending;
-   return new Promise((resolvePromise, reject) => {
-      const abort = () => reject(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
-      if (signal.aborted) return abort();
-      signal.addEventListener("abort", abort, { once: true });
-      pending.then(resolvePromise, reject).finally(() => signal.removeEventListener("abort", abort));
-   });
+   return waitForWork(pending, signal);
+}
+async function readIndex(source: ProbedSource): Promise<FrameIndex> {
+   let meta = { count: 0, scanned: false };
+   let data: Buffer = Buffer.alloc(0);
+   const stored = indexFolder ? cachePath(indexFolder, source, "index", [1, source.primaryVideoIndex]) : null;
+   await mediaCore.call(
+      "index",
+      { path: readPath(source), ...(stored && (await touchCached(stored)) ? { stored } : {}) },
+      { onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) }
+   );
+   if (indexFolder && stored && meta.scanned) void writeCached(indexFolder, stored, [data]);
+   const frames = doubles(data, 0, meta.count, source.clock.origin);
+   const flags = data.subarray(data.length - meta.count);
+   return { frames, keys: frames.filter((_, index) => flags[index] === 1) };
 }
 
 /** One video packet: times in source ticks. */
@@ -253,13 +261,11 @@ export async function packetWindow(source: ProbedSource, from: number, to: numbe
       { path: readPath(source), stream: source.primaryVideoIndex, from: from + origin, to: to + origin },
       { signal, onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) }
    );
-   const count = meta.count;
-   return Array.from({ length: count }, (_, i) => ({
-      pts: data.readDoubleLE(i * 8) - origin,
-      dts: data.readDoubleLE((count + i) * 8) - origin,
-      duration: data.readDoubleLE((2 * count + i) * 8),
-      key: data[count * 24 + i] === 1,
-   }));
+   const { count } = meta;
+   const pts = doubles(data, 0, count, origin);
+   const dts = doubles(data, 1, count, origin);
+   const durations = doubles(data, 2, count);
+   return Array.from({ length: count }, (_, i) => ({ pts: pts[i]!, dts: dts[i]!, duration: durations[i]!, key: data[count * 24 + i] === 1 }));
 }
 
 /** Source ticks for a time in seconds: the frame showing then, so a round trip through seconds is exact. */
@@ -280,8 +286,4 @@ export async function frameAt(source: ProbedSource, seconds: number, signal?: Ab
 /** The end of the source in ticks: the container's extent, which can run past the last frame. */
 export function sourceEnd(source: Pick<MediaSource, "clock" | "duration">): number {
    return Math.round((source.duration * source.clock.den) / source.clock.num);
-}
-
-export function tickSeconds(source: Pick<MediaSource, "clock">, ticks: number): number {
-   return secondsAt(source.clock, ticks);
 }

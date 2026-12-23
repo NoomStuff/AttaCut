@@ -9,8 +9,6 @@
  * Returns NULL after sending an error.
  */
 AVFormatContext *open_source(Request *request, const char *path);
-/** Like open_source without sending an error; returns the libav error code in `error`. */
-AVFormatContext *open_source_quiet(Request *request, const char *path, int *error);
 /**
  * Like open_source for reading stored packets only. Containers that describe their streams up front skip the probe,
  * which decodes pictures and takes about 100 ms on 1440p H.264.
@@ -18,10 +16,17 @@ AVFormatContext *open_source_quiet(Request *request, const char *path, int *erro
 AVFormatContext *open_packets(Request *request, const char *path);
 /** The main picture: the first video stream that is not cover art, or -1. */
 int primary_video_index(const AVFormatContext *format);
+/** Reads one stream and has the demuxer drop the rest. */
+void read_only(AVFormatContext *format, int index);
 /** Seeks so the next packet read is the stream's first. Returns true when it rewound by bytes. */
 bool seek_start(AVFormatContext *format, int index);
 /** Opens a decoder for a stream. `threads` 0 lets libav choose. */
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error);
+/** Steps through the NAL units of a start-code stream from `*at`, leaving out their start codes and zero padding. */
+bool next_nal(const uint8_t *data, size_t size, size_t *at, const uint8_t **nal, size_t *length);
+/** A container's start time, or 0 where it has none. */
+static inline int64_t known_time(int64_t time) { return time == AV_NOPTS_VALUE ? 0 : time; }
+static inline bool is_interlaced(const AVCodecParameters *p) { return p->field_order != AV_FIELD_UNKNOWN && p->field_order != AV_FIELD_PROGRESSIVE; }
 /** Seconds for a timestamp in a stream's time base. */
 double ticks_seconds(int64_t ticks, AVRational base);
 
@@ -41,6 +46,8 @@ void table_push(PacketTable *table, int64_t pts, int64_t dts, int64_t duration, 
 /** Sorts by presentation time and drops duplicate timestamps. */
 void table_sort(PacketTable *table);
 void table_sort_values(int64_t *values, size_t count);
+/** How many of the sorted values are below `target`. */
+size_t lower_bound(const int64_t *values, size_t count, int64_t target);
 /**
  * Every frame of the `ordinal`th Matroska video track from block headers, without reading payloads. Decode times are
  * synthesized from `delay` reorder frames. False for laced or malformed files, which need a full demux.
@@ -52,12 +59,13 @@ typedef struct SourceIndex {
    int64_t size;
    int64_t modified;
    int stream;
-   AVRational time_base;
-   /** Every frame (complete) or only keyframes (when complete is false). */
    PacketTable frames;
    /** Frames an MP4 edit list hides before the first visible one, from the last hidden keyframe on. */
    PacketTable lead;
-   bool complete;
+   /** Built. Until then the entry only stops other requests from starting the same work. */
+   bool ready;
+   /** Read packet by packet, so the client keeps the table for the next time. */
+   bool scanned;
    int users;
    struct SourceIndex *next;
 } SourceIndex;
@@ -66,12 +74,10 @@ typedef struct SourceIndex {
  * Index of the primary video's frames. MP4-family tables are read from the header without touching
  * sample data; other containers are scanned once and cached for the process lifetime. NULL after an error.
  */
-SourceIndex *index_acquire(Request *request, const char *path, bool scan);
+SourceIndex *index_acquire(Request *request, const char *path);
 void index_release(SourceIndex *index);
-/** Packets between two presentation times, read by seeking; uses the cached index when it is complete. */
+/** Packets between two presentation times, read by seeking; uses the index when it is built. */
 bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out);
-/** The latest keyframe at or before `time`, or AV_NOPTS_VALUE. Uses the index or a window read. */
-int64_t keyframe_before(Request *request, const char *path, int stream, int64_t time);
 
 /** Writes an int64 table as little-endian doubles, which JavaScript reads as a Float64Array. */
 void write_doubles(Str *out, const int64_t *values, size_t count);

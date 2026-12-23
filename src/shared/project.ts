@@ -2,7 +2,7 @@ import type { SavedSession } from "./editing";
 
 export const projectExtension = "attacut";
 /** Three-letter fallback for systems that restrict extensions; spells out AttaCut's initials. */
-export const projectFallbackExtension = "atc";
+const projectFallbackExtension = "atc";
 export const projectExtensions = [projectExtension, projectFallbackExtension];
 export const isProjectPath = (path: string): boolean => projectExtensions.some((extension) => path.toLowerCase().endsWith(`.${extension}`));
 export function projectHasChanges(session: SavedSession): boolean {

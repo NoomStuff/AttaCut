@@ -20,4 +20,9 @@ describe("lossless packet check", () => {
       // A window that opens on a keyframe can stop right before it.
       expect(cleanEnds(reordered.map((packet, index) => ({ ...packet, key: index === 0 })))).toEqual([0, 1, 4]);
    });
+   it("allows a stop right before a keyframe whose leading pictures open the window", () => {
+      // An open GOP: I2 decodes first but B0 and B1 are shown before it.
+      const leading = [2, 0, 1, 5, 3, 4].map((pts, dts) => ({ pts, dts, key: pts === 2 }));
+      expect(cleanEnds(leading)).toEqual([0, 3]);
+   });
 });

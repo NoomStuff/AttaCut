@@ -43,7 +43,7 @@ export function visibleKeyframes(points: readonly number[], start: number, lengt
    return { ticks, opacity: clamp((gap - 8) / 8, 0, 1) };
 }
 
-export const frameLevelFrames = 80;
+const frameLevelFrames = 80;
 
 export function frameLevelActive(viewLength: number, frameStep: number): boolean {
    return frameStep > 0 && viewLength / frameStep <= frameLevelFrames;

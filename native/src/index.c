@@ -5,17 +5,8 @@
 
 static pthread_mutex_t cache_lock = PTHREAD_MUTEX_INITIALIZER;
 static SourceIndex *cache = NULL;
-/** Builders wait on this instead of scanning the same file twice. */
+/** Callers wait on this for an index another request is building, instead of scanning the same file twice. */
 static pthread_cond_t cache_changed = PTHREAD_COND_INITIALIZER;
-
-typedef struct {
-   const char *path;
-   int64_t size;
-   int64_t modified;
-   bool building;
-} Building;
-
-static Building building[16];
 
 /* ---- MP4 sample tables, read without touching sample data. ---- */
 
@@ -212,21 +203,9 @@ static bool read_moov(const char *path, int64_t size, PacketTable *out, PacketTa
    return ok;
 }
 
-/** Keyframes listed by the container's own index (Matroska cues, AVI idx1), without reading packets. */
-static bool container_keyframes(const AVStream *stream, PacketTable *out) {
-   int count = avformat_index_get_entries_count(stream);
-   if (count < 2) return false;
-   for (int i = 0; i < count; i++) {
-      const AVIndexEntry *entry = avformat_index_get_entry((AVStream *)stream, i);
-      if (entry && (entry->flags & AVINDEX_KEYFRAME)) table_push(out, entry->timestamp, entry->timestamp, 0, true);
-   }
-   table_sort(out);
-   return out->count > 1;
-}
-
 /** Every packet of one stream, demuxed from the start. Other streams are discarded by the demuxer. */
 static bool scan_packets(Request *request, AVFormatContext *format, int index, PacketTable *out) {
-   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   read_only(format, index);
    AVPacket *packet = av_packet_alloc();
    while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
       if (packet->stream_index == index && packet->pts != AV_NOPTS_VALUE && !(packet->flags & AV_PKT_FLAG_DISCARD))
@@ -238,47 +217,25 @@ static bool scan_packets(Request *request, AVFormatContext *format, int index, P
    return !request_cancelled(request);
 }
 
-static SourceIndex *cached(const char *path, int64_t size, int64_t modified, bool complete) {
-   for (SourceIndex *index = cache; index; index = index->next)
-      if (!strcmp(index->path, path) && index->size == size && index->modified == modified && (index->complete || !complete)) return index;
-   return NULL;
-}
-
-static void store(SourceIndex *index) {
-   /* Keep a handful of indexes; unused old ones go first. */
-   int count = 0;
-   for (SourceIndex *item = cache; item; item = item->next) count++;
-   while (count >= 8) {
-      SourceIndex **victim = NULL;
-      for (SourceIndex **at = &cache; *at; at = &(*at)->next)
-         if (!(*at)->users) victim = at;
-      if (!victim) break;
-      SourceIndex *gone = *victim;
-      *victim = gone->next;
-      table_free(&gone->frames);
-      table_free(&gone->lead);
-      free(gone->path);
-      free(gone);
-      count--;
+/** A table op_index sent earlier: columns of doubles, then the keyframe flags. */
+static bool read_stored(const char *path, PacketTable *out) {
+   FILE *file = path ? open_file(path, "rb") : NULL;
+   if (!file) return false;
+   Str data;
+   str_init(&data);
+   char block[1 << 16];
+   size_t length;
+   while ((length = fread(block, 1, sizeof block, file))) str_append(&data, block, length);
+   fclose(file);
+   const size_t row = 3 * sizeof(double) + 1, count = data.length / row;
+   const bool valid = count && data.length == count * row;
+   for (size_t i = 0; valid && i < count; i++) {
+      double values[3];
+      for (int c = 0; c < 3; c++) memcpy(&values[c], data.data + ((size_t)c * count + i) * sizeof(double), sizeof(double));
+      table_push(out, (int64_t)values[0], (int64_t)values[1], (int64_t)values[2], data.data[count * 24 + i]);
    }
-   index->next = cache;
-   cache = index;
-}
-
-static Building *claim(const char *path, int64_t size, int64_t modified) {
-   for (;;) {
-      bool busy = false;
-      for (int i = 0; i < 16; i++)
-         if (building[i].building && !strcmp(building[i].path, path) && building[i].size == size && building[i].modified == modified) busy = true;
-      if (!busy) break;
-      pthread_cond_wait(&cache_changed, &cache_lock);
-   }
-   for (int i = 0; i < 16; i++)
-      if (!building[i].building) {
-         building[i] = (Building){path, size, modified, true};
-         return &building[i];
-      }
-   return NULL;
+   str_free(&data);
+   return valid;
 }
 
 /** How many real video tracks precede `stream`. Cover art is a video stream but not a track. */
@@ -291,92 +248,97 @@ static int video_ordinal(const AVFormatContext *format, int stream) {
    return ordinal;
 }
 
-SourceIndex *index_acquire(Request *request, const char *path, bool scan) {
+static bool build_index(Request *request, SourceIndex *index) {
+   AVFormatContext *format = open_source(request, index->path);
+   if (!format) return false;
+   index->stream = primary_video_index(format);
+   if (index->stream < 0) {
+      avformat_close_input(&format);
+      send_error(request, "This file does not contain a video track.");
+      return false;
+   }
+   const char *name = format->iformat->name;
+   const AVStream *video = format->streams[index->stream];
+   AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
+   int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
+   bool mov = strstr(name, "mov") || strstr(name, "mp4"), matroska = strstr(name, "matroska") != NULL;
+   if (!(mov && read_moov(index->path, index->size, &index->frames, &index->lead)) &&
+       !(matroska && mkv_frames(index->path, video_ordinal(format, index->stream), video->codecpar->video_delay, frame_duration, &index->frames))) {
+      table_free(&index->frames);
+      table_free(&index->lead);
+      index->scanned = true;
+      if (!read_stored(json_string(request->args, "stored"), &index->frames)) {
+         lower_thread_priority();
+         scan_packets(request, format, index->stream, &index->frames);
+      }
+   }
+   avformat_close_input(&format);
+   if (!request_cancelled(request)) return true;
+   send_error(request, "Cancelled");
+   return false;
+}
+
+/** Drops an index from the cache. Callers hold the lock. */
+static void forget(SourceIndex *index) {
+   SourceIndex **at = &cache;
+   while (*at != index) at = &(*at)->next;
+   *at = index->next;
+   table_free(&index->frames);
+   table_free(&index->lead);
+   free(index->path);
+   free(index);
+}
+
+static SourceIndex *cached(const char *path, int64_t size, int64_t modified) {
+   for (SourceIndex *index = cache; index; index = index->next)
+      if (!strcmp(index->path, path) && index->size == size && index->modified == modified) return index;
+   return NULL;
+}
+
+SourceIndex *index_acquire(Request *request, const char *path) {
    int64_t size, modified;
    if (!file_identity(path, &size, &modified)) {
       send_error(request, "The video file is missing.");
       return NULL;
    }
    pthread_mutex_lock(&cache_lock);
-   Building *slot = claim(path, size, modified);
-   SourceIndex *found = cached(path, size, modified, scan);
-   if (found) {
-      found->users++;
-      if (slot) slot->building = false;
-      pthread_cond_broadcast(&cache_changed);
+   SourceIndex *index;
+   while ((index = cached(path, size, modified)) && !index->ready) pthread_cond_wait(&cache_changed, &cache_lock);
+   if (index) {
+      index->users++;
       pthread_mutex_unlock(&cache_lock);
-      return found;
+      return index;
    }
+   /* Keep a handful of indexes; unused old ones go first. */
+   int count = 0;
+   SourceIndex *oldest = NULL;
+   for (SourceIndex *item = cache; item; item = item->next, count++)
+      if (!item->users) oldest = item;
+   if (count >= 8 && oldest) forget(oldest);
+   index = calloc(1, sizeof *index);
+   if (!index) abort();
+   *index = (SourceIndex){.path = strdup(path), .size = size, .modified = modified, .users = 1, .next = cache};
+   table_init(&index->frames);
+   table_init(&index->lead);
+   cache = index;
    pthread_mutex_unlock(&cache_lock);
 
-   AVFormatContext *format = open_source(request, path);
-   SourceIndex *index = NULL;
-   if (format) {
-      int stream = primary_video_index(format);
-      index = calloc(1, sizeof *index);
-      index->path = strdup(path);
-      index->size = size;
-      index->modified = modified;
-      index->stream = stream;
-      index->users = 1;
-      table_init(&index->frames);
-      table_init(&index->lead);
-      if (stream < 0) {
-         send_error(request, "This file does not contain a video track.");
-         free(index->path);
-         free(index);
-         index = NULL;
-      } else {
-         index->time_base = format->streams[stream]->time_base;
-         const char *name = format->iformat->name;
-         bool mov = strstr(name, "mov") || strstr(name, "mp4");
-         bool matroska = strstr(name, "matroska") != NULL;
-         const AVStream *video = format->streams[stream];
-         AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
-         int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
-         if (mov && read_moov(path, size, &index->frames, &index->lead)) index->complete = true;
-         else if (matroska && scan && mkv_frames(path, video_ordinal(format, stream), video->codecpar->video_delay, frame_duration, &index->frames)) index->complete = true;
-         else {
-            table_free(&index->frames);
-            table_free(&index->lead);
-            if (scan) {
-               lower_thread_priority();
-               index->complete = scan_packets(request, format, stream, &index->frames);
-            } else container_keyframes(format->streams[stream], &index->frames);
-         }
-         if (request_cancelled(request)) {
-            send_error(request, "Cancelled");
-            table_free(&index->frames);
-            table_free(&index->lead);
-            free(index->path);
-            free(index);
-            index = NULL;
-         }
-      }
-      avformat_close_input(&format);
-   }
+   bool built = build_index(request, index);
    pthread_mutex_lock(&cache_lock);
-   if (index && (index->complete || index->frames.count)) store(index);
-   else if (index) index->users = -1;
-   if (slot) slot->building = false;
+   index->ready = built;
+   if (!built) forget(index);
    pthread_cond_broadcast(&cache_changed);
    pthread_mutex_unlock(&cache_lock);
-   return index;
+   return built ? index : NULL;
 }
 
 void index_release(SourceIndex *index) {
-   if (!index) return;
    pthread_mutex_lock(&cache_lock);
-   if (index->users < 0) {
-      table_free(&index->frames);
-      table_free(&index->lead);
-      free(index->path);
-      free(index);
-   } else index->users--;
+   index->users--;
    pthread_mutex_unlock(&cache_lock);
 }
 
-static size_t lower_bound(const int64_t *values, size_t count, int64_t target) {
+size_t lower_bound(const int64_t *values, size_t count, int64_t target) {
    size_t low = 0, high = count;
    while (low < high) {
       size_t middle = (low + high) / 2;
@@ -384,16 +346,6 @@ static size_t lower_bound(const int64_t *values, size_t count, int64_t target) {
       else high = middle;
    }
    return low;
-}
-
-static SourceIndex *complete_index(const char *path) {
-   int64_t size, modified;
-   if (!file_identity(path, &size, &modified)) return NULL;
-   pthread_mutex_lock(&cache_lock);
-   SourceIndex *found = cached(path, size, modified, true);
-   if (found) found->users++;
-   pthread_mutex_unlock(&cache_lock);
-   return found;
 }
 
 /**
@@ -418,13 +370,19 @@ static void select_window(const PacketTable *rows, const PacketTable *lead, int6
 }
 
 bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out) {
-   SourceIndex *index = complete_index(path);
-   if (index && index->stream == stream) {
-      select_window(&index->frames, &index->lead, from, to, out);
-      index_release(index);
-      return true;
+   int64_t size, modified;
+   if (file_identity(path, &size, &modified)) {
+      pthread_mutex_lock(&cache_lock);
+      SourceIndex *index = cached(path, size, modified);
+      if (index && index->ready && index->stream == stream) index->users++;
+      else index = NULL;
+      pthread_mutex_unlock(&cache_lock);
+      if (index) {
+         select_window(&index->frames, &index->lead, from, to, out);
+         index_release(index);
+         return true;
+      }
    }
-   index_release(index);
    AVFormatContext *format = open_source(request, path);
    if (!format) return false;
    if (stream < 0 || stream >= (int)format->nb_streams) {
@@ -432,10 +390,10 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
       send_error(request, "Unknown stream");
       return false;
    }
-   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == stream ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   read_only(format, stream);
    AVRational base = format->streams[stream]->time_base;
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, base);
-   int64_t start_time = format->streams[stream]->start_time == AV_NOPTS_VALUE ? 0 : format->streams[stream]->start_time;
+   int64_t start_time = known_time(format->streams[stream]->start_time);
    AVPacket *packet = av_packet_alloc();
    /* Demuxers land near a seek target, not on it: back off until a keyframe at or before `from` is read. */
    for (int64_t back = 2 * second;; back *= 4) {
@@ -476,56 +434,14 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
    return true;
 }
 
-int64_t keyframe_before(Request *request, const char *path, int stream, int64_t time) {
-   SourceIndex *index = complete_index(path);
-   if (!index) {
-      int64_t size, modified;
-      if (file_identity(path, &size, &modified)) {
-         pthread_mutex_lock(&cache_lock);
-         index = cached(path, size, modified, false);
-         if (index) index->users++;
-         pthread_mutex_unlock(&cache_lock);
-      }
-   }
-   if (index && index->stream == stream && index->frames.count) {
-      const PacketTable *frames = &index->frames;
-      size_t at = lower_bound(frames->pts, frames->count, time + 1);
-      int64_t found = AV_NOPTS_VALUE;
-      while (at > 0) {
-         at--;
-         if (frames->key[at]) {
-            found = frames->pts[at];
-            break;
-         }
-      }
-      index_release(index);
-      if (found != AV_NOPTS_VALUE) return found;
-   } else index_release(index);
-   PacketTable window;
-   table_init(&window);
-   int64_t found = AV_NOPTS_VALUE;
-   if (read_window(request, path, stream, time, time, &window))
-      for (size_t i = 0; i < window.count; i++)
-         if (window.key[i] && window.pts[i] <= time) found = window.pts[i];
-   table_free(&window);
-   return found;
-}
-
-static void write_table(Request *request, const PacketTable *table, AVRational base, bool complete, bool frames_only) {
+static void write_table(Request *request, const PacketTable *table, bool frames_only) {
    Str json;
    str_init(&json);
    js_begin_object(&json);
    js_key(&json, "count");
    js_int(&json, (int64_t)table->count);
-   js_key(&json, "timeBase");
-   js_begin_array(&json);
-   js_int(&json, base.num);
-   js_int(&json, base.den);
-   js_end_array(&json);
-   js_key(&json, "complete");
-   js_bool(&json, complete);
-   js_key(&json, "columns");
-   js_raw(&json, frames_only ? "[\"pts\",\"key\"]" : "[\"pts\",\"dts\",\"duration\",\"key\"]");
+   js_key(&json, "scanned");
+   js_bool(&json, !frames_only);
    js_end_object(&json);
    Str data;
    str_init(&data);
@@ -547,10 +463,9 @@ static void write_table(Request *request, const PacketTable *table, AVRational b
 void op_index(Request *request) {
    const char *path = json_string(request->args, "path");
    if (!path) return send_error(request, "Missing path");
-   bool scan = json_bool(request->args, "scan", true);
-   SourceIndex *index = index_acquire(request, path, scan);
+   SourceIndex *index = index_acquire(request, path);
    if (!index) return;
-   write_table(request, &index->frames, index->time_base, index->complete, true);
+   write_table(request, &index->frames, !index->scanned);
    index_release(index);
 }
 
@@ -561,9 +476,6 @@ void op_window(Request *request) {
    int64_t from = json_int(request->args, "from", 0), to = json_int(request->args, "to", 0);
    PacketTable table;
    table_init(&table);
-   if (read_window(request, path, stream, from, to, &table)) {
-      AVRational base = {(int)json_int(request->args, "baseNum", 1), (int)json_int(request->args, "baseDen", 1)};
-      write_table(request, &table, base, false, false);
-   }
+   if (read_window(request, path, stream, from, to, &table)) write_table(request, &table, false);
    table_free(&table);
 }

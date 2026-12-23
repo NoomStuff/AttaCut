@@ -10,7 +10,7 @@ import { removeTemporary } from "./publish.ts";
 export type Snapshot = SourceMedia & { kind: "link" | "clone" };
 
 /** The highest folder on the same volume as `path`, or null for network shares. */
-export async function volumeRoot(path: string, device: number): Promise<string | null> {
+async function volumeRoot(path: string, device: number): Promise<string | null> {
    const full = resolve(path);
    if (process.platform === "win32") {
       const root = parse(full).root;

@@ -1,7 +1,7 @@
 import type { Clip } from "../../../shared/types";
 import { clipLimit, undoLimit } from "../../../shared/defaults";
 import { clamp } from "../../../shared/time";
-import { nextClipColor } from "./colors";
+import { clipColors } from "./colors";
 
 export interface EditDocument {
    clips: Clip[];
@@ -20,6 +20,8 @@ export type EditAction =
    | { type: "undo" }
    | { type: "redo" };
 export const emptyEditor: EditorState = { document: { clips: [], selectedId: null }, past: [], future: [] };
+/** Documents whose every boundary is a frame, by the frame times that say so. A long history then resolves only its newest edit. */
+const settledDocuments = new WeakMap<Map<number, number>, WeakSet<EditDocument>>();
 export function editorReducer(state: EditorState, action: EditAction): EditorState {
    switch (action.type) {
       case "load":
@@ -30,21 +32,28 @@ export function editorReducer(state: EditorState, action: EditAction): EditorSta
          };
       case "resolve": {
          if (state.document !== action.document) return state;
-         const corrections = new Map([...action.times].filter(([requested, resolved]) => requested !== resolved));
-         if (!corrections.size) return state;
+         const { times } = action;
+         let settled = settledDocuments.get(times);
+         if (!settled) settledDocuments.set(times, (settled = new WeakSet()));
          const resolve = (document: EditDocument): EditDocument => {
+            if (settled.has(document)) return document;
             let clips: Clip[] | null = null;
+            let known = true;
             for (const [index, clip] of document.clips.entries()) {
-               const start = corrections.get(clip.start) ?? clip.start;
-               const end = corrections.get(clip.end) ?? clip.end;
+               const start = times.get(clip.start);
+               const end = times.get(clip.end);
+               known &&= start !== undefined && end !== undefined;
+               const next = { ...clip, start: start ?? clip.start, end: end ?? clip.end };
                // An older history entry may be shorter than the current source frame.
                // Resolve it when restored rather than producing an invalid saved document.
-               if (end <= start) return document;
-               if (start === clip.start && end === clip.end) continue;
+               if (next.end <= next.start) return document;
+               if (next.start === clip.start && next.end === clip.end) continue;
                clips ??= document.clips.slice();
-               clips[index] = { ...clip, start, end };
+               clips[index] = next;
             }
-            return clips ? { ...document, clips } : document;
+            const result = clips ? { ...document, clips } : document;
+            if (known) settled.add(result);
+            return result;
          };
          const document = resolve(state.document);
          const past = state.past.map(resolve);
@@ -123,7 +132,7 @@ export function splitClip(document: EditDocument, id: string, time: number, step
    if (!canSplit(document, id, time, step)) return document;
    const index = document.clips.findIndex((clip) => clip.id === id);
    const nextId = crypto.randomUUID();
-   const color = nextClipColor(document.clips, document.clips[index], document.clips[index + 1]);
+   const color = clipColors(document.clips)(document.clips[index], document.clips[index + 1]);
    return {
       clips: document.clips.flatMap((clip) =>
          clip.id === id
@@ -145,20 +154,56 @@ export function trimClip(document: EditDocument, id: string, side: "start" | "en
    const next = { ...clip, [side]: clamp(time, low, high) };
    return { clips: document.clips.map((item) => (item.id === id ? next : item)), selectedId: id };
 }
-/** Apply a scan to kept footage only. Refuse an overfull result instead of silently truncating it. */
-export function splitAtSceneCuts(document: EditDocument, times: number[]): EditDocument {
-   let next = document;
-   for (const time of [...new Set(times.filter(Number.isFinite))].sort((a, b) => a - b)) {
-      const clip = next.clips.find((item) => time > item.start + timeEpsilon && time < item.end - timeEpsilon);
-      if (!clip) continue;
-      if (next.clips.length >= clipLimit) throw new Error(`These cuts would exceed ${clipLimit} clips. Lower the sensitivity and scan again.`);
-      next = splitClip(next, clip.id, time);
+interface Piece {
+   start: number;
+   end: number;
+}
+/**
+ * Replaces each clip with the pieces `cut` keeps of it. The first piece keeps the clip's id. Refuses an overfull
+ * result instead of truncating it, and returns the same document when nothing changed.
+ */
+function cutClips(document: EditDocument, cut: (clip: Clip) => Piece[], overfull: string): EditDocument {
+   const clips: Clip[] = [];
+   const nextColor = clipColors(document.clips);
+   let changed = false;
+   for (const [index, clip] of document.clips.entries()) {
+      const pieces = cut(clip);
+      if (pieces.length === 1 && pieces[0]!.start === clip.start && pieces[0]!.end === clip.end) {
+         clips.push(clip);
+         continue;
+      }
+      changed = true;
+      for (const [position, piece] of pieces.entries()) {
+         if (clips.length >= clipLimit) throw new Error(overfull);
+         clips.push(
+            position === 0 ? { ...clip, ...piece } : { ...clip, ...piece, id: crypto.randomUUID(), color: nextColor(clips.at(-1), document.clips[index + 1]) }
+         );
+      }
    }
-   return next === document ? document : { ...next, selectedId: document.selectedId };
+   return changed ? { ...document, clips } : document;
+}
+/** Apply a scan to kept footage only. */
+export function splitAtSceneCuts(document: EditDocument, times: number[]): EditDocument {
+   const cuts = [...new Set(times.filter(Number.isFinite))].sort((a, b) => a - b);
+   let next = 0;
+   return cutClips(
+      document,
+      (clip) => {
+         const pieces: Piece[] = [];
+         let start = clip.start;
+         for (; next < cuts.length && cuts[next]! < clip.end - timeEpsilon; next++) {
+            if (cuts[next]! <= start + timeEpsilon) continue;
+            pieces.push({ start, end: cuts[next]! });
+            start = cuts[next]!;
+         }
+         return [...pieces, { start, end: clip.end }];
+      },
+      `These cuts would exceed ${clipLimit} clips. Lower the sensitivity and scan again.`
+   );
 }
 /** Sorted, merged, finite ranges with a positive length. */
-function normalizeRanges(ranges: readonly { start: number; end: number }[]): { start: number; end: number }[] {
-   const merged: { start: number; end: number }[] = [];
+function normalizeRanges(ranges: readonly Piece[]): Piece[] {
+   const merged: Piece[] = [];
    for (const range of ranges
       .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start)
       .sort((a, b) => a.start - b.start)) {
@@ -170,44 +215,43 @@ function normalizeRanges(ranges: readonly { start: number; end: number }[]): { s
 }
 /** Detected ranges worth listing: those that would remove kept footage. */
 export function rangesInClips<T extends { start: number; end: number }>(clips: readonly Clip[], ranges: readonly T[]): T[] {
-   return ranges.filter((range) => clips.some((clip) => Math.min(range.end, clip.end) - Math.max(range.start, clip.start) > timeEpsilon));
+   return ranges.filter((range) => {
+      // Clips are in order, so only those from the first one still open at the range's start can share time with it.
+      let low = 0;
+      for (let high = clips.length; low < high;) {
+         const middle = (low + high) >> 1;
+         if (clips[middle]!.end <= range.start) low = middle + 1;
+         else high = middle;
+      }
+      for (let index = low; index < clips.length && clips[index]!.start < range.end; index++)
+         if (Math.min(range.end, clips[index]!.end) - Math.max(range.start, clips[index]!.start) > timeEpsilon) return true;
+      return false;
+   });
 }
-/**
- * Trim ranges out of kept footage. A range inside a clip splits it, and a piece shorter than
- * `minimum` is dropped. The first surviving piece keeps the clip's id. Refuse an overfull
- * result instead of truncating it.
- */
-export function removeRanges(document: EditDocument, ranges: readonly { start: number; end: number }[], minimum = timeEpsilon): EditDocument {
+/** Trim ranges out of kept footage. A range inside a clip splits it, and a piece shorter than `minimum` is dropped. */
+export function removeRanges(document: EditDocument, ranges: readonly Piece[], minimum = timeEpsilon): EditDocument {
    const removed = normalizeRanges(ranges);
    if (!removed.length) return document;
-   const clips: Clip[] = [];
-   let changed = false;
-   for (const [index, clip] of document.clips.entries()) {
-      const pieces: { start: number; end: number }[] = [];
-      let start = clip.start;
-      for (const range of removed) {
-         if (range.end <= start || range.start >= clip.end) continue;
-         if (range.start > start) pieces.push({ start, end: range.start });
-         start = Math.max(start, range.end);
-      }
-      if (start < clip.end) pieces.push({ start, end: clip.end });
-      const kept = pieces.filter((piece) => piece.end - piece.start >= minimum - 0.000001);
-      if (kept.length === 1 && kept[0]!.start === clip.start && kept[0]!.end === clip.end) {
-         clips.push(clip);
-         continue;
-      }
-      changed = true;
-      for (const [position, piece] of kept.entries()) {
-         if (clips.length >= clipLimit) throw new Error(`This would exceed ${clipLimit} clips. Raise the minimum length and scan again.`);
-         if (position === 0) clips.push({ ...clip, ...piece });
-         else {
-            const color = nextClipColor([...clips, ...document.clips], clips.at(-1), document.clips[index + 1]);
-            clips.push({ ...clip, ...piece, id: crypto.randomUUID(), color });
+   let next = 0;
+   const { clips } = cutClips(
+      document,
+      (clip) => {
+         const pieces: Piece[] = [];
+         let start = clip.start;
+         while (next < removed.length && removed[next]!.end <= clip.start) next++;
+         // A range that reaches past this clip also cuts the next one, so it stays the first to try.
+         for (let index = next; index < removed.length && removed[index]!.start < clip.end; index++) {
+            const range = removed[index]!;
+            if (range.start > start) pieces.push({ start, end: range.start });
+            start = range.end;
          }
-      }
-   }
-   if (!changed) return document;
-   if (clips.some((clip) => clip.id === document.selectedId) || document.selectedId === null) return { clips, selectedId: document.selectedId };
+         if (start < clip.end) pieces.push({ start, end: clip.end });
+         return pieces.filter((piece) => piece.end - piece.start >= minimum - 0.000001);
+      },
+      `This would exceed ${clipLimit} clips. Raise the minimum length and scan again.`
+   );
+   if (clips === document.clips) return document;
+   if (document.selectedId === null || clips.some((clip) => clip.id === document.selectedId)) return { clips, selectedId: document.selectedId };
    // A removed selection moves to the footage that now follows it.
    const previous = document.clips.find((clip) => clip.id === document.selectedId);
    return { clips, selectedId: (clips.find((clip) => !previous || clip.end > previous.start) ?? clips.at(-1))?.id ?? null };
@@ -223,7 +267,7 @@ export function deleteClip(document: EditDocument, id: string): EditDocument {
    const clips = document.clips.filter((clip) => clip.id !== id);
    return { clips, selectedId: clips[index]?.id ?? clips[index - 1]?.id ?? null };
 }
-export function gapAt(document: EditDocument, time: number, duration: number): { start: number; end: number } | null {
+export function gapAt(document: EditDocument, time: number, duration: number): Piece | null {
    let start = 0;
    for (const clip of document.clips) {
       if (clip.start - start > timeEpsilon && time >= start - timeEpsilon && time <= clip.start + timeEpsilon) return { start, end: clip.start };
@@ -240,15 +284,15 @@ export function addGap(document: EditDocument, time: number, duration: number): 
    const clip: Clip = {
       ...gap,
       id: crypto.randomUUID(),
-      color: nextClipColor(document.clips, document.clips[insertion - 1], document.clips[insertion]),
+      color: clipColors(document.clips)(document.clips[insertion - 1], document.clips[insertion]),
    };
    const clips = [...document.clips];
    clips.splice(insertion, 0, clip);
    return { clips, selectedId: clip.id };
 }
 /** The ranges the clips leave out. Gaps under `minimum` are rounding slivers between touching clips, not footage anyone dropped. */
-export function clipGaps(clips: readonly Clip[], duration: number, minimum: number): { start: number; end: number }[] {
-   const gaps: { start: number; end: number }[] = [];
+export function clipGaps(clips: readonly Clip[], duration: number, minimum: number): Piece[] {
+   const gaps: Piece[] = [];
    let cursor = 0;
    for (const clip of [...clips].sort((a, b) => a.start - b.start)) {
       if (clip.start - cursor >= minimum) gaps.push({ start: cursor, end: clip.start });
@@ -261,7 +305,8 @@ export function invertClips(document: EditDocument, duration: number, minimum: n
    const gaps = clipGaps(document.clips, duration, minimum);
    if (!gaps.length || gaps.length > clipLimit) return document;
    const clips: Clip[] = [];
-   for (const gap of gaps) clips.push({ ...gap, id: crypto.randomUUID(), color: nextClipColor(clips, clips.at(-1)) });
+   const nextColor = clipColors([]);
+   for (const gap of gaps) clips.push({ ...gap, id: crypto.randomUUID(), color: nextColor(clips.at(-1)) });
    return { clips, selectedId: clips[0]!.id };
 }
 

@@ -37,6 +37,7 @@ export interface MediaStream {
    description?: string;
    /** MP4 chapter text track; chapters are rewritten separately, so it is never copied as data. */
    chapterTrack?: boolean;
+   timecodeTrack?: boolean;
    disposition: Record<string, number>;
 }
 /**
@@ -84,7 +85,7 @@ export interface SourceFileStatus {
    directory: string;
    protected: boolean;
 }
-export interface FolderFile {
+interface FolderFile {
    path: string;
    name: string;
 }
@@ -116,9 +117,7 @@ export interface ScrubAudio {
 }
 /** Timeline waveform resolution and the decimated levels built from it. The finest level
     keeps one min/max pair per millisecond; each coarser level folds ten of the level below. */
-export const waveformRate = 1000;
 export const waveformLevels = [1000, 100, 10, 1];
-export const waveformSampleRate = 16000;
 /** Bound fine peaks to 24 MB. Zero means even one bucket per second exceeds that budget. */
 export function waveformResolution(duration: number): number {
    return waveformLevels.find((rate) => Math.ceil(duration * rate) <= 8_000_000) ?? 0;

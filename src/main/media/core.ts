@@ -13,7 +13,7 @@ type Kind = (typeof Kind)[keyof typeof Kind];
 const Reply = { Result: 1, Error: 2, Chunk: 3, Progress: 4 } as const;
 type Reply = (typeof Reply)[keyof typeof Reply];
 
-export class MediaError extends Error {
+class MediaError extends Error {
    readonly cancelled: boolean;
    constructor(message: string, cancelled = false) {
       super(message);
@@ -41,7 +41,7 @@ interface Pending {
    options: CallOptions;
 }
 
-export function corePath(): string {
+function corePath(): string {
    const name = `attacut-media${process.platform === "win32" ? ".exe" : ""}`;
    const configured = process.env["ATTACUT_MEDIA_PATH"];
    if (configured) return configured;

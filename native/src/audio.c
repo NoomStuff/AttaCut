@@ -3,9 +3,6 @@
 #include <string.h>
 #include <libavfilter/buffersink.h>
 #include "decode.h"
-#ifndef _WIN32
-#include <unistd.h>
-#endif
 
 static int read_tracks(const Json *args, int *tracks) {
    const Json *list = json_get(args, "tracks");
@@ -14,17 +11,6 @@ static int read_tracks(const Json *args, int *tracks) {
       if (item->type == JSON_NUMBER) tracks[count++] = (int)item->number;
    return count;
 }
-
-static int processors(void) {
-#ifdef _WIN32
-   const char *value = getenv("NUMBER_OF_PROCESSORS");
-   return value ? atoi(value) : 2;
-#else
-   long count = sysconf(_SC_NPROCESSORS_ONLN);
-   return count > 0 ? (int)count : 2;
-#endif
-}
-
 
 typedef struct {
    Request *request;
@@ -121,7 +107,7 @@ static WaveOutcome wave_direct(WaveSegment *segment, Peaks *peaks) {
    }
    const int sample_rate = decoder->sample_rate;
    const AVRational base = reader.stream->time_base;
-   const int64_t origin = av_rescale_q(reader.format->start_time == AV_NOPTS_VALUE ? 0 : reader.format->start_time, AV_TIME_BASE_Q, base);
+   const int64_t origin = av_rescale_q(known_time(reader.format->start_time), AV_TIME_BASE_Q, base);
    /* Decoders need the frames before a seek point to rebuild it; samples ahead of the first bucket are skipped. */
    reader_seek(&reader, origin + av_rescale_q(segment->first, (AVRational){1, segment->rate}, base) - av_rescale_q(AUDIO_PREROLL_MS, (AVRational){1, 1000}, base));
    const int64_t rate = segment->rate;

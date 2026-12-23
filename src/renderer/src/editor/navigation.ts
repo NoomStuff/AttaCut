@@ -4,10 +4,8 @@ import type { EditDocument } from "./model";
 import { minClipLength, timeEpsilon } from "./model";
 
 export function adjacentBoundary(clips: Clip[], time: number, direction: -1 | 1): number | null {
-   const points = [...new Set(clips.flatMap((clip) => [clip.start, clip.end]))].sort((a, b) => a - b);
-   return direction === 1
-      ? (points.find((point) => point > time + timeEpsilon) ?? null)
-      : (points.filter((point) => point < time - timeEpsilon).at(-1) ?? null);
+   const points = clips.flatMap((clip) => [clip.start, clip.end]);
+   return (direction === 1 ? points.find((point) => point > time + timeEpsilon) : points.findLast((point) => point < time - timeEpsilon)) ?? null;
 }
 /** Extra limits on how far a boundary may move, such as a clip's minimum-length floor. */
 export interface SnapBounds {
@@ -56,7 +54,7 @@ export function snapBoundary(
    return best !== null ? best : clip[side];
 }
 /** Nearest keyframe from a boundary in one direction, treating the timeline ends as keyframes. */
-export function adjacentKeyframe(value: number, direction: -1 | 1, keys: number[], duration: number, bounds?: SnapBounds): number {
+function adjacentKeyframe(value: number, direction: -1 | 1, keys: number[], duration: number, bounds?: SnapBounds): number {
    if (direction === 1) {
       const high = bounds?.high ?? Infinity;
       const key = keys[lowerBound(keys, value + timeEpsilon, true)] ?? null;

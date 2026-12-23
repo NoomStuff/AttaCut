@@ -27,13 +27,6 @@
 .control-tray button:disabled {
    opacity: 0.38;
 }
-.control-divider {
-   width: 1px;
-   height: 1.5rem;
-   background: var(--line);
-   margin: 0 0.5rem;
-   flex-shrink: 0;
-}
 .button {
    display: inline-flex;
    gap: 0.625rem;

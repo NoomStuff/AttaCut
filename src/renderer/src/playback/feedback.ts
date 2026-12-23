@@ -17,17 +17,13 @@ export class PlayerFeedback {
 export const holdMs = 350;
 
 /** Skips this close together add up in one indicator, like +2s for two presses. */
-export const skipStreakMs = 800;
+const skipStreakMs = 800;
 /** Skips shorter than this don't show: the playhead had nowhere to go, like back at 0:00. */
 export const minimumSkip = 0.05;
 
 export function continuesStreak(previous: { seconds: number; at: number } | null, seconds: number, now: number): boolean {
    return !!previous && now - previous.at < skipStreakMs && Math.sign(previous.seconds) === Math.sign(seconds);
 }
-export function streakTotal(previous: { seconds: number; at: number } | null, seconds: number, now: number): number {
-   return previous && continuesStreak(previous, seconds, now) ? previous.seconds + seconds : seconds;
-}
-
 /** Signed whole seconds, with minutes past a minute: + 5, − 1:05. */
 export function formatSkip(seconds: number): string {
    const total = Math.max(1, Math.round(Math.abs(seconds)));

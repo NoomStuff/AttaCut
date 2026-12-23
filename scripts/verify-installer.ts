@@ -1,12 +1,67 @@
 import { requireDisposableDesktop } from "./test-isolation";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, writeFile, rm, cp } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rm, cp } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import manifest from "../package.json";
 import { _electron as electron } from "@playwright/test";
+
+// Presses Next on every setup page until the installer closes itself.
+const pressNext = `
+$ErrorActionPreference = "Stop"
+Add-Type -Namespace Win -Name Api -MemberDefinition @"
+[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
+[DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr low);
+"@
+$setup = Start-Process -FilePath $env:SETUP_FILE -ArgumentList "/currentuser", "/D=$env:SETUP_FOLDER" -PassThru
+$null = $setup.Handle
+$deadline = (Get-Date).AddSeconds(150)
+while (-not $setup.HasExited) {
+   if ((Get-Date) -gt $deadline) { $setup.Kill(); throw "Setup did not finish." }
+   Start-Sleep -Milliseconds 500
+   $setup.Refresh()
+   $window = $setup.MainWindowHandle
+   if (-not $window -or $window -eq [IntPtr]::Zero) { continue }
+   $next = [Win.Api]::GetDlgItem($window, 1)
+   if ([Win.Api]::IsWindowVisible($next) -and [Win.Api]::IsWindowEnabled($next)) {
+      $null = [Win.Api]::PostMessage($window, 0x111, [IntPtr]1, $next)
+   }
+}
+exit $setup.ExitCode`;
+
+/** Uninstalling deletes the install folder, so choosing a drive must never install into its root. */
+async function verifyDriveRoot(installer: string, folder: string, guid: string): Promise<void> {
+   const drive = [..."TUVWXYZ"].map((letter) => `${letter}:`).find((letter) => !existsSync(`${letter}\\`));
+   if (!drive) throw new Error("The installer test found no free drive letter.");
+   await mkdir(folder);
+   await writeFile(join(folder, "keep.txt"), "user file");
+   execFileSync("subst", [drive, folder], { windowsHide: true });
+   const app = join(folder, "AttaCut");
+   const uninstaller = join(app, "Uninstall AttaCut.exe");
+   try {
+      const silent = spawnSync(installer, ["/S", "/currentuser", `/D=${drive}\\`], { windowsHide: true, timeout: 180_000 });
+      const written = await readdir(folder);
+      if (silent.status !== 2 || written.length !== 1)
+         throw new Error(`A silent install to a drive root exited with ${silent.status} and left ${written.join(", ")}.`);
+      execFileSync("powershell", ["-NoProfile", "-Command", pressNext], {
+         stdio: "inherit",
+         timeout: 180_000,
+         env: { ...process.env, SETUP_FILE: installer, SETUP_FOLDER: `${drive}\\` },
+      });
+      const location = execFileSync("reg", ["query", `HKCU\\Software\\${guid}`, "/v", "InstallLocation"]).toString();
+      if (!location.includes(`${drive}\\AttaCut`) || !existsSync(join(app, "AttaCut.exe")))
+         throw new Error(`Choosing a drive root installed to the wrong folder: ${location.trim()}`);
+      execFileSync(uninstaller, ["/S", "/currentuser", `_?=${drive}\\AttaCut`], { windowsHide: true, timeout: 180_000 });
+      if (!existsSync(join(folder, "keep.txt"))) throw new Error("Uninstalling deleted a file outside the app folder.");
+      console.log(`Drive root checks passed on ${drive}`);
+   } finally {
+      execFileSync("subst", [drive, "/D"], { windowsHide: true });
+   }
+}
 
 // A separate NSIS identity, shortcut name, shell verb and installation folder
 // prevent tests from discovering or modifying the user's real installation.
@@ -73,6 +128,7 @@ export async function verifyInstaller(): Promise<void> {
             { stdio: "inherit", windowsHide: true }
          );
          const installer = join(root, stage, `AttaCut-${version}-win-x64-Installer.exe`);
+         if (stage === "baseline") await verifyDriveRoot(installer, join(installRoot, "drive"), guid);
          command(
             installer,
             stage === "baseline" ? ["/S", "/currentuser", `/D=${install}`] : stage === "silent-upgrade" ? ["/S", "--updated", "/currentuser"] : []

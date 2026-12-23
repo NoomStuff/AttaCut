@@ -23,7 +23,7 @@ export async function onFatDrive(directory: string): Promise<boolean> {
 }
 
 /** The file system type of the deepest mount containing `path`, from `mount` output such as "/dev/disk4s1 on /Volumes/CARD (msdos, local)". */
-export function mountType(path: string, mounts: string): string | null {
+function mountType(path: string, mounts: string): string | null {
    let best: { point: string; type: string } | null = null;
    for (const line of mounts.split("\n")) {
       const match = /^.+? on (.+) \(([^,)]+)/.exec(line);

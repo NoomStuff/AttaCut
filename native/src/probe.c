@@ -145,7 +145,7 @@ static int64_t scanned_duration(Request *request, AVFormatContext *format) {
       av_packet_unref(packet);
    }
    av_packet_free(&packet);
-   int64_t start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
+   int64_t start = known_time(format->start_time);
    return end == AV_NOPTS_VALUE ? 0 : end - start;
 }
 

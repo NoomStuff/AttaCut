@@ -20,11 +20,13 @@ typedef struct {
    Str config;
 } Batch;
 
-static void batch_begin(Batch *batch) {
+static void batch_clear(Batch *batch) {
    str_free(&batch->meta);
    str_free(&batch->data);
+   str_free(&batch->config);
    str_init(&batch->meta);
    str_init(&batch->data);
+   str_init(&batch->config);
    batch->count = 0;
 }
 
@@ -33,16 +35,12 @@ static bool batch_flush(Batch *batch) {
    Str json;
    str_init(&json);
    str_append(&json, "{", 1);
-   if (batch->config.length) {
-      str_printf(&json, "\"config\":%.*s,", (int)batch->config.length, batch->config.data);
-      str_free(&batch->config);
-      str_init(&batch->config);
-   }
+   if (batch->config.length) str_printf(&json, "\"config\":%.*s,", (int)batch->config.length, batch->config.data);
    str_printf(&json, "\"packets\":[%.*s]}", (int)batch->meta.length, batch->meta.data ? batch->meta.data : "");
    bool sent = send_chunk(batch->request, &json, batch->data.data, batch->data.length);
    str_free(&json);
    batch->sent += batch->count;
-   batch_begin(batch);
+   batch_clear(batch);
    return sent;
 }
 
@@ -58,7 +56,7 @@ static bool batch_add(Batch *batch, const AVPacket *packet, int64_t pts) {
 
 static void seek_before(AVFormatContext *format, int index, int64_t from) {
    AVStream *stream = format->streams[index];
-   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   int64_t start = known_time(stream->start_time);
    if (from <= start) seek_start(format, index);
    else av_seek_frame(format, index, from, AVSEEK_FLAG_BACKWARD);
 }
@@ -68,12 +66,11 @@ static void play_copy(Request *request, AVFormatContext *format, int index, int6
    AVStream *stream = format->streams[index];
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, stream->time_base);
    Batch batch = {.request = request};
-   batch_begin(&batch);
-   str_init(&batch.config);
+   batch_clear(&batch);
    AVPacket *packet = av_packet_alloc();
    for (int64_t back = 0;; back = back ? back * 4 : second) {
       seek_before(format, index, from - back);
-      bool at_start = from - back <= (stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time);
+      bool at_start = from - back <= known_time(stream->start_time);
       bool started = false, retry = false;
       while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
          if (packet->stream_index != index) {
@@ -106,16 +103,16 @@ static void play_copy(Request *request, AVFormatContext *format, int index, int6
    }
    av_packet_free(&packet);
    batch_flush(&batch);
-   str_free(&batch.meta);
-   str_free(&batch.data);
-   str_free(&batch.config);
+   batch_clear(&batch);
 }
 
 /** H.264 codec string from the first SPS in an Annex B packet. */
 static bool avc_codec(const AVPacket *packet, char *out, size_t size) {
-   for (int i = 0; i + 7 < packet->size; i++)
-      if (packet->data[i] == 0 && packet->data[i + 1] == 0 && packet->data[i + 2] == 1 && (packet->data[i + 3] & 0x1F) == 7) {
-         snprintf(out, size, "avc1.%02X%02X%02X", packet->data[i + 4], packet->data[i + 5], packet->data[i + 6]);
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; next_nal(packet->data, (size_t)packet->size, &at, &nal, &length);)
+      if (length > 3 && (nal[0] & 0x1F) == 7) {
+         snprintf(out, size, "avc1.%02X%02X%02X", nal[1], nal[2], nal[3]);
          return true;
       }
    return false;
@@ -201,7 +198,7 @@ static bool encode_filtered(Preview *preview) {
 static bool preview_frame(Preview *preview, AVFrame *frame) {
    const AVCodecParameters *p = preview->stream->codecpar;
    if (!preview->graph.graph) {
-      bool interlaced = p->field_order != AV_FIELD_UNKNOWN && p->field_order != AV_FIELD_PROGRESSIVE;
+      bool interlaced = is_interlaced(p);
       char tonemap[512], chain[1024];
       tonemap_filters(p, "yuv420p", tonemap, sizeof tonemap);
       int height = frame->height > preview->max_height ? preview->max_height : frame->height;
@@ -223,8 +220,7 @@ static void play_encode(Request *request, const char *path, int index, int64_t f
    if (!reader_open(&reader, request, path, index, 0)) return;
    reader_seek(&reader, from);
    Batch batch = {.request = request};
-   batch_begin(&batch);
-   str_init(&batch.config);
+   batch_clear(&batch);
    Preview preview = {
       .request = request, .stream = reader.stream, .decoder = reader.decoder, .max_height = max_height, .filtered = av_frame_alloc(), .out = av_packet_alloc(), .batch = &batch, .stamp = AV_NOPTS_VALUE};
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, reader.stream->time_base);
@@ -258,9 +254,7 @@ static void play_encode(Request *request, const char *path, int index, int64_t f
    avcodec_free_context(&preview.encoder);
    video_graph_close(&preview.graph);
    reader_close(&reader);
-   str_free(&batch.meta);
-   str_free(&batch.data);
-   str_free(&batch.config);
+   batch_clear(&batch);
 }
 
 void op_play(Request *request) {
@@ -279,23 +273,19 @@ void op_play(Request *request) {
          avformat_close_input(&format);
          return send_error(request, "Video track not found");
       }
-      for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+      read_only(format, index);
       play_copy(request, format, index, from, to);
       avformat_close_input(&format);
    }
    if (request_cancelled(request)) return send_error(request, "Cancelled");
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }
 
 /** Finds the stored keyframe at or before `time`. False when there is none to read. */
 static bool read_keyframe(Request *request, AVFormatContext *format, int index, int64_t time, AVPacket *packet, AVPacket *held) {
    AVStream *stream = format->streams[index];
    int64_t second = av_rescale_q(1, (AVRational){1, 1}, stream->time_base);
-   int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+   int64_t start = known_time(stream->start_time);
    for (int64_t back = 0;; back = back ? back * 4 : second) {
       bool at_start = time - back <= start, found = false;
       seek_before(format, index, time - back);
@@ -330,7 +320,7 @@ static void skim_copy(Request *request, const char *path, int index, const Json 
       avformat_close_input(&format);
       return send_error(request, "Video track not found");
    }
-   for (unsigned i = 0; i < format->nb_streams; i++) format->streams[i]->discard = (int)i == index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+   read_only(format, index);
    AVPacket *packet = av_packet_alloc(), *held = av_packet_alloc();
    int64_t last = AV_NOPTS_VALUE;
    bool ok = true;
@@ -352,7 +342,7 @@ static void skim_encode(Request *request, const char *path, int index, const Jso
    if (!exact) reader.decoder->skip_frame = AVDISCARD_NONKEY;
    const AVCodecParameters *p = reader.stream->codecpar;
    Preview preview = {.request = request, .stream = reader.stream, .decoder = reader.decoder, .filtered = av_frame_alloc(), .out = av_packet_alloc(), .batch = batch};
-   bool interlaced = p->field_order != AV_FIELD_UNKNOWN && p->field_order != AV_FIELD_PROGRESSIVE;
+   bool interlaced = is_interlaced(p);
    char tonemap[512], scale[64], chain[1200];
    tonemap_filters(p, "yuv420p", tonemap, sizeof tonemap);
    int height = p->height > max_height ? max_height : p->height;
@@ -394,18 +384,11 @@ void op_skim(Request *request) {
    if (!path || !times) return send_error(request, "Missing path or times");
    int index = (int)json_int(args, "stream", -1);
    Batch batch = {.request = request};
-   batch_begin(&batch);
-   str_init(&batch.config);
+   batch_clear(&batch);
    if (mode && !strcmp(mode, "encode")) skim_encode(request, path, index, times, json_bool(args, "exact", false), (int)json_int(args, "maxHeight", 1080), &batch);
    else skim_copy(request, path, index, times, &batch);
    batch_flush(&batch);
-   str_free(&batch.meta);
-   str_free(&batch.data);
-   str_free(&batch.config);
+   batch_clear(&batch);
    if (request_cancelled(request)) return send_error(request, "Cancelled");
-   Str done;
-   str_init(&done);
-   str_append(&done, "{}", 2);
-   send_result(request, &done);
-   str_free(&done);
+   send_result(request, NULL);
 }

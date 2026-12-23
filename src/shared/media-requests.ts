@@ -13,7 +13,6 @@ export const scrubRequestSchema = z.object({
    streamIndices: z.array(z.number().int()).min(1),
    time: z.number().finite().nonnegative().default(0),
 });
-export type ScrubRequest = z.input<typeof scrubRequestSchema>;
 export const waveformRequestSchema = z.object({
    requestId: z.string().min(1).max(80),
    sourceId: z.string(),

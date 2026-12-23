@@ -13,13 +13,10 @@ export function useFrameBoundaries(
    onError: (message: string) => void,
    onResolved: (times: Map<number, number>) => void
 ): void {
-   const index = useMemo(() => ({ sourceId: source?.id, times: new Map<number, number>() }), [source?.id]);
-   const times = index.times;
+   const times = useMemo(() => new Map([0, source?.duration ?? 0].map((edge) => [edge, edge])), [source]);
    useEffect(() => {
       if (!source) return;
-      const pending = [...new Set(document.clips.flatMap((clip) => [clip.start, clip.end]))].filter(
-         (time) => time !== 0 && time !== source.duration && !times.has(time)
-      );
+      const pending = [...new Set(document.clips.flatMap((clip) => [clip.start, clip.end]))].filter((time) => !times.has(time));
       if (!pending.length) {
          onResolved(times);
          return;

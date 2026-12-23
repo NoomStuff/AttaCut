@@ -5,7 +5,7 @@ import { z } from "zod";
 const recordSchema = z.object({ fromVersion: z.string(), targetVersion: z.string() });
 export type InstallRecord = z.infer<typeof recordSchema>;
 
-export const installRecordName = "update-install.json";
+const installRecordName = "update-install.json";
 
 /** Written just before the app hands itself to the installer. */
 export async function writeInstallRecord(directory: string, record: InstallRecord): Promise<void> {

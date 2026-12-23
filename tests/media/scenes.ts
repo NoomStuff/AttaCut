@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { probeSource } from "../../src/main/media/probe";
 import { detectBlack, detectSceneCuts, detectSilence } from "../../src/main/media/scenes";
@@ -72,6 +72,15 @@ const vfrCuts = await detectSceneCuts(await probeSource(vfr), 10, new AbortContr
 assert.equal(vfrCuts.length, 3);
 vfrCuts.forEach((time, i) => assert.ok(Math.abs(time - [1.04, 2, 2.84][i]!) < 0.00001, `variable rate cut: ${time}`));
 console.log("PASS scene detection: variable-rate cuts use the first frame of the new scene");
+const removed = resolve("work/scenes/removed.mkv");
+await copyFile(resolve("work/scenes/hard-cuts-0.mkv"), removed);
+const scanned = await probeSource(removed);
+const { signal: open } = new AbortController();
+const [firstCuts] = await Promise.all([detectSceneCuts(scanned, 10, open), detectBlack(scanned, 0.1, open)]);
+await rm(removed);
+assert.deepEqual(await detectSceneCuts(scanned, 5, open), firstCuts);
+assert.equal((await detectSceneCuts(scanned, 100.1, open)).length, 0);
+console.log("PASS scene detection: new settings reuse the first scan");
 const controller = new AbortController();
 controller.abort();
 await assert.rejects(detectSceneCuts(await probeSource(continuous), 10, controller.signal));

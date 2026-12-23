@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { homedir } from "node:os";
@@ -289,16 +289,6 @@ export function homeRedactor(home: string, platform: NodeJS.Platform = process.p
    const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
    const pattern = new RegExp([...variants].map(escape).join("|"), platform === "win32" ? "gi" : "g");
    return (text) => text.replace(pattern, "~");
-}
-
-/** Reads the current session marker synchronously, for tests and crash handlers. */
-export function readSession(directory: string): SessionRecord | null {
-   try {
-      const parsed = sessionSchema.safeParse(JSON.parse(readFileSync(join(directory, "session.json"), "utf8")));
-      return parsed.success ? parsed.data : null;
-   } catch {
-      return null;
-   }
 }
 
 let current: AppLog | null = null;
