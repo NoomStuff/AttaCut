@@ -12,6 +12,7 @@ const suites = [
    "skim",
    "scenes",
    "cut-accuracy",
+   "open-keyframes",
    "formats",
    "metadata",
    "aspect",
@@ -36,7 +37,7 @@ const outputs: Partial<Record<Suite, string>> = { formats: "work/formats/results
 
 /** Suites that share no files run side by side, each lane in its own process. */
 const lanes: Suite[][] = [
-   ["cut-accuracy", "aspect", "dynamic-hdr", "cancellation", "joins"],
+   ["cut-accuracy", "open-keyframes", "aspect", "dynamic-hdr", "cancellation", "joins"],
    ["formats", "metadata", "keyframes", "exports", "output-options"],
    ["architecture", "verification", "waveform", "skim", "scenes"],
 ];

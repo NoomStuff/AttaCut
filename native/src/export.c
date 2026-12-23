@@ -7,6 +7,7 @@
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 #include "decode.h"
+#include "h264.h"
 
 /*
  * One-pass export. Every output is written by a single muxer: copied packets pass through untouched,
@@ -35,10 +36,11 @@ static void queue_push(Queue *queue, AVPacket *packet) {
 static AVPacket *queue_pop(Queue *queue) {
    if (!queue->count) return NULL;
    AVPacket *packet = queue->items[queue->head];
-   queue->head = (queue->head + 1) % queue->capacity;
-   queue->count--;
+   queue->head = --queue->count ? (queue->head + 1) % queue->capacity : 0;
    return packet;
 }
+
+static AVPacket *queue_last(const Queue *queue) { return queue->items[(queue->head + queue->count - 1) % queue->capacity]; }
 
 static void queue_clear(Queue *queue) {
    AVPacket *packet;
@@ -131,6 +133,8 @@ typedef struct {
    bool decoded;
    bool complete;
    bool injected;
+   /** Its first packet follows the part before it. */
+   bool joined;
    Queue queue;
    int64_t frames;
 } Segment;
@@ -145,11 +149,14 @@ struct Export {
    AVRational video_base;
    const Json *encoder_config;
    const char *tag;
-   bool length_prefixed;
-   int nal_length;
+   NalFraming framing;
    uint8_t *parameter_sets;
    size_t parameter_sets_size;
    Retimer retimer;
+   /** Encoded H.264 waiting for the copied picture it has to count into. */
+   Queue held;
+   /** The last video packet released is an encoded one. */
+   bool after_encoded;
    AudioTrack audio[32];
    int audio_count;
    SubtitleTrack subtitles[32];
@@ -237,14 +244,7 @@ static void retimer_flush(Export *e) {
 
 /* ---- H.264 / HEVC bitstream glue ---- */
 
-static void put_nal(Export *e, Str *out, const uint8_t *nal, size_t size) {
-   if (e->length_prefixed) {
-      uint8_t length[4];
-      for (int i = 0; i < e->nal_length; i++) length[i] = (uint8_t)(size >> (8 * (e->nal_length - 1 - i)));
-      str_append(out, (const char *)length, (size_t)e->nal_length);
-   } else str_append(out, "\0\0\0\1", 4);
-   str_append(out, (const char *)nal, size);
-}
+static void put_nal(Export *e, Str *out, const uint8_t *nal, size_t size) { put_framed_nal(e->framing, out, nal, size); }
 
 /** Parameter sets of the source, in the output's NAL framing, to restore the copied stream's state after encoded frames. */
 static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
@@ -253,8 +253,7 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    Str out;
    str_init(&out);
    if (p->codec_id == AV_CODEC_ID_H264 && size >= 7 && x[0] == 1) {
-      e->length_prefixed = true;
-      e->nal_length = (x[4] & 3) + 1;
+      e->framing.length_size = (x[4] & 3) + 1;
       size_t at = 5;
       for (int kind = 0; kind < 2 && at < size; kind++) {
          int count = kind == 0 ? x[at++] & 0x1F : x[at++];
@@ -267,8 +266,7 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
          }
       }
    } else if (p->codec_id == AV_CODEC_ID_HEVC && size >= 23 && x[0] == 1) {
-      e->length_prefixed = true;
-      e->nal_length = (x[21] & 3) + 1;
+      e->framing.length_size = (x[21] & 3) + 1;
       size_t at = 23;
       int arrays = x[22];
       for (int a = 0; a < arrays && at + 3 <= size; a++) {
@@ -292,22 +290,9 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    e->parameter_sets_size = out.length;
 }
 
-/** Gives a packet a new payload of its own: `prefix`, then `body`. */
-static bool set_payload(AVPacket *packet, const uint8_t *prefix, size_t prefix_size, const uint8_t *body, size_t body_size) {
-   AVBufferRef *buffer = av_buffer_allocz(prefix_size + body_size + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) return false;
-   if (prefix_size) memcpy(buffer->data, prefix, prefix_size);
-   memcpy(buffer->data + prefix_size, body, body_size);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = (int)(prefix_size + body_size);
-   return true;
-}
-
 /** Rewrites an encoder's Annex B packet into the output's framing. */
 static bool frame_encoded_packet(Export *e, AVPacket *packet) {
-   if (!e->length_prefixed) return true;
+   if (!e->framing.length_size) return true;
    Str out;
    str_init(&out);
    const uint8_t *nal;
@@ -325,7 +310,7 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
  */
 static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
-   if (e->length_prefixed || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
+   if (e->framing.length_size || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
    Str found;
    str_init(&found);
    const uint8_t *nal;
@@ -340,6 +325,29 @@ static void remember_parameter_sets(Export *e, const AVPacket *packet) {
       e->parameter_sets = (uint8_t *)found.data;
       e->parameter_sets_size = found.length;
    } else str_free(&found);
+}
+
+/** Whether a keyframe brings its own copy of the headers in `parameter_sets`. */
+static bool carries_headers(Export *e, const AVPacket *packet) {
+   enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
+   if (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)
+      return e->parameter_sets_size >= 4 && packet->size >= 4 && !memcmp(packet->data, e->parameter_sets, 4);
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; framed_nal(e->framing, packet->data, (size_t)packet->size, &at, &nal, &length);)
+      if (length && (codec == AV_CODEC_ID_H264 ? (nal[0] & 0x1F) == 7 : (nal[0] >> 1 & 0x3F) == 33)) return true;
+   return false;
+}
+
+/** Whether a HEVC keyframe is an open one, which decodes on its own but keeps counting from the pictures before it. */
+static bool continues_hevc(Export *e, const AVPacket *packet) {
+   const uint8_t *nal;
+   size_t length;
+   for (size_t at = 0; framed_nal(e->framing, packet->data, (size_t)packet->size, &at, &nal, &length);) {
+      int type = length ? nal[0] >> 1 & 0x3F : 63;
+      if (type < 32) return type == 21;
+   }
+   return false;
 }
 
 /* ---- Video encoding ---- */
@@ -804,6 +812,8 @@ typedef struct {
    int64_t start, end;
    Segment segments[3];
    int count;
+   /** The clip after this one starts with copied frames. */
+   bool before_copy;
 } Clip;
 
 static bool parse_clip(Export *e, const Json *item, Clip *clip) {
@@ -818,6 +828,8 @@ static bool parse_clip(Export *e, const Json *item, Clip *clip) {
       segment->end = json_int(span, "end", 0);
       segment->decode_from = json_int(span, "decodeFrom", segment->start);
    }
+   const Json *next = item->next ? json_get(item->next, "spans") : NULL;
+   clip->before_copy = next && next->child && !json_bool(next->child, "encode", false);
    if (clip->end <= clip->start || !clip->count) {
       fail(e, "The selected range is outside the video.");
       return false;
@@ -836,12 +848,45 @@ static void release_segments(Clip *clip) {
    }
 }
 
+/** A keyframe that is not a fresh start keeps the picture numbering of the source before it; a decoder must not compare it with ours. */
+static void join_copied(Export *e, const AVPacket *copied) {
+   enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
+   if (codec == AV_CODEC_ID_H264 && !h264_count_into(e->framing, e->held.items, e->held.count, copied))
+      fail(e, "Out of memory while joining the cuts.");
+   AVPacket *packet;
+   while ((packet = queue_pop(&e->held))) retimer_push(e, packet);
+   /* The marker lets a decoder drop pictures it still holds back. Ours are never reordered, so none are. */
+   if (codec == AV_CODEC_ID_HEVC && e->after_encoded && continues_hevc(e, copied)) {
+      static const uint8_t end_of_sequence[] = {36 << 1, 1};
+      Str ended;
+      str_init(&ended);
+      AVPacket *last = queue_last(&e->retimer.pending);
+      str_append(&ended, (const char *)last->data, (size_t)last->size);
+      put_nal(e, &ended, end_of_sequence, sizeof end_of_sequence);
+      if (!set_payload(last, NULL, 0, (const uint8_t *)ended.data, ended.length)) fail(e, "Out of memory while joining the cuts.");
+      str_free(&ended);
+   }
+}
+
 /** Sends finished parts to the retimer in order; a part waits until every part before it is complete. */
 static void release_ready(Export *e, Clip *clip) {
+   bool h264 = e->input->streams[e->video]->codecpar->codec_id == AV_CODEC_ID_H264;
    for (int i = 0; i < clip->count; i++) {
       Segment *s = &clip->segments[i];
+      bool before_copy = i + 1 < clip->count ? clip->segments[i + 1].kind == SEG_COPY : clip->before_copy;
       AVPacket *packet;
-      while ((packet = queue_pop(&s->queue))) retimer_push(e, packet);
+      while ((packet = queue_pop(&s->queue))) {
+         if (h264 && s->kind == SEG_ENCODE && before_copy) {
+            queue_push(&e->held, packet);
+            continue;
+         }
+         if (s->kind == SEG_COPY && !s->joined) {
+            join_copied(e, packet);
+            s->joined = true;
+         }
+         e->after_encoded = s->kind == SEG_ENCODE;
+         retimer_push(e, packet);
+      }
       if (!s->complete) return;
    }
 }
@@ -1000,12 +1045,13 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
             if (s->kind == SEG_COPY) {
                if (packet->pts >= s->start && packet->pts < s->end && !(packet->flags & AV_PKT_FLAG_DISCARD)) {
                   AVPacket *copy = av_packet_clone(packet);
-                  if (!s->injected && key) {
-                     /* After encoded frames the decoder holds their parameter sets; restore the source's. */
-                     if (e->any_encode && e->parameter_sets_size)
-                        set_payload(copy, e->parameter_sets, e->parameter_sets_size, copy->data, (size_t)copy->size);
-                     s->injected = true;
-                  }
+                  /*
+                   * A decoder that passed our encoded frames holds their headers. Every keyframe gets the source's back, because
+                   * a player can seek to any of them from there.
+                   */
+                  if (key && e->any_encode && e->parameter_sets_size && (!s->injected || !carries_headers(e, copy)))
+                     set_payload(copy, e->parameter_sets, e->parameter_sets_size, copy->data, (size_t)copy->size);
+                  if (key) s->injected = true;
                   copy->pts += shift;
                   copy->dts = copy->pts;
                   queue_push(&s->queue, copy);
@@ -1193,6 +1239,7 @@ void op_export(Request *request) {
       code = av_write_trailer(e->output);
       if (code < 0) fail_av(e, code, "Could not finish the export");
    }
+   queue_clear(&e->held);
    queue_clear(&e->retimer.pending);
    for (int i = 0; i < e->audio_count; i++) {
       avcodec_free_context(&e->audio[i].decoder);
