@@ -72,6 +72,7 @@ export const IpcEvents = {
    recentChanged: "recent:changed",
    windowAction: "window:action",
    windowFullscreen: "window:fullscreen",
+   windowMaximized: "window:maximized",
    rendererReady: "app:renderer-ready",
    sourceFile: "source:file",
 } as const;

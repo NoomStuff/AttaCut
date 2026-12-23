@@ -29,6 +29,7 @@ import type { HelpTab } from "./components/HelpPanel";
 import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { useKeyframes } from "./lib/keyframes";
+import { useLastFrame } from "./lib/lastFrame";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
@@ -171,6 +172,7 @@ export default function App() {
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
+   const lastFrame = useLastFrame(source, frameStep);
    const waveform = useWaveform({ source, audioIndices, video });
    const skimmer = useSkimmer(source, video, preferences.skimming);
    useAppearance(preferences);
@@ -230,7 +232,7 @@ export default function App() {
             className={`app-shell ${draggingFile ? "file-over" : ""}`}
             onDragOver={(event) => {
                event.preventDefault();
-               setDraggingFile(true);
+               if (event.dataTransfer.types.includes("Files")) setDraggingFile(true);
             }}
             onDragLeave={(event) => {
                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFile(false);
@@ -329,7 +331,13 @@ export default function App() {
                         }}
                      />
                   ) : (
-                     <EmptyState onImport={() => void choose()} loading={loading} mac={mac} recent={recent} onOpenRecent={(path) => void openPath(path)} />
+                     <EmptyState
+                        onImport={() => void choose()}
+                        loading={loading}
+                        recent={recent}
+                        onOpenRecent={(path) => void openPath(path)}
+                        onRemoveRecent={(path) => void window.desktop.removeRecentFile(path).catch(notices.error)}
+                     />
                   )}
                   <JobNotifications
                      sourceId={source?.id ?? null}
@@ -358,9 +366,11 @@ export default function App() {
                         viewRequest={viewRequest}
                         onZoom={onZoomReport}
                         keyframes={keyframes}
+                        lastFrame={lastFrame}
                         snapping={snapping}
                         playing={playing || playWhenReady}
                         trimAnimating={trimAnimating}
+                        carved={editing.carved}
                         waveform={waveform}
                         onSelect={(id) => remember(editor.document.clips.find((item) => item.id === id))}
                         onCommit={commit}
@@ -429,7 +439,7 @@ export default function App() {
                            ? exportDraft.audioTracks
                            : resolveAudioSelection(audioStreams(source), preferences.exportAudio, true)
                      )}
-                     onApply={commit}
+                     onApply={editing.carve}
                      onClose={() => setPanel(null)}
                   />
                )}
@@ -439,6 +449,7 @@ export default function App() {
                      onDraft={setExportDraft}
                      source={source}
                      clips={editor.document.clips}
+                     windows={platform === "win32"}
                      preferences={preferences}
                      onPreferences={setPreferences}
                      onClose={closePanel}
@@ -459,6 +470,14 @@ export default function App() {
                      seeker={seeker}
                      preferences={preferences}
                      onPreferences={setPreferences}
+                     onSaved={(path) =>
+                        notices.show({
+                           text: `Saved "${path.replaceAll("\\", "/").split("/").at(-1)}".`,
+                           tone: "info",
+                           passing: true,
+                           action: { label: "Show in folder", icon: faFolderOpen, run: () => void window.desktop.revealOutput(path).catch(notices.error) },
+                        })
+                     }
                      onClose={closePanel}
                   />
                )}

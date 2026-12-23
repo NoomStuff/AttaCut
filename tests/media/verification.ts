@@ -56,7 +56,7 @@ try {
    await runMedia("ffmpeg", [...ffmpegBase, "-i", original, "-t", "0.1", "-c", "copy", short]);
    const source = await probeSource(original);
    await verify(source, original, await frameCut(source, source.duration, [0, 1, 13], [0, 1, 13]));
-   await assert.rejects(verify(source, changed, await frameCut(source, source.duration, [1])), /changing copied video/);
+   await assert.rejects(verify(source, changed, await frameCut(source, source.duration, [1])), /damage the frames after it/);
    await assert.rejects(verify(source, changed, await frameCut(source, source.duration, [], [1])), /encoded boundary/);
    // A good early frame must never conceal a missing later frame.
    await assert.rejects(verify(source, short, await frameCut(source, 0.1, [], [0, 1])), /encoded boundary/);
@@ -80,7 +80,7 @@ try {
       ]);
    const rgb = await probeSource(rgbPaths[0]!);
    // SSIM must not hide a one-level RGB change from the exact copy check.
-   await assert.rejects(verify(rgb, rgbPaths[1]!, await frameCut(rgb, rgb.duration, [0], [0])), /changing copied video/);
+   await assert.rejects(verify(rgb, rgbPaths[1]!, await frameCut(rgb, rgb.duration, [0], [0])), /damage the frames after it/);
    await verify(rgb, rgbPaths[0]!, await frameCut(rgb, rgb.duration, [0], [0]));
    const parts = [join(folder, "wide.webm"), join(folder, "tall.webm")];
    for (const [index, size] of ["96x64", "64x96"].entries())

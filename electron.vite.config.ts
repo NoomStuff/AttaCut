@@ -23,6 +23,8 @@ export default defineConfig({
    },
    preload: { build: { rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" }, onwarn: ignoreZodCommentNoise } } },
    renderer: {
+      // At the project root, where editors and agents look for a project icon.
+      publicDir: resolve("public"),
       plugins: [react()],
       // Transform the entry graph while Electron is still booting so the first page
       // request in dev does not walk the module waterfall one file at a time.

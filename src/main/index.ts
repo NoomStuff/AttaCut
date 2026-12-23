@@ -190,7 +190,9 @@ async function start(): Promise<void> {
       releaseSplash();
    };
    ipcMain.on(IpcEvents.rendererReady, (event) => {
-      if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame) presentWindow();
+      if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return;
+      presentWindow();
+      window.webContents.send(IpcEvents.windowMaximized, window.isMaximized());
    });
    setTimeout(() => {
       if (!window.isDestroyed()) presentWindow();
@@ -227,6 +229,11 @@ async function start(): Promise<void> {
    };
    window.on("enter-full-screen", () => notifyFullscreen(true));
    window.on("leave-full-screen", () => notifyFullscreen(false));
+   const notifyMaximized = (value: boolean) => {
+      if (!window.isDestroyed()) window.webContents.send(IpcEvents.windowMaximized, value);
+   };
+   window.on("maximize", () => notifyMaximized(true));
+   window.on("unmaximize", () => notifyMaximized(false));
    protocol.handle("media", (request) => sourceSession.serve(new URL(request.url), request.signal));
    protocol.handle("app", (request) => {
       const pathname = decodeURIComponent(new URL(request.url).pathname);

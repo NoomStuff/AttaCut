@@ -101,12 +101,12 @@
    border-radius: 2px;
 }
 /* Registered so a clip's sides can animate as a handle widens and lights up. */
-@property --start-edge {
+@property --start-reach {
    syntax: "<length>";
    inherits: true;
    initial-value: 0px;
 }
-@property --end-edge {
+@property --end-reach {
    syntax: "<length>";
    inherits: true;
    initial-value: 0px;
@@ -121,16 +121,30 @@
    inherits: true;
    initial-value: transparent;
 }
+@property --clip-surface {
+   syntax: "<color>";
+   inherits: true;
+   initial-value: transparent;
+}
+@property --outline-color {
+   syntax: "<color>";
+   inherits: true;
+   initial-value: transparent;
+}
 .clip-range {
    position: absolute;
    top: 2px;
    height: 36px;
-   min-width: 1px;
+   /* One pixel to see and one for the border. */
+   min-width: 2px;
    --clip-surface: oklch(from var(--clip-color) var(--clip-body));
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-rest));
    --clip-held: oklch(from var(--clip-color) var(--clip-handle-held));
-   --start-edge: min(11px, var(--edge-limit, 1rem));
-   --end-edge: min(11px, var(--edge-limit, 1rem));
+   /* Only the reach animates. The limit follows the clip's width exactly, or the handles would lag behind a drag. */
+   --start-reach: 11px;
+   --end-reach: 11px;
+   --start-edge: min(var(--start-reach), var(--edge-limit, 1rem));
+   --end-edge: min(var(--end-reach), var(--edge-limit, 1rem));
    --start-color: var(--clip-handle);
    --end-color: var(--clip-handle);
    --outline-color: color-mix(in srgb, var(--clip-handle) 22%, transparent);
@@ -141,11 +155,16 @@
    background: var(--clip-surface) padding-box;
    box-shadow: var(--shadow-clip);
    cursor: pointer;
-   /* The fill never fades. Its waveform is drawn separately and switches at once, so the two would come apart. */
+   --surface-fade: var(--fade);
+   /* The waveform's color fades along in waveform-render-worker.ts. */
    transition:
       box-shadow 180ms var(--ease-out),
-      --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out);
+      --start-reach 170ms var(--ease-out),
+      --end-reach 170ms var(--ease-out),
+      --clip-surface var(--surface-fade),
+      --outline-color var(--fade),
+      --start-color var(--fade),
+      --end-color var(--fade);
 }
 /* The outline and handles sit above the waveform and are cut to the clip's rounded shape. */
 .clip-sides {
@@ -169,45 +188,41 @@
 .clip-sides::before {
    left: 0;
    width: var(--start-edge);
-   border-radius: 0 3px 3px 0;
+   border-radius: 0 var(--edge-radius, 3px) var(--edge-radius, 3px) 0;
    background: var(--start-color);
 }
 .clip-sides::after {
    right: 0;
    width: var(--end-edge);
-   border-radius: 3px 0 0 3px;
+   border-radius: var(--edge-radius, 3px) 0 0 var(--edge-radius, 3px);
    background: var(--end-color);
 }
-.clip-range:has(.trim-handle.dragging) {
+.clip-range[data-lifted="true"] {
    box-shadow: var(--shadow-clip-lifted);
 }
 .clip-range:hover {
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-hover));
-   transition:
-      box-shadow 180ms var(--ease-out),
-      --start-edge 170ms var(--ease-out),
-      --end-edge 170ms var(--ease-out),
-      --start-color var(--fade),
-      --end-color var(--fade);
+   --surface-fade: 60ms ease-out;
 }
 .clip-range.selected {
+   --surface-fade: var(--fade);
    --clip-surface: oklch(from var(--clip-color) var(--clip-body-selected));
    --clip-handle: oklch(from var(--clip-color) var(--clip-handle-selected));
    --outline-color: color-mix(in srgb, var(--clip-handle) 55%, transparent);
 }
-/* Too narrow for sides and a middle, so the whole clip takes the side color. */
-.clip-range[data-sliver="true"] {
-   --clip-surface: var(--clip-handle);
-}
 /* The handle nearest the pointer opens. It lights up only under the pointer, where a press would grab it. */
 .clip-range:has(.trim-handle.start:is(:hover, .nearby, .dragging, :focus-visible)) {
-   --start-edge: min(17px, var(--edge-limit, 1rem));
+   --start-reach: 17px;
 }
 .clip-range:has(.trim-handle.end:is(:hover, .nearby, .dragging, :focus-visible)) {
-   --end-edge: min(17px, var(--edge-limit, 1rem));
+   --end-reach: 17px;
 }
 .clip-range:has(.trim-handle.start:is(:hover, .dragging)) {
    --start-color: var(--clip-held);
+}
+/* On the narrowest clips the sides overlap, and the end would cover it. */
+.clip-range:has(.trim-handle.start:is(:hover, .dragging)) > .clip-sides::before {
+   z-index: 1;
 }
 .clip-range:has(.trim-handle.end:is(:hover, .dragging)) {
    --end-color: var(--clip-held);
@@ -238,24 +253,29 @@
    }
 }
 .clip-range.entering {
-   animation: clip-enter 120ms ease-out;
+   animation: clip-enter 260ms cubic-bezier(0.2, 0.6, 0.35, 1);
 }
 .clip-range.leaving {
    pointer-events: none;
-   animation: clip-leave 100ms ease-out forwards;
+   animation: clip-leave 240ms cubic-bezier(0.2, 0.6, 0.35, 1) forwards;
 }
-/* Half visible at once, so the waveform never shows without its clip or the clip without its waveform. */
+.lifted-waveform {
+   position: absolute;
+   top: 0;
+   height: 100%;
+   z-index: 1;
+   pointer-events: none;
+}
 @keyframes clip-enter {
    from {
-      opacity: 0.5;
+      opacity: 0;
+      scale: 0.96 0.8;
    }
 }
 @keyframes clip-leave {
-   from {
-      opacity: 0.5;
-   }
    to {
       opacity: 0;
+      scale: 0.96 0.8;
    }
 }
 @keyframes clip-flash {
@@ -289,26 +309,6 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
    }
-}
-.clip-number {
-   position: absolute;
-   left: 10px;
-   top: 0;
-   z-index: 2;
-   color: oklch(from var(--clip-color) var(--clip-number));
-   font-size: 0.6875rem;
-   font-weight: 700;
-   line-height: 36px;
-   white-space: nowrap;
-   pointer-events: none;
-   /* The outline clears the waveform around the digits without boxing them in. */
-   -webkit-text-stroke: 4px var(--clip-surface);
-   paint-order: stroke fill;
-   translate: var(--start-edge) 0;
-   transition: opacity 160ms ease-out;
-}
-.clip-range[data-compact="true"] .clip-number {
-   opacity: 0;
 }
 .trim-handle {
    position: absolute;
@@ -384,7 +384,7 @@
 .timeline-handle-directions {
    /* Sits outside the clipped viewport so the first and last handles can show their arrows. */
    position: absolute;
-   inset: 10px 7px 0;
+   inset: 10px 0 0;
    pointer-events: none;
    z-index: 8;
 }
@@ -408,7 +408,7 @@
    transform: translateX(2px);
 }
 .handle-direction.end > svg {
-   left: 4px;
+   left: 3px;
    transform: translateX(-2px);
 }
 .handle-direction.active > svg {
@@ -424,6 +424,20 @@
    transform: translateX(-50%);
    width: 10px;
    transition: opacity 100ms ease-out;
+}
+/* The frame on screen, once the timeline is zoomed in far enough to tell frames apart. */
+.playhead-frame {
+   --toward: to right;
+   position: absolute;
+   top: 26px;
+   height: 36px;
+   /* Above the waveform and under the handles. */
+   z-index: 2;
+   pointer-events: none;
+   background: linear-gradient(var(--toward), color-mix(in srgb, var(--text) 34%, transparent), color-mix(in srgb, var(--text) 12%, transparent));
+}
+.playhead-frame[data-before] {
+   --toward: to left;
 }
 .playhead[data-trimming="true"] {
    opacity: 0.25;
@@ -564,24 +578,49 @@
    cursor: grabbing;
 }
 
-/* A fresh cut starts wide and settles. */
-.clip-range:has(.start.split-edge) .clip-sides {
-   animation: split-start 360ms var(--ease-out);
+/* The two handles of a fresh cut appear open and close from there. This ends with clip-flash, which removes the class. */
+.clip-range:has(.start.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-start 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
 }
-.clip-range:has(.end.split-edge) .clip-sides {
-   animation: split-end 360ms var(--ease-out);
+.clip-range:has(.end.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-end 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
+}
+.clip-range:has(.start.split-edge):has(.end.split-edge) {
+   animation:
+      clip-flash 450ms ease-out,
+      split-start 450ms cubic-bezier(0.3, 0.5, 0.3, 1),
+      split-end 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
+}
+.clip-range:not([data-sliver="true"]) .trim-handle.split-edge span {
+   animation: split-grip 450ms cubic-bezier(0.3, 0.5, 0.3, 1);
 }
 @keyframes split-start {
    from {
-      --start-edge: min(14px, var(--edge-limit, 1rem));
+      --start-reach: 17px;
       --start-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
 }
 @keyframes split-end {
    from {
-      --end-edge: min(14px, var(--edge-limit, 1rem));
+      --end-reach: 17px;
       --end-color: color-mix(in oklab, var(--clip-held) 45%, var(--clip-handle));
    }
+}
+@keyframes split-grip {
+   from {
+      opacity: 1;
+      transform: translateX(-50%) scaleY(1.45);
+   }
+}
+
+/* Waits for the dialog to fade, holding the first moment until then. */
+.timeline-track[data-carved] :is(.clip-range, .trim-handle span) {
+   animation-delay: 120ms !important;
+   animation-fill-mode: both !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

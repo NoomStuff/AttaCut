@@ -10,7 +10,7 @@ interface Question {
 }
 
 /** Asks about the most consequential part of the plan. The dialog lists the rest below it. */
-function question(plan: ExportPlan, reencodes: boolean, target: string): Question {
+function question(plan: ExportPlan, reencodes: boolean, target: string, trash: string): Question {
    if (plan.directoryMissing)
       return {
          title: "Create output folder?",
@@ -20,19 +20,19 @@ function question(plan: ExportPlan, reencodes: boolean, target: string): Questio
    if (plan.sourcePath)
       return {
          title: "Replace source video?",
-         body: `This will replace the video you opened. The original cannot be recovered. The exported video will open when it is ready.${plan.existingPaths.length > 1 ? " Other listed files will also be replaced." : ""}`,
+         body: `The export takes the place of the video you opened, and the original moves to the ${trash}. The exported video opens when it is ready.${plan.existingPaths.length > 1 ? " The other listed files are replaced too." : ""}`,
          confirm: "Replace source and export",
       };
    if (plan.existingPaths.length === 1)
       return {
          title: "Replace existing file?",
-         body: "This file already exists. Exporting will replace it. This cannot be undone.",
+         body: `This file already exists. Exporting replaces it and moves the old one to the ${trash}.`,
          confirm: "Replace and export",
       };
    if (plan.existingPaths.length)
       return {
          title: "Replace existing files?",
-         body: "These files already exist. Exporting will replace them. This cannot be undone.",
+         body: `These files already exist. Exporting replaces them and moves the old ones to the ${trash}.`,
          confirm: "Replace and export",
       };
    if (reencodes)
@@ -47,6 +47,7 @@ function question(plan: ExportPlan, reencodes: boolean, target: string): Questio
 export function ExportConfirmation({
    plan,
    mode,
+   trash,
    count,
    starting,
    replaceSource,
@@ -56,6 +57,8 @@ export function ExportConfirmation({
 }: {
    plan: ExportPlan;
    mode: Preferences["exportMode"];
+   /** What this system calls the place replaced files go. */
+   trash: string;
    count: number;
    starting: boolean;
    replaceSource: boolean;
@@ -65,7 +68,7 @@ export function ExportConfirmation({
 }) {
    const reencodes = plan.items.some(substantialEncoding);
    const changes = [...new Set(plan.items.flatMap((item) => item.changes ?? []))];
-   const { title, body, confirm } = question(plan, reencodes, mode === "combined" ? "the video" : count === 1 ? "the clip" : "the clips");
+   const { title, body, confirm } = question(plan, reencodes, mode === "combined" ? "the video" : count === 1 ? "the clip" : "the clips", trash);
    const paths = plan.directoryMissing ? [plan.directory] : plan.existingPaths;
    return (
       <Modal closeDisabled={starting} title={title} onClose={onCancel} className="export-confirmation">

@@ -1,9 +1,10 @@
-import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, zoomLength } from "../editor/timelineView";
+import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, restingTime, zoomLength } from "../editor/timelineView";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
-import type { Clip } from "../../../shared/types";
 import { clipChanges } from "../editor/clipChanges";
+import type { Clip } from "../../../shared/types";
+import type { ExitingClip } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
 import type { PlaybackClock } from "../playback/clock";
@@ -12,7 +13,7 @@ import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigatio
 import { IconButton } from "./Controls";
 import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
 import { TimelinePlayhead } from "./TimelinePlayhead";
-import { TimelineWaveform } from "./TimelineWaveform";
+import { LiftedWaveform, TimelineWaveform } from "./TimelineWaveform";
 import { SkimLine } from "../skim/SkimView";
 import type { Skimmer } from "../skim/skimmer";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
@@ -33,9 +34,12 @@ interface TimelineProps {
    zoomRequest: { id: number; direction: number };
    viewRequest: { id: number; start: number; end: number; zoom: boolean };
    keyframes: number[];
+   lastFrame: number;
    snapping: boolean;
    playing: boolean;
    trimAnimating: boolean;
+   /** The clips as a tool left them after removing parts, which are shown leaving. */
+   carved: Clip[] | null;
    waveform: Waveform | null;
    onSelect: (id: string) => void;
    onCommit: (document: EditDocument, group?: string) => void;
@@ -70,9 +74,11 @@ export function Timeline({
    zoomRequest,
    viewRequest,
    keyframes,
+   lastFrame,
    snapping,
    playing,
    trimAnimating,
+   carved,
    waveform,
    onSelect,
    onCommit,
@@ -99,20 +105,28 @@ export function Timeline({
    const [presence, setPresence] = useState({
       clips: document.clips,
       entering: [] as string[],
-      exiting: [] as { clip: Clip; index: number }[],
+      exiting: [] as ExitingClip[],
+      /** A tool made the last change, so its dialog is still fading. */
+      carved: false,
       flashes: new Map<string, ("start" | "end")[]>(),
       seams: [] as { time: number; color: number }[],
       feedback: null as ReturnType<typeof clipChanges> | null,
    });
    if (presence.clips !== document.clips) {
       const kept = new Set(document.clips.map((clip) => clip.id));
-      const changes = clipChanges(presence.clips, document.clips);
+      const changes = clipChanges(presence.clips, document.clips, document.clips === carved);
+      const visible = changes.flashes.size + changes.entering.length + changes.exiting.length > 0;
       setPresence({
          clips: document.clips,
+         carved: visible ? document.clips === carved : presence.carved,
          entering: [...new Set([...presence.entering.filter((id) => kept.has(id)), ...changes.entering])],
          flashes: new Map([...presence.flashes].filter(([id]) => kept.has(id)).concat([...changes.flashes])),
          seams: [...presence.seams.filter((seam) => !changes.seams.some((next) => next.time === seam.time)), ...changes.seams],
-         exiting: [...presence.exiting.filter(({ clip }) => !kept.has(clip.id)), ...changes.exiting],
+         exiting: [
+            ...presence.exiting.filter(({ clip, part }) => part || !kept.has(clip.id)),
+            // Out of view nothing would end their animation.
+            ...changes.exiting.filter(({ clip }) => clip.end > view.start && clip.start < view.start + view.length),
+         ],
          feedback: changes.flashes.size || changes.entering.length || changes.seams.length ? changes : presence.feedback,
       });
    }
@@ -124,7 +138,7 @@ export function Timeline({
          const id = element.dataset["clipId"]!;
          if (!feedback.flashes.has(id) && !feedback.entering.includes(id)) continue;
          for (const animation of element.getAnimations({ subtree: true })) {
-            if (animation instanceof CSSAnimation && ["clip-flash", "clip-enter", "split-edge"].includes(animation.animationName)) {
+            if (animation instanceof CSSAnimation && ["clip-flash", "clip-enter", "split-start", "split-end", "split-grip"].includes(animation.animationName)) {
                animation.cancel();
                animation.play();
             }
@@ -160,6 +174,8 @@ export function Timeline({
    }, [tickExit]);
    const draftRef = useRef<EditDocument | null>(null);
    const drag = useRef<Drag | null>(null);
+   // The edge trails the pointer a little. After a release it still travels the rest of the way to where the pointer let go.
+   const landing = useRef<Pick<Drag, "id" | "side"> | null>(null);
    // Clip-moved feedback waits for a real boundary change, so grabbing a handle alone shows nothing.
    const [dragMoved, setDragMoved] = useState(false);
    const scrubbing = useRef<number | null>(null);
@@ -191,13 +207,21 @@ export function Timeline({
       const to = drawn.start + drawn.length * 1.25;
       return clips.filter(({ clip }) => (clip.end >= from && clip.start <= to) || clip.id === visible.selectedId || clip.id === dragging?.id);
    }, [visible, drawn.start, drawn.length, dragging]);
+   const moving = dragging ?? landing.current;
+   const movingClip = moving && visible.clips.find((clip) => clip.id === moving.id);
+   const edge = moving && movingClip ? { id: moving.id, side: moving.side, target: movingClip[moving.side] } : null;
    // The playhead leaf mirrors this follower, so the edge and the playhead line cannot drift apart.
-   const dragDrawTime = useSmoothValue(dragging ? visible.clips.find((clip) => clip.id === dragging.id)![dragging.side] : 0, {
-      ...(dragging ? { follow: pointerSmoothingMs } : { duration: 170 }),
-      snap: () => playing && !!dragging,
-      key: dragging ? "drag:" + dragging.id + ":" + dragging.side : "idle",
+   const dragDrawTime = useSmoothValue(edge?.target ?? 0, {
+      ...(edge ? { follow: pointerSmoothingMs } : { duration: 170 }),
+      snap: () => playing && !!edge,
+      key: edge ? "drag:" + edge.id + ":" + edge.side : "idle",
    });
-   const drawEdge = dragging ? dragDrawTime : 0;
+   const drawEdge = edge ? dragDrawTime : 0;
+   const edgeId = edge?.id;
+   const edgeSide = edge?.side;
+   useLayoutEffect(() => {
+      if (!dragging && (!edge || edge.target === dragDrawTime)) landing.current = null;
+   });
    useLayoutEffect(() => {
       const element = viewport.current!;
       const measure = () => {
@@ -341,11 +365,23 @@ export function Timeline({
       (clientX: number) => {
          const raw = pointAt(clientX);
          // At frame level the frame grid replaces keyframe snapping, since every legal cut sits on it.
-         if (frameLevel) return quantizeToFrame(raw, frameStep, 0, duration);
+         if (frameLevel) return restingTime(raw, Math.max(0, Math.floor(raw / frameStep + 0.001) * frameStep), frameStep, lastFrame, duration);
          return snapping ? snapPlayhead(raw, keyframes, duration) : raw;
       },
-      [pointAt, frameLevel, frameStep, duration, snapping, keyframes]
+      [pointAt, frameLevel, frameStep, lastFrame, duration, snapping, keyframes]
    );
+   const scrubTo = (clientX: number) => {
+      const raw = pointAt(clientX);
+      const target = scrubTarget(clientX);
+      const end = drawn.start + drawn.length;
+      // A frame can start just outside the view, which would hide the playhead.
+      if (frameLevel && ((raw >= drawn.start && raw <= end) || raw === duration)) {
+         const outside = Math.min(0, target - drawn.start) + Math.max(0, target - end);
+         if (outside !== 0 && Math.abs(outside) <= frameStep)
+            setView((current) => ({ ...current, start: constrainViewStart(outside < 0 ? target : target - current.length, current.length, duration) }));
+      }
+      onSeek(target, false, false, frameLevel ? "start" : undefined, raw);
+   };
    const x = useCallback((point: number) => `${((point - drawn.start) / drawn.length) * 100}%`, [drawn.start, drawn.length]);
    const startDrag = useCallback(
       (event: ReactPointerEvent<HTMLButtonElement>, id: string, side: "start" | "end") => {
@@ -353,6 +389,7 @@ export function Timeline({
          event.stopPropagation();
          event.preventDefault();
          if (globalThis.document.activeElement instanceof HTMLElement) globalThis.document.activeElement.blur();
+         landing.current = null;
          drag.current = { pointerId: event.pointerId, lastClientX: event.clientX, original: document, id, side, target: event.currentTarget };
          event.currentTarget.setPointerCapture(event.pointerId);
          // Set trimming before seeking: the drag pins the playhead onto the boundary being edited.
@@ -416,6 +453,7 @@ export function Timeline({
          // Decoding can skip the final move event, so apply the release point.
          if (event.clientX !== current.lastClientX) applyDrag(event.clientX);
          const next = draftRef.current;
+         landing.current = next && { id: current.id, side: current.side };
          drag.current = null;
          draftRef.current = null;
          setDraft(null);
@@ -439,7 +477,7 @@ export function Timeline({
    // Memoized so playback does not re-render the clips.
    const track = useMemo(
       () => (
-         <div className="timeline-track">
+         <div className="timeline-track" data-carved={presence.carved || undefined}>
             <div className="excluded-track" />
             {presence.seams.map((seam) => (
                <span
@@ -451,41 +489,54 @@ export function Timeline({
                   onAnimationEnd={() => setPresence((current) => ({ ...current, seams: current.seams.filter((item) => item !== seam) }))}
                />
             ))}
-            {presence.exiting.map(({ clip, index }) => (
-               <div
-                  key={clip.id}
-                  className="clip-range selected leaving"
-                  aria-hidden="true"
-                  style={
-                     {
-                        left: x(clip.start),
-                        width: `${((clip.end - clip.start) / drawn.length) * 100}%`,
-                        "--clip-color": clipColor(clip.color),
-                     } as CSSProperties
-                  }
-                  onAnimationEnd={(event) => {
-                     if (event.animationName === "clip-leave")
-                        setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item.clip.id !== clip.id) }));
-                  }}
-               >
-                  <span className="clip-number">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="clip-sides" />
-                  <span className="trim-handle start" />
-                  <span className="trim-handle end" />
-               </div>
-            ))}
+            {presence.exiting.map((exit) => {
+               const { clip, part } = exit;
+               return (
+                  <div
+                     key={`${clip.id}:${clip.start}`}
+                     className={`clip-range leaving${part ? "" : " selected"}`}
+                     aria-hidden="true"
+                     style={
+                        {
+                           left: x(clip.start),
+                           width: `${((clip.end - clip.start) / drawn.length) * 100}%`,
+                           "--clip-color": clipColor(clip.color),
+                        } as CSSProperties
+                     }
+                     onAnimationEnd={(event) => {
+                        if (event.animationName === "clip-leave")
+                           setPresence((current) => ({ ...current, exiting: current.exiting.filter((item) => item !== exit) }));
+                     }}
+                  >
+                     <span className="clip-sides" />
+                     <span className="trim-handle start">
+                        <span />
+                     </span>
+                     <span className="trim-handle end">
+                        <span />
+                     </span>
+                     {waveform && <LiftedWaveform waveform={waveform} clip={clip} leaving />}
+                  </div>
+               );
+            })}
             {shownClips.map(({ clip, index }) => {
                const draggingHere = dragging?.id === clip.id;
                const displayed = drawnClips[index] ?? clip;
-               const start = draggingHere && dragging!.side === "start" ? drawEdge : displayed.start;
-               const end = draggingHere && dragging!.side === "end" ? drawEdge : displayed.end;
+               const entering = !presence.flashes.has(clip.id) && presence.entering.includes(clip.id);
+               const start = edgeId === clip.id && edgeSide === "start" ? drawEdge : displayed.start;
+               const end = edgeId === clip.id && edgeSide === "end" ? drawEdge : displayed.end;
+               const width = (end - start) * pxPerSecond;
+               const sliver = pxPerSecond > 0 && width < 10;
+               // The middle closes gradually, until the two sides meet at 10px.
+               const middle = clamp((width - 10) / 6, 0, 1);
                return (
                   <div
                      key={clip.id}
                      data-clip-id={clip.id}
-                     data-compact={(end - start) * pxPerSecond < 40}
-                     data-sliver={pxPerSecond > 0 && (end - start) * pxPerSecond < 10}
-                     className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : presence.entering.includes(clip.id) ? " entering" : ""}`}
+                     data-compact={width < 40}
+                     data-sliver={sliver}
+                     data-lifted={draggingHere && dragMoved}
+                     className={`clip-range ${clip.id === visible.selectedId ? "selected" : ""}${presence.flashes.has(clip.id) ? " flash" : entering ? " entering" : ""}`}
                      onAnimationEnd={(event) => {
                         if (event.target !== event.currentTarget || !["clip-flash", "clip-enter"].includes(event.animationName)) return;
                         setPresence((current) => {
@@ -505,19 +556,18 @@ export function Timeline({
                         {
                            left: x(start),
                            width: `${((end - start) / drawn.length) * 100}%`,
-                           "--edge-limit": pxPerSecond > 0 ? `${((end - start) * pxPerSecond) / 3}px` : undefined,
+                           "--edge-limit": pxPerSecond > 0 ? `${Math.max(2, width / (2 + middle))}px` : undefined,
+                           "--edge-radius": pxPerSecond > 0 ? `${3 * middle}px` : undefined,
                            "--clip-color": clipColor(clip.color),
                         } as CSSProperties
                      }
                   >
-                     <span className="clip-number" aria-hidden="true">
-                        {String(index + 1).padStart(2, "0")}
-                     </span>
                      <span className="clip-sides" />
+                     {entering && waveform && <LiftedWaveform waveform={waveform} clip={clip} />}
                      {(["start", "end"] as const).map((side) => (
                         <button
                            key={side}
-                           className={`trim-handle ${side}${draggingHere && dragging?.side === side ? " dragging" : ""}${hoveredEdge?.id === clip.id && hoveredEdge.side === side ? " nearby" : ""}${presence.flashes.get(clip.id)?.includes(side) ? " split-edge" : ""}`}
+                           className={`trim-handle ${side}${draggingHere && dragging?.side === side ? " dragging" : ""}${!draggingHere && hoveredEdge?.id === clip.id && hoveredEdge.side === side ? " nearby" : ""}${presence.flashes.get(clip.id)?.includes(side) ? " split-edge" : ""}`}
                            role="slider"
                            data-adjacent={
                               side === "start"
@@ -580,7 +630,7 @@ export function Timeline({
                   from={drawn.start}
                   to={drawn.start + drawn.length}
                   width={viewportWidth}
-                  dragging={dragging}
+                  dragging={edgeId && edgeSide ? { id: edgeId, side: edgeSide } : null}
                   drawEdge={drawEdge}
                   duration={duration}
                />
@@ -607,6 +657,9 @@ export function Timeline({
          onCommit,
          onSeek,
          dragging,
+         dragMoved,
+         edgeId,
+         edgeSide,
          drawEdge,
          keyframes,
          cancel,
@@ -643,7 +696,7 @@ export function Timeline({
                   pressScrub.current = null;
                   scrubbing.current = event.pointerId;
                }
-               if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId) scrubTo(event.clientX);
             }}
             onPointerDown={(event) => {
                if (event.button === 1) {
@@ -658,12 +711,13 @@ export function Timeline({
                event.preventDefault();
                if (globalThis.document.activeElement instanceof HTMLElement) globalThis.document.activeElement.blur();
                pressScrub.current = event.pointerId;
+               landing.current = null;
                event.currentTarget.setPointerCapture(event.pointerId);
-               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               scrubTo(event.clientX);
             }}
             onPointerUp={(event) => {
                // Apply the release position in case the final move was not delivered.
-               if (scrubbing.current === event.pointerId) onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               if (scrubbing.current === event.pointerId) scrubTo(event.clientX);
                release();
                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
             }}
@@ -673,7 +727,7 @@ export function Timeline({
                event.preventDefault();
                if (drag.current || scrubbing.current !== null) return;
                // The menu acts at the playhead, so bring it to the spot that was clicked first.
-               onSeek(scrubTarget(event.clientX), false, false, undefined, pointAt(event.clientX));
+               scrubTo(event.clientX);
                onContextMenu({ x: event.clientX, y: event.clientY });
             }}
             onAuxClick={(event) => {
@@ -714,15 +768,19 @@ export function Timeline({
             )}
             <TimelinePlayhead
                clock={clock}
+               clips={visible.clips}
+               lastFrame={lastFrame}
                duration={duration}
                frameStep={frameStep}
                playing={playing}
                drawnStart={drawnStart}
                drawnLength={drawnLength}
-               dragging={!!dragging}
-               dragBoundary={dragging ? dragDrawTime : null}
-               dragKey={dragging ? `${dragging.id}:${dragging.side}` : null}
+               dragging={!!edge}
+               dragBoundary={edge ? dragDrawTime : null}
+               dragKey={edge ? `${edge.id}:${edge.side}` : null}
+               dragSide={edge?.side ?? null}
                dragMoved={dragMoved}
+               pxPerSecond={pxPerSecond}
                scrubbingRef={scrubbing}
                dragRef={drag}
             />
@@ -748,20 +806,25 @@ export function Timeline({
             {shownClips.flatMap(({ clip }) =>
                (["start", "end"] as const).map((side) => {
                   const held = dragging?.id === clip.id && dragging.side === side;
-                  const point = held ? drawEdge : clip[side];
+                  const start = edgeId === clip.id && edgeSide === "start" ? drawEdge : clip.start;
+                  const end = edgeId === clip.id && edgeSide === "end" ? drawEdge : clip.end;
+                  const point = side === "start" ? start : end;
                   const onScreen = point >= drawn.start && point <= drawn.start + drawn.length;
                   const active = onScreen && (held || (!dragging && hoveredEdge?.id === clip.id && hoveredEdge.side === side));
                   // Direction cues fade in as the clip shrinks from 28px to 16px, where its handles start to touch.
-                  const width =
-                     ((dragging?.id === clip.id && dragging.side === "start" ? drawEdge : clip.start) -
-                        (dragging?.id === clip.id && dragging.side === "end" ? drawEdge : clip.end)) *
-                     -pxPerSecond;
+                  const width = (end - start) * pxPerSecond;
                   const cap = clamp((28 - width) / 12, 0, 1);
                   return (
                      <span
                         key={`${clip.id}:${side}`}
                         className={`handle-direction ${side}${active ? " active" : ""}`}
-                        style={{ left: x(point), "--clip-color": clipColor(clip.color), "--direction-cap": cap } as CSSProperties}
+                        style={
+                           {
+                              left: side === "start" ? x(start) : `max(${x(end)}, ${x(start)} + 2px)`,
+                              "--clip-color": clipColor(clip.color),
+                              "--direction-cap": cap,
+                           } as CSSProperties
+                        }
                      >
                         <FontAwesomeIcon icon={side === "start" ? faCaretLeft : faCaretRight} />
                      </span>

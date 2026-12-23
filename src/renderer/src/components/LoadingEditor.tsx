@@ -123,7 +123,7 @@ export function LoadingEditor({
                   </div>
                   <div className="timeline-track">
                      <div className="excluded-track" />
-                     {clips.map((clip, position) => (
+                     {clips.map((clip) => (
                         <div
                            key={clip.id}
                            className={`clip-range${clip.id === selectedId ? " selected" : ""}`}
@@ -135,7 +135,6 @@ export function LoadingEditor({
                               } as CSSProperties
                            }
                         >
-                           <span className="clip-number">{String(position + 1).padStart(2, "0")}</span>
                            <span className="clip-sides" />
                            <span className="trim-handle start" />
                            <span className="trim-handle end" />
@@ -160,6 +159,7 @@ export function LoadingEditor({
                      clip={{ number: index + 1, color: clipColor(selected.color) }}
                      total={clips.length}
                      longest={formatTime(duration ?? 0)}
+                     range={selected}
                      start={<input value={time(selected.start)} readOnly tabIndex={-1} />}
                      end={<input value={time(selected.end)} readOnly tabIndex={-1} />}
                      length={whole ? unknownTime : formatTime(selected.end - selected.start)}

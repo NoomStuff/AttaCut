@@ -86,7 +86,7 @@ test("scene detection splits all scenes in one undoable edit and the outro can b
    const page = await app.firstWindow();
    await waitForVideo(page);
    await configureIpc(app, "source:scenes", { after: "scene-layout" });
-   const ranges = page.locator(".clip-range:not(.exiting)");
+   const ranges = page.locator(".clip-range:not(.leaving)");
    await page.getByRole("button", { name: "Edit", exact: true }).click();
    await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
    const dialog = page.getByRole("dialog", { name: "Auto detect cuts" });
@@ -148,7 +148,7 @@ test("silence and black frames remove parts of clips, with excluded ranges kept"
    const app = await launchApp(profile, gapsFixture);
    const page = await app.firstWindow();
    await waitForVideo(page);
-   const ranges = page.locator(".clip-range:not(.exiting)");
+   const ranges = page.locator(".clip-range:not(.leaving)");
    await page.getByRole("button", { name: "Edit", exact: true }).click();
    await page.getByRole("menuitem", { name: "Auto detect cuts" }).click();
    const dialog = page.getByRole("dialog", { name: "Auto detect cuts" });

@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faMinus, faScissors, faSquare, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faMinus, faScissors, faSquare, faWindowRestore, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { AvailableUpdate } from "../../../shared/types";
 import { AppUpdate } from "./AppUpdate";
 
@@ -18,6 +19,8 @@ export function Titlebar({
    update: AvailableUpdate | null;
    onError: (message: string) => void;
 }) {
+   const [maximized, setMaximized] = useState(false);
+   useEffect(() => window.desktop.onWindowMaximized(setMaximized), []);
    return (
       <div className={`titlebar ${platform === "darwin" ? "mac" : ""}`}>
          <div className="app-mark">
@@ -35,8 +38,8 @@ export function Titlebar({
                <button aria-label="Minimize window" onClick={() => window.desktop.windowAction("minimize")}>
                   <FontAwesomeIcon icon={faMinus} />
                </button>
-               <button aria-label="Maximize window" onClick={() => window.desktop.windowAction("maximize")}>
-                  <FontAwesomeIcon icon={faSquare} />
+               <button aria-label={maximized ? "Restore window" : "Maximize window"} onClick={() => window.desktop.windowAction("maximize")}>
+                  <FontAwesomeIcon icon={maximized ? faWindowRestore : faSquare} />
                </button>
                <button aria-label="Close window" onClick={() => window.desktop.windowAction("close")}>
                   <FontAwesomeIcon icon={faXmark} />

@@ -337,9 +337,12 @@ export function mergeClips(document: EditDocument, index: number): EditDocument 
 /** Interaction memory is independent of selection and survives deletion until the next move/edit. */
 export class ClipPriority {
    private last: Clip | undefined;
+   /** The gap the last move was over. */
+   private gap: { start: number; end: number } | null = null;
    private lastTime: number | null = null;
    private direction: -1 | 0 | 1 = 0;
    remember(clip: Clip | undefined): void {
+      this.gap = null;
       this.last = clip;
    }
    resolve(document: EditDocument, time: number, includeDeleted = true): Clip | undefined {
@@ -349,6 +352,8 @@ export class ClipPriority {
       const remembered = document.clips.find((clip) => clip.id === this.last?.id) ?? (includeDeleted ? this.last : undefined);
       if (remembered && contains(remembered)) return remembered;
       const candidates = document.clips.filter(contains);
+      // The frame nearest to a pointer in a gap can start right on the gap's edge, where its time alone would pick the clip.
+      if (this.gap && time >= this.gap.start - timeEpsilon && time <= this.gap.end + timeEpsilon) return undefined;
       // At a shared boundary the position alone has no winner. A forward seek keeps the earlier
       // clip, a backward seek the later one. Scrubbing usually settles this from the hovered position instead.
       if (candidates.length > 1 && this.direction !== 0) return this.direction > 0 ? candidates[0]! : candidates.at(-1)!;
@@ -359,6 +364,12 @@ export class ClipPriority {
       this.lastTime = time;
       const candidates = document.clips.filter((clip) => time >= clip.start - timeEpsilon && time <= clip.end + timeEpsilon);
       // A clear gap starts a fresh interaction. At an edge, preserve the previous choice.
+      this.gap = candidates.length
+         ? null
+         : {
+              start: document.clips.findLast((clip) => clip.end < time)?.end ?? -Infinity,
+              end: document.clips.find((clip) => clip.start > time)?.start ?? Infinity,
+           };
       if (!candidates.length) this.last = undefined;
       else this.last = this.resolve(document, time);
    }

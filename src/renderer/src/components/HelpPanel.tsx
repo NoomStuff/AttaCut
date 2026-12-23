@@ -134,7 +134,8 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </p>
             <p>
                <strong>Force lossless export</strong>, under Advanced in the export dialog, does this at export time without moving your clips. Each clip starts
-               at the keyframe before your start, so it can run a little longer than you marked, but nothing you selected is cut off.
+               at the keyframe before your start, so it can run a little longer than you marked, but nothing you selected is cut off. If you join clips that are
+               close together, the part between them can come back too.
             </p>
             <p>Either way, the export dialog tells you how much would be encoded again before you start.</p>
          </>
@@ -161,8 +162,8 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <p>Force a lossless export, add a chapter for each clip to a single video, or leave out subtitles and other extra tracks.</p>
             <h3>When AttaCut asks first</h3>
             <p>
-               If a cut needs a large section encoded again, you confirm the quality change first. Replacing an existing file also asks, and replacing the video
-               you opened can't be undone.
+               If a cut needs a large section encoded again, you confirm the quality change first. Replacing a file also asks, and the old file goes to the
+               Recycle Bin or Trash.
             </p>
          </>
       ),

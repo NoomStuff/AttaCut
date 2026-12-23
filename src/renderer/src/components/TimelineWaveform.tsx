@@ -4,6 +4,13 @@ import { clipColor } from "../editor/colors";
 import type { Waveform } from "../lib/waveform";
 import type { WaveformView, WaveformWindow } from "../lib/waveform-renderer";
 
+/** The audio of one clip, drawn inside it so both animate as one. A clip on its way out keeps the picture it had. */
+export function LiftedWaveform({ waveform, clip, leaving = false }: { waveform: Waveform; clip: Clip; leaving?: boolean }) {
+   const canvas = useRef<HTMLCanvasElement>(null);
+   useLayoutEffect(() => waveform.lift(clip, canvas.current!, !leaving), [waveform, clip, leaving]);
+   return <canvas ref={canvas} className="lifted-waveform" aria-hidden="true" />;
+}
+
 // Peak reduction and drawing run in a worker, so React only sends geometry when it changes.
 export function TimelineWaveform({
    waveform,
@@ -61,6 +68,7 @@ export function TimelineWaveform({
          if (end <= start) return [];
          return [
             {
+               id: clip.id,
                from: start,
                to: end,
                left: start * px - first,
@@ -73,7 +81,12 @@ export function TimelineWaveform({
          ];
       }),
    };
-   const place: WaveformWindow = { from, pixelsPerSecond, width, clips: shapes.map(({ from, to }) => ({ from, to, corners: [corner, corner] })) };
+   const place: WaveformWindow = {
+      from,
+      pixelsPerSecond,
+      width,
+      clips: shapes.map(({ clip, from, to }) => ({ id: clip.id, from, to, corners: [corner, corner] })),
+   };
    const latest = useRef({ view, window: place });
    latest.current = { view, window: place };
    useLayoutEffect(() => waveform.attach(container.current!, latest.current.view, latest.current.window), [waveform]);

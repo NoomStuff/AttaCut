@@ -3,6 +3,8 @@ import { readChunks } from "./wire";
 export const audioRate = 48000;
 /** Audio buffered before playback starts, so the first chunk never arrives late. */
 const startSeconds = 0.12;
+/** Starting and stopping mid-sound clicks without a ramp this long. */
+const fadeSeconds = 0.008;
 /** Audio decoded ahead of what plays; the engine waits beyond this. */
 const aheadSeconds = 3;
 
@@ -17,15 +19,18 @@ export class AudioFeed {
    private readonly pending: AudioBuffer[] = [];
    private readonly voices = new Set<AudioBufferSourceNode>();
    private start: number | null = null;
+   /** Samples received, and how many of them are scheduled. */
    private queued = 0;
+   private scheduled = 0;
    private readonly context: AudioContext;
-   private readonly output: AudioNode;
+   private readonly output: GainNode;
    private readonly onChange: () => void;
    private readyWaiters: (() => void)[] = [];
 
    constructor(options: { url: string; context: AudioContext; output: AudioNode; onChange: () => void }) {
       this.context = options.context;
-      this.output = options.output;
+      this.output = options.context.createGain();
+      this.output.connect(options.output);
       this.onChange = options.onChange;
       void this.run(options.url);
    }
@@ -39,6 +44,8 @@ export class AudioFeed {
    /** Plays the first sample at context time `at`. */
    begin(at: number): void {
       this.start = at;
+      this.output.gain.setValueAtTime(0, at);
+      this.output.gain.linearRampToValueAtTime(1, at + fadeSeconds);
       for (const buffer of this.pending.splice(0)) this.schedule(buffer);
    }
 
@@ -49,8 +56,14 @@ export class AudioFeed {
 
    dispose(): void {
       this.abort.abort();
-      for (const voice of this.voices) voice.stop();
+      const { gain } = this.output;
+      const now = this.context.currentTime;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(gain.value, now);
+      gain.linearRampToValueAtTime(0, now + fadeSeconds);
+      for (const voice of this.voices) voice.stop(now + fadeSeconds);
       this.voices.clear();
+      window.setTimeout(() => this.output.disconnect(), 200);
       this.pending.length = 0;
       this.settle();
    }
@@ -64,7 +77,8 @@ export class AudioFeed {
    }
 
    private schedule(buffer: AudioBuffer): void {
-      const at = this.start! + (this.queued - buffer.length) / audioRate;
+      const at = this.start! + this.scheduled / audioRate;
+      this.scheduled += buffer.length;
       const voice = this.context.createBufferSource();
       voice.buffer = buffer;
       voice.connect(this.output);

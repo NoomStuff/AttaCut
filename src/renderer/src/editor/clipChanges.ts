@@ -1,9 +1,18 @@
 import type { Clip } from "../../../shared/types";
 
-/** Classify edits by their kept ranges, including undo/redo of splits and merges. */
-export function clipChanges(previous: Clip[], next: Clip[]) {
+export interface ExitingClip {
+   clip: Clip;
+   /** Only this part of the clip went. The rest of it is still there. */
+   part: boolean;
+}
+
+/**
+ * Classify edits by their kept ranges, including undo/redo of splits and merges. An edit that `carved` parts out of
+ * clips shows those parts leaving. Dragging a handle shortens a clip too, but there the edge itself is the motion.
+ */
+export function clipChanges(previous: Clip[], next: Clip[], carved = false) {
    const entering: string[] = [];
-   const exiting: { clip: Clip; index: number }[] = [];
+   const exiting: ExitingClip[] = [];
    const flashes = new Map<string, ("start" | "end")[]>();
    const seams: { time: number; color: number }[] = [];
    const previousIds = new Set(previous.map((clip) => clip.id));
@@ -22,14 +31,27 @@ export function clipChanges(previous: Clip[], next: Clip[]) {
          }
       }
    }
-   previous.forEach((clip, index) => {
+   previous.forEach((clip) => {
+      const left = carved ? next.filter((item) => contains(clip, item)) : [];
+      let from = clip.start;
+      for (const piece of left) {
+         flashes.set(
+            piece.id,
+            (["start", "end"] as const).filter((side) => piece[side] !== clip[side])
+         );
+         if (piece.start > from) exiting.push({ clip: { ...clip, start: from, end: piece.start }, part: true });
+         from = piece.end;
+      }
+      if (left.length && from < clip.end) exiting.push({ clip: { ...clip, start: from }, part: true });
       if (nextIds.has(clip.id)) return;
       const merged = next.find((item) => contains(item, clip));
-      if (merged) {
+      if (!merged) exiting.push({ clip, part: false });
+      else {
+         flashes.set(merged.id, []);
          for (const time of [clip.start, clip.end]) {
             if (time > merged.start && time < merged.end && !seams.some((seam) => seam.time === time)) seams.push({ time, color: clip.color });
          }
-      } else exiting.push({ clip, index });
+      }
    });
    return { entering, exiting, flashes, seams };
 }

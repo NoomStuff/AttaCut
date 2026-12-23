@@ -36,6 +36,16 @@ describe("applyNamePattern", () => {
    it("sanitizes the source name, which the user did not type", () => {
       expect(applyNamePattern("{source} ({n})", { ...context, source: "game: round?" })).toBe("game_ round_ (2)");
    });
+
+   it("keeps dollar signs and braces in the source name as they are", () => {
+      expect(applyNamePattern("{source} ({n})", { ...context, source: "$$ money $& {n}" })).toBe("$$ money $& {n} (2)");
+   });
+
+   it("shortens a long source name enough to save the file", () => {
+      for (const source of ["猫".repeat(100), "😀".repeat(80), "a".repeat(255)])
+         expect(filenameError(applyNamePattern("{source} {start}-{end}", { ...context, source }), ".webm")).toBeNull();
+      expect(applyNamePattern("{source}", { ...context, source: "😀".repeat(80) })).toBe("😀".repeat(50));
+   });
 });
 
 describe("duplicateNames", () => {

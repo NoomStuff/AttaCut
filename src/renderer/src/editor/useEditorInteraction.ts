@@ -57,6 +57,11 @@ export function useEditorInteraction({
       remember(selectedClip(document));
       dispatch({ type: "commit", document, ...(group ? { group } : {}) });
    };
+   const [carved, setCarved] = useState<EditDocument["clips"] | null>(null);
+   const carve = (document: EditDocument) => {
+      setCarved(document.clips);
+      commit(document);
+   };
    const seek = (time: number, preservePriority = false, glide = false, side?: "start" | "end", hover?: number) => {
       if (!source) return;
       const target = clamp(time, 0, source.duration);
@@ -121,6 +126,8 @@ export function useEditorInteraction({
       setTrimming,
       remember,
       commit,
+      carve,
+      carved,
       seek,
       currentClip,
       deleteTarget,

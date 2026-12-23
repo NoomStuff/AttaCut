@@ -85,5 +85,6 @@ const api: DesktopApi = {
    onJob: (callback) => listen<ExportJob>(IpcEvents.jobProgress, callback),
    onCommand: (callback) => listen<string>(IpcEvents.command, callback),
    onWindowFullscreen: (callback) => listen<boolean>(IpcEvents.windowFullscreen, callback),
+   onWindowMaximized: (callback) => listen<boolean>(IpcEvents.windowMaximized, callback),
 };
 contextBridge.exposeInMainWorld("desktop", api);

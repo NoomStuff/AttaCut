@@ -69,6 +69,7 @@ export function installMenu(window: BrowserWindow, recent: RecentFile[], onClear
             item("Help", "help"),
             item("Keyboard shortcuts", "shortcuts"),
             { type: "separator" },
+            item("Check for updates", "updates"),
             item("Releases page", "releases"),
             item("About", "about"),
             { type: "separator" },

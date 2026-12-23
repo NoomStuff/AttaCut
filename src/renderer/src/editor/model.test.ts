@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { mergePair, mergeClips, invertClips, canSplit, editorReducer, emptyEditor, insideClip, minClipLength, splitClip, timeEpsilon, trimClip } from "./model";
+import {
+   ClipPriority,
+   mergePair,
+   mergeClips,
+   invertClips,
+   canSplit,
+   editorReducer,
+   emptyEditor,
+   insideClip,
+   minClipLength,
+   splitClip,
+   timeEpsilon,
+   trimClip,
+} from "./model";
 import type { EditDocument } from "./model";
 const source: EditDocument = { clips: [{ id: "a", start: 0, end: 120, color: 0 }], selectedId: "a" };
 describe("source-time editing", () => {
@@ -96,6 +109,26 @@ describe("merge and playhead targeting", () => {
       const state = editorReducer({ ...emptyEditor, document: split }, { type: "commit", document: merged });
       expect(editorReducer(state, { type: "undo" }).document).toEqual(split);
    });
+});
+
+it("stays on what is under the pointer when the nearest frame starts right on the edge", () => {
+   const [before, after] = [
+      { id: "a", start: 0, end: 3, color: 0 },
+      { id: "b", start: 5, end: 9, color: 1 },
+   ];
+   const document: EditDocument = { clips: [before!, after!], selectedId: "a" };
+   const priority = new ClipPriority();
+   const at = (pointer: number, frame: number) => {
+      priority.move(document, pointer);
+      return priority.resolve(document, frame)?.id;
+   };
+   expect(at(3.01, 3)).toBeUndefined();
+   expect(at(4.99, 5)).toBeUndefined();
+   expect(at(2.99, 3)).toBe("a");
+   expect(at(5.01, 5)).toBe("b");
+   // Playback that has since left the gap picks by time again.
+   priority.move(document, 4);
+   expect(priority.resolve(document, 9)?.id).toBe("b");
 });
 
 describe("inverting clips", () => {

@@ -9,6 +9,7 @@ const shown = (notice: Partial<Notice>): ShownNotice => ({ id: ++id, text: `noti
 it("lets only confirmations leave by themselves", () => {
    expect(noticeLifetime(shown({ tone: "info" }))).toBeGreaterThan(0);
    expect(noticeLifetime(shown({ tone: "info", action: { label: "Show", icon: faFolderOpen, run: () => {} } }))).toBeNull();
+   expect(noticeLifetime(shown({ tone: "info", passing: true, action: { label: "Show", icon: faFolderOpen, run: () => {} } }))).toBeGreaterThan(0);
    expect(noticeLifetime(shown({ tone: "warning" }))).toBeNull();
    expect(noticeLifetime(shown({ tone: "error" }))).toBeNull();
 });

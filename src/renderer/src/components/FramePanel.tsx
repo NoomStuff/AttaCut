@@ -17,6 +17,7 @@ export function FramePanel({
    video,
    preferences,
    onPreferences,
+   onSaved,
    onClose,
 }: {
    source: MediaSource;
@@ -25,6 +26,7 @@ export function FramePanel({
    video: VideoPlayer;
    preferences: Preferences;
    onPreferences: (value: Preferences) => void;
+   onSaved: (path: string) => void;
    onClose: () => void;
 }) {
    const [capturedTime, setCapturedTime] = useState<number | null>(null);
@@ -86,8 +88,9 @@ export function FramePanel({
       setBusy(true);
       setError(null);
       try {
-         await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality });
+         const path = await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality });
          onPreferences({ ...preferences, outputDirectory: directory, frameFormat: format, frameQuality: quality });
+         onSaved(path);
          onClose();
       } catch (value) {
          setError(errorText(value));

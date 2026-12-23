@@ -1,9 +1,9 @@
-import { copyFile, constants } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import type { Clip, ExportPlanItem, StreamAssessment, ExportStage, MediaStream } from "../../shared/types.ts";
 import { primaryVideo, secondsAt } from "../../shared/types.ts";
 import { containerFamily, containerRejects, subtitleCodecFor } from "../../shared/export-format.ts";
 import { lowerBound } from "../../shared/sorted";
+import { copyLargeFile } from "../files.ts";
 import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
@@ -47,8 +47,6 @@ export interface CutIntent {
    excludedStreams?: number[];
    /** Never encode anything. Cuts widen to the nearest points that copy cleanly. */
    lossless?: boolean;
-   /** Earliest start a lossless cut may widen to, in seconds, so a combined export never repeats footage. */
-   notBefore?: number;
 }
 export function keepsStream(stream: Pick<MediaStream, "index" | "type">, intent: Pick<CutIntent, "audioTracks" | "excludedStreams">): boolean {
    if (intent.excludedStreams?.includes(stream.index)) return false;
@@ -184,23 +182,17 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const allIntra = isIntraCodec(video.codec) || [...startPackets, ...endPackets].every((packet) => packet.key);
    if (intent.lossless && !allIntra) {
       // Force lossless is a safety net, so it keeps every selected frame: the start widens to
-      // the keyframe before it and the end to the next point the copy can stop cleanly. Only a
-      // neighbour in a combined export can push the start forward instead.
+      // the keyframe before it and the end to the next point the copy can stop cleanly.
       // A keyframe an MP4 edit list hides before the first frame can be decoded from but not copied.
       const shown = (await frameIndex(source, signal)).frames[0] ?? Number.NEGATIVE_INFINITY;
-      const floor = Math.max(shown, intent.notBefore === undefined ? Number.NEGATIVE_INFINITY : await frameAt(source, intent.notBefore, signal));
       const keys = startPackets
-         .filter((packet) => packet.key && packet.pts >= floor)
+         .filter((packet) => packet.key && packet.pts >= shown)
          .map((packet) => packet.pts)
          .sort((a, b) => a - b);
       const widened = keys.filter((time) => time <= start).at(-1) ?? keys.find((time) => time > start);
       const closing = [...cleanEnds(endPackets), end].sort((a, b) => a - b).find((time) => time >= stop) ?? end;
       if (widened === undefined || closing <= widened)
-         return unsupported(
-            startPackets.some((packet) => packet.key && packet.pts <= start && packet.pts >= shown && packet.pts < floor)
-               ? "This clip starts too close to the clip before it to cut without re-encoding. Leave more space between them or turn off Force lossless export."
-               : "No keyframe falls inside this clip, so it cannot be cut without re-encoding. Make it longer or turn off Force lossless export."
-         );
+         return unsupported("No keyframe falls inside this clip, so it cannot be cut without re-encoding. Make it longer or turn off Force lossless export.");
       start = widened;
       stop = closing;
    }
@@ -366,7 +358,8 @@ export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], dest
       await withTemporaryOutput(dirname(destination), ".attacut-", async (temporary) => {
          const output = join(temporary, `output${extension}`);
          options.onStage?.(cuts.some((cut) => cut.method === "boundary") ? "encoding" : "copying");
-         if (copiedFile) await copyFile(readPath(source), output, constants.COPYFILE_EXCL);
+         if (copiedFile)
+            await copyLargeFile(readPath(source), output, { signal: options.signal, onProgress: (fraction) => options.onProgress?.(0.9 * fraction) });
          else
             await core.call("export", exportJob(source, cuts, output, extension, options), {
                signal: options.signal,

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { cutToClips } from "./waveform-cut";
 import type { WaveformBand, WaveformView } from "./waveform-renderer";
 
-const band = (from: number, to: number): WaveformBand => ({ from, to, left: 0, width: 0, corners: [0, 0], color: "white", fadeSeconds: 0 });
+const band = (from: number, to: number): WaveformBand => ({ id: `${from}`, from, to, left: 0, width: 0, corners: [0, 0], color: "white", fadeSeconds: 0 });
 const picture = (...bands: WaveformBand[]): WaveformView => ({ start: 0, pixelsPerSecond: 10, width: 1000, height: 36, bands });
 const window = { from: 0, pixelsPerSecond: 10, width: 1000 };
 const cut = (shown: WaveformBand[], clips: WaveformBand[], view = window) => cutToClips(picture(...shown), { ...view, clips }, 1);

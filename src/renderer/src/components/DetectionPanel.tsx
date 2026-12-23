@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MediaSource } from "../../../shared/media";
 import { formatTime } from "../../../shared/time";
 import { chapterSplitTimes, rangesInClips, removeRanges, splitAtSceneCuts, timeEpsilon, type EditDocument } from "../editor/model";
@@ -92,7 +92,7 @@ function runScan(source: MediaSource, request: Request, requestId: string): Prom
 
 export function DetectionPanel({
    source,
-   document,
+   document: current,
    minimum,
    audio,
    onApply,
@@ -105,6 +105,9 @@ export function DetectionPanel({
    onApply: (document: EditDocument) => void;
    onClose: () => void;
 }) {
+   // While the dialog fades out it keeps showing what was applied, not a scan of the result.
+   const [applied, setApplied] = useState<EditDocument | null>(null);
+   const document = applied ?? current;
    const hasChapters = chapterSplitTimes(source.chapters, source.duration).length > 0;
    const [mode, setMode] = useState<DetectionMode>("scenes");
    const [threshold, setThreshold] = useState<(typeof sensitivityOptions)[number]["value"]>("10");
@@ -171,6 +174,13 @@ export function DetectionPanel({
       }
    }, [document, items, skipped, removing, minimum]);
    const changed = result.document !== document;
+   const ready = !busy && changed && !result.error;
+   const close = useRef<() => void>(null);
+   const apply = () => {
+      setApplied(document);
+      onApply(result.document);
+      close.current!();
+   };
    const text = copy[request.mode];
    const option = (label: string, control: ReactNode, wide = false) => (
       <div className={`field${wide ? " wide" : ""}`}>
@@ -179,7 +189,7 @@ export function DetectionPanel({
       </div>
    );
    return (
-      <Modal title="Auto detect cuts" onClose={onClose} className="modal-small panel-modal detection-modal">
+      <Modal title="Auto detect cuts" close={close} onClose={onClose} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
          <div className="modal-body">
             <SegmentedControl
                label="Detect"
@@ -280,15 +290,7 @@ export function DetectionPanel({
             <span className="detection-selection" role="status">
                {items ? `${items.filter((item) => !skipped.has(item.start)).length} selected` : ""}
             </span>
-            <Button
-               variant="primary"
-               icon={removing ? faEraser : faScissors}
-               disabled={busy || !changed || !!result.error}
-               onClick={() => {
-                  onApply(result.document);
-                  onClose();
-               }}
-            >
+            <Button variant="primary" icon={removing ? faEraser : faScissors} disabled={!ready} onClick={apply}>
                {removing ? "Remove parts" : "Split clips"}
             </Button>
          </div>

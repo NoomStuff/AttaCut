@@ -5,6 +5,7 @@ import type { FrameRequest } from "../../shared/types.ts";
 import { assertSourceUnchanged, frameAt, readPath } from "./probe.ts";
 import type { ProbedSource } from "./probe.ts";
 import { mediaCore } from "./core.ts";
+import { statOrNull } from "../files";
 import { sanitizeName } from "../../shared/filename";
 
 /** Saves the exact frame shown at `request.time`, upright and tone mapped like the player shows it. */
@@ -12,6 +13,7 @@ export async function exportFrame(source: ProbedSource, request: FrameRequest, s
    signal?.throwIfAborted();
    await assertSourceUnchanged(source);
    const directory = resolve(request.directory);
+   if (!(await statOrNull(directory))?.isDirectory()) throw new Error("This folder doesn't exist. Choose another one.");
    return withTemporaryOutput(directory, ".attacut-frame-", async (temporary) => {
       const path = join(temporary, `frame.${request.format}`);
       const pts = (await frameAt(source, Math.min(request.time, source.duration), signal)) + source.clock.origin;

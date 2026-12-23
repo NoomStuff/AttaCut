@@ -35,7 +35,20 @@ export function sanitizeName(value: string): string {
       .replace(/[. ]+$/, "")
       .trim();
    if (!clean || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(clean)) return `clip-${clean || "untitled"}`;
-   return clean.slice(0, 180);
+   return withinBytes(clean, 200);
+}
+
+/** Names are limited in bytes, and one character can take four. Leaves room for what a pattern adds. */
+function withinBytes(value: string, limit: number): string {
+   const encoder = new TextEncoder();
+   let bytes = 0;
+   let end = 0;
+   for (const character of value) {
+      bytes += encoder.encode(character).length;
+      if (bytes > limit) return value.slice(0, end).trimEnd();
+      end += character.length;
+   }
+   return value;
 }
 
 export interface NamePatternContext {
@@ -81,23 +94,27 @@ export const nameTokens: NameToken[] = [
    { token: "{date}", label: "Export date", description: "The day you export, like 2026-10-03" },
 ];
 
+const tokenPattern = /\{(source|n|count|start|end|duration|total|date)\}/g;
+
 export function hasNameToken(pattern: string): boolean {
-   return /\{(?:source|n|count|start|end|duration|total|date)\}/.test(pattern);
+   return pattern.search(tokenPattern) >= 0;
 }
 
 /** Unknown braces pass through so mistakes stay visible. Only the source name is sanitized,
- * since it comes from a file the user did not name for this app. */
+ * since it comes from a file the user did not name for this app. Replaced in one pass, so
+ * braces in the source name stay as they are. */
 export function applyNamePattern(pattern: string, context: NamePatternContext): string {
-   const resolved = pattern
-      .replaceAll("{source}", sanitizeName(context.source))
-      .replaceAll("{n}", String(context.index + 1))
-      .replaceAll("{count}", String(context.count))
-      .replaceAll("{start}", patternTime(context.start))
-      .replaceAll("{end}", patternTime(context.end))
-      .replaceAll("{duration}", patternTime(context.end - context.start))
-      .replaceAll("{total}", patternTime(context.total))
-      .replaceAll("{date}", patternDate(context.date));
-   return normalizeFilename(resolved);
+   const values: Record<string, () => string> = {
+      source: () => sanitizeName(context.source),
+      n: () => String(context.index + 1),
+      count: () => String(context.count),
+      start: () => patternTime(context.start),
+      end: () => patternTime(context.end),
+      duration: () => patternTime(context.end - context.start),
+      total: () => patternTime(context.total),
+      date: () => patternDate(context.date),
+   };
+   return normalizeFilename(pattern.replace(tokenPattern, (_, token: string) => values[token]!()));
 }
 function patternDate(date: Date): string {
    const month = String(date.getMonth() + 1).padStart(2, "0");

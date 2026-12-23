@@ -91,24 +91,11 @@ export class ExportService {
       output: OutputSettings,
       extension: string,
       mode: "separate" | "combined",
-      signal: AbortSignal,
-      notBefore?: number
+      signal: AbortSignal
    ): Promise<CutAnalysis> {
       signal.throwIfAborted();
       const { audioTracks, excludedStreams, lossless } = output;
-      const key = JSON.stringify([
-         source.id,
-         source.size,
-         source.modified,
-         clip.start,
-         clip.end,
-         audioTracks,
-         excludedStreams,
-         lossless,
-         extension,
-         mode,
-         notBefore ?? null,
-      ]);
+      const key = JSON.stringify([source.id, source.size, source.modified, clip.start, clip.end, audioTracks, excludedStreams, lossless, extension, mode]);
       let pending = this.analyses.get(key);
       if (!pending) {
          pending = analyzeCut(source, clip, signal, {
@@ -117,7 +104,6 @@ export class ExportService {
             lossless,
             extension,
             combined: mode === "combined",
-            ...(notBefore === undefined ? {} : { notBefore }),
          }).catch((error: unknown) => {
             if (this.analyses.get(key) === pending) this.analyses.delete(key);
             throw error;
@@ -147,13 +133,23 @@ export class ExportService {
                  unchanged: unchangedOutput(source, output),
                  container: part.container ?? output.container,
               });
-      // Lossless cuts widen, so in one video each cut starts no earlier than the previous one ends.
+      // Lossless cuts widen. When one reaches back into the cut before it, both become one piece with the gap between
+      // them, as starting later would lose selected footage.
       if (settings.mode === "combined" && output.lossless) {
          const results: CutAnalysis[] = [];
+         let joined: (typeof parts)[number] | undefined;
          for (const part of parts) {
             const previous = results.at(-1);
-            const notBefore = previous && previous.method !== "unsupported" ? previous.clip.end : undefined;
-            results.push(await this.cut(source, part.clip, output, extensionFor(part), settings.mode, signal, notBefore));
+            const analyze = (piece: typeof part) => this.cut(source, piece.clip, output, extensionFor(piece), settings.mode, signal);
+            const cut = await analyze(part);
+            const reaches = previous && previous.method !== "unsupported" && cut.method !== "unsupported" && cut.clip.start <= previous.clip.end;
+            if (joined && reaches) {
+               joined = { ...joined, clip: { ...joined.clip, end: part.clip.end } };
+               results[results.length - 1] = await analyze(joined);
+            } else {
+               joined = part;
+               results.push(cut);
+            }
          }
          signal.throwIfAborted();
          return results;
@@ -357,9 +353,9 @@ export class ExportService {
             this.hold?.();
             this.hold = null;
          }
+         job.running = false;
+         this.report(job);
       }
-      job.running = false;
-      this.report(job);
    }
    private async runItems(job: ExportJob, stored: StoredPlan, signal: AbortSignal): Promise<void> {
       // Replacements run last, the source itself after everything else: no other file
