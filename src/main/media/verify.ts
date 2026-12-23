@@ -28,7 +28,7 @@ export async function verifyCut(core: MediaCore, source: ProbedSource, cuts: Cut
    const actual = await probeSource(output, signal, core);
    await verifyStructure(core, source, cuts, actual, options);
    options.onProgress?.(0.94);
-   await verifyFrames(core, source, cuts, actual, signal);
+   await verifyFrames(core, source, cuts, actual, options);
    options.onProgress?.(0.96);
    if (options.lossless) await verifyLosslessPackets(core, source, actual, cuts, options.audioTracks, signal);
 }
@@ -143,7 +143,7 @@ interface FrameCheck {
    encoded: boolean;
 }
 /** Copied frames must match the source bit for bit; encoded frames must keep the picture. */
-async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], actual: ProbedSource, signal?: AbortSignal): Promise<void> {
+async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], actual: ProbedSource, options: CutOptions): Promise<void> {
    const checks: FrameCheck[] = [];
    const clock = source.clock;
    const output = actual.clock;
@@ -169,7 +169,7 @@ async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnal
          outputStream: actual.primaryVideoIndex,
          checks: checks.map((check) => ({ ...check, outputTolerance })),
       },
-      { signal }
+      { signal: options.signal }
    );
    for (const [index, check] of checks.entries()) {
       const outcome = result.checks[index];
@@ -177,13 +177,15 @@ async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnal
          throw new Error(
             check.encoded
                ? "An encoded boundary did not match the selected source frame. No output was published."
-               : "Could not verify a frame at the cut. The partial export was removed."
+               : "Could not verify a frame at the cut. No output was published."
          );
       if (!outcome.match)
          throw new Error(
             check.encoded
                ? "An encoded boundary did not match the selected source frame. No output was published."
-               : "This file's frame dependencies could not be joined without changing copied video. Try a shorter clip. The partial export was removed."
+               : options.lossless && cuts.length > 1
+                 ? "This video's clips can't be joined without re-encoding. Export them as separate clips or turn off Force lossless export. No output was published."
+                 : "This cut would damage the frames after it. Try a nearby cut or turn on Snap to keyframes. No output was published."
          );
    }
 }

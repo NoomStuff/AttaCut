@@ -1,9 +1,9 @@
-import { copyFile, constants } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import type { Clip, ExportPlanItem, StreamAssessment, ExportStage, MediaStream } from "../../shared/types.ts";
 import { primaryVideo, secondsAt } from "../../shared/types.ts";
 import { containerFamily, containerRejects, subtitleCodecFor } from "../../shared/export-format.ts";
 import { lowerBound } from "../../shared/sorted";
+import { copyLargeFile } from "../files.ts";
 import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
@@ -366,7 +366,8 @@ export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], dest
       await withTemporaryOutput(dirname(destination), ".attacut-", async (temporary) => {
          const output = join(temporary, `output${extension}`);
          options.onStage?.(cuts.some((cut) => cut.method === "boundary") ? "encoding" : "copying");
-         if (copiedFile) await copyFile(readPath(source), output, constants.COPYFILE_EXCL);
+         if (copiedFile)
+            await copyLargeFile(readPath(source), output, { signal: options.signal, onProgress: (fraction) => options.onProgress?.(0.9 * fraction) });
          else
             await core.call("export", exportJob(source, cuts, output, extension, options), {
                signal: options.signal,

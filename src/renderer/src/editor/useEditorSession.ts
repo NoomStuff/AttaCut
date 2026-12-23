@@ -228,7 +228,7 @@ export function useEditorSession({
          await leaving;
          if (sequence !== openSequence.current) return;
          const loaded = isProjectPath(path) ? await window.desktop.openProject(path) : null;
-         if (isProjectPath(path) && !loaded) return;
+         if (isProjectPath(path) && !loaded) return visitOpenVideo();
          const media = loaded?.source ?? (await opened!);
          saved = loaded?.session ?? saved;
          if (sequence !== openSequence.current) return;
@@ -291,10 +291,7 @@ export function useEditorSession({
             });
             if (lost) setRestore(lost);
             // A failed step keeps its place in the folder, so the next step skips the broken file. Other failures return to the open video.
-            if (!direction) {
-               setVisiting(sourceRef.current?.path ?? null);
-               if (sourceRef.current) listNeighbors(sourceRef.current.path, false);
-            }
+            if (!direction) visitOpenVideo();
          }
       } finally {
          if (sequence === openSequence.current) {
@@ -335,6 +332,11 @@ export function useEditorSession({
             setNeighbors(null);
          }
       );
+   };
+   /** Puts the folder position back on the open video after another one didn't open. */
+   const visitOpenVideo = () => {
+      setVisiting(sourceRef.current?.path ?? null);
+      if (sourceRef.current) listNeighbors(sourceRef.current.path, false);
    };
    const neighborsRef = useRef(neighbors);
    const steps = useRef(Promise.resolve());

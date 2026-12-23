@@ -34,8 +34,8 @@ function streamLabel(stream: MediaStream, index: number): string {
    return `${kind}${detail ? ` · ${detail}` : ""} (${stream.codec})`;
 }
 
-export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) => void }) {
-   const { source, onClose, onHelp } = props;
+export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: (topic: HelpTab) => void }) {
+   const { source, windows, onClose, onHelp } = props;
    const {
       sourceAudio,
       otherStreams,
@@ -374,6 +374,7 @@ export function ExportPanel(props: ExportOptions & { onHelp?: (topic: HelpTab) =
             <ExportConfirmation
                plan={confirmation}
                mode={mode}
+               trash={windows ? "Recycle Bin" : "Trash"}
                count={selectedCount}
                starting={starting}
                replaceSource={replaceSourceChecked}

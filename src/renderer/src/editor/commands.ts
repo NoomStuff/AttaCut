@@ -45,7 +45,7 @@ export const commandDefinitions = {
    add: { label: "Add clip in gap", bindings: [], group: "Clips" },
    invert: { label: "Invert clips", bindings: [], group: "Clips" },
    undo: { label: "Undo", bindings: ["Mod+Z"], group: "Edit" },
-   redo: { label: "Redo", bindings: ["Mod+Shift+Z"], group: "Edit" },
+   redo: { label: "Redo", bindings: ["Mod+Shift+Z", "Mod+Y"], group: "Edit" },
    fit: { label: "Fit timeline", bindings: ["F", "0"], group: "View" },
    zoomIn: { label: "Zoom in", bindings: ["="], group: "View" },
    zoomOut: { label: "Zoom out", bindings: ["-"], group: "View" },

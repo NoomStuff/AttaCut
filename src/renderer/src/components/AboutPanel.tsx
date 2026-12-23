@@ -1,13 +1,20 @@
+import { useState } from "react";
 import { faHeart, faScissors } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Button, Modal } from "./Controls";
+import { errorText } from "../lib/errors";
 
 const repositoryUrl = "https://github.com/NoomStuff/AttaCut";
-const licenseUrl = "https://opensource.org/licenses/MIT";
+const licenseUrl = `${repositoryUrl}/blob/main/LICENSE`;
 const websiteUrl = "https://noomstuff.com";
 
 export function AboutPanel({ version, onClose }: { version: string; onClose: () => void }) {
-   const open = (url: string) => void window.desktop.openExternal(url).catch(() => {});
+   const [error, setError] = useState("");
+   const attempt = (action: Promise<void>) => {
+      setError("");
+      void action.catch((value: unknown) => setError(errorText(value)));
+   };
+   const open = (url: string) => attempt(window.desktop.openExternal(url));
    return (
       <Modal title="About" onClose={onClose} className="modal-small">
          <div className="modal-body">
@@ -30,10 +37,15 @@ export function AboutPanel({ version, onClose }: { version: string; onClose: () 
                <Button variant="secondary" onClick={() => open(licenseUrl)}>
                   MIT License
                </Button>
-               <Button variant="secondary" onClick={() => void window.desktop.openNotices().catch(() => {})}>
+               <Button variant="secondary" onClick={() => attempt(window.desktop.openNotices())}>
                   Third-party notices
                </Button>
             </div>
+            {error && (
+               <div className="inline-error" role="alert">
+                  {error}
+               </div>
+            )}
          </div>
          <div className="modal-footer about-footer">
             Vibe-coded with <FontAwesomeIcon icon={faHeart} className="about-heart" /> by{" "}

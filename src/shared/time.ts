@@ -10,9 +10,10 @@ export function formatTime(seconds: number, precision = 2): string {
    const secs = (ticks % (60 * factor)) / factor;
    return `${hours ? `${hours}:` : ""}${hours ? String(minutes).padStart(2, "0") : minutes}:${secs.toFixed(precision).padStart(precision ? 3 + precision : 2, "0")}`;
 }
+/** Accepts a comma as the decimal mark, which is what many keyboards' number pads type. */
 export function parseTime(text: string): number | null {
-   const parts = text.trim().split(":");
-   if (parts.length > 3 || parts.some((part) => !/^\d+(\.\d+)?$/.test(part))) return null;
+   const parts = text.trim().replace(",", ".").split(":");
+   if (parts.length > 3 || parts.some((part, index) => !(index < parts.length - 1 ? /^\d+$/ : /^(\d+\.?\d*|\.\d+)$/).test(part))) return null;
    const values = parts.map(Number);
    if (values.slice(1).some((part) => part >= 60)) return null;
    return values.reduce((sum, part) => sum * 60 + part, 0);

@@ -112,4 +112,5 @@ export interface DesktopApi {
    onJob(listener: (job: ExportJob) => void): () => void;
    onCommand(listener: (command: string) => void): () => void;
    onWindowFullscreen(listener: (value: boolean) => void): () => void;
+   onWindowMaximized(listener: (value: boolean) => void): () => void;
 }

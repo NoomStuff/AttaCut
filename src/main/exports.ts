@@ -357,9 +357,9 @@ export class ExportService {
             this.hold?.();
             this.hold = null;
          }
+         job.running = false;
+         this.report(job);
       }
-      job.running = false;
-      this.report(job);
    }
    private async runItems(job: ExportJob, stored: StoredPlan, signal: AbortSignal): Promise<void> {
       // Replacements run last, the source itself after everything else: no other file

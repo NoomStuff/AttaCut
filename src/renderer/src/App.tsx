@@ -230,7 +230,7 @@ export default function App() {
             className={`app-shell ${draggingFile ? "file-over" : ""}`}
             onDragOver={(event) => {
                event.preventDefault();
-               setDraggingFile(true);
+               if (event.dataTransfer.types.includes("Files")) setDraggingFile(true);
             }}
             onDragLeave={(event) => {
                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFile(false);
@@ -329,7 +329,14 @@ export default function App() {
                         }}
                      />
                   ) : (
-                     <EmptyState onImport={() => void choose()} loading={loading} mac={mac} recent={recent} onOpenRecent={(path) => void openPath(path)} />
+                     <EmptyState
+                        onImport={() => void choose()}
+                        loading={loading}
+                        mac={mac}
+                        recent={recent}
+                        onOpenRecent={(path) => void openPath(path)}
+                        onRemoveRecent={(path) => void window.desktop.removeRecentFile(path).catch(notices.error)}
+                     />
                   )}
                   <JobNotifications
                      sourceId={source?.id ?? null}
@@ -439,6 +446,7 @@ export default function App() {
                      onDraft={setExportDraft}
                      source={source}
                      clips={editor.document.clips}
+                     windows={platform === "win32"}
                      preferences={preferences}
                      onPreferences={setPreferences}
                      onClose={closePanel}
@@ -459,6 +467,14 @@ export default function App() {
                      seeker={seeker}
                      preferences={preferences}
                      onPreferences={setPreferences}
+                     onSaved={(path) =>
+                        notices.show({
+                           text: `Saved "${path.replaceAll("\\", "/").split("/").at(-1)}".`,
+                           tone: "info",
+                           passing: true,
+                           action: { label: "Show in folder", icon: faFolderOpen, run: () => void window.desktop.revealOutput(path).catch(notices.error) },
+                        })
+                     }
                      onClose={closePanel}
                   />
                )}

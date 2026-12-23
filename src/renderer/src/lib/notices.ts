@@ -10,6 +10,8 @@ export interface Notice {
    key?: string;
    /** Returns after a newer notice is gone. Notices with an action always do. */
    sticky?: boolean;
+   /** Leaves by itself even with an action, for a confirmation that only offers a shortcut. */
+   passing?: boolean;
    /** Survives opening another video. Notices belong to the open video otherwise. */
    global?: boolean;
 }
@@ -27,7 +29,7 @@ export interface Notices {
 
 const confirmationMs = 6_000;
 
-const lasting = (notice: Notice): boolean => !!notice.sticky || !!notice.action;
+const lasting = (notice: Notice): boolean => !!notice.sticky || (!!notice.action && !notice.passing);
 
 /** Only confirmations leave by themselves. The banner takes space above the video, so a problem that timed out would move the preview and could go unread. */
 export function noticeLifetime(notice: Notice): number | null {

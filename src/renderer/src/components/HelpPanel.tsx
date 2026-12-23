@@ -161,8 +161,8 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <p>Force a lossless export, add a chapter for each clip to a single video, or leave out subtitles and other extra tracks.</p>
             <h3>When AttaCut asks first</h3>
             <p>
-               If a cut needs a large section encoded again, you confirm the quality change first. Replacing an existing file also asks, and replacing the video
-               you opened can't be undone.
+               If a cut needs a large section encoded again, you confirm the quality change first. Replacing a file also asks, and the old file goes to the
+               Recycle Bin or Trash.
             </p>
          </>
       ),

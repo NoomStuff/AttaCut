@@ -227,6 +227,11 @@ async function start(): Promise<void> {
    };
    window.on("enter-full-screen", () => notifyFullscreen(true));
    window.on("leave-full-screen", () => notifyFullscreen(false));
+   const notifyMaximized = (value: boolean) => {
+      if (!window.isDestroyed()) window.webContents.send(IpcEvents.windowMaximized, value);
+   };
+   window.on("maximize", () => notifyMaximized(true));
+   window.on("unmaximize", () => notifyMaximized(false));
    protocol.handle("media", (request) => sourceSession.serve(new URL(request.url), request.signal));
    protocol.handle("app", (request) => {
       const pathname = decodeURIComponent(new URL(request.url).pathname);

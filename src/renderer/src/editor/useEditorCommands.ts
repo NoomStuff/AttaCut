@@ -390,6 +390,7 @@ export function useEditorCommands({
          },
       },
       closeProject: {
+         label: () => (session.project ? commandDefinitions.closeProject.label : "Close video"),
          enabled: () => (!!source || loading) && !savingProject,
          run: () => {
             void confirmProject().then((proceed) => {

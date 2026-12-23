@@ -10,7 +10,7 @@ export function explainExportError(message: string | null): string {
    if (
       !message.includes("\n") &&
       message.length < 300 &&
-      /^(The (original|export|exported|selected)|This (file|cut|selection)|Precise |Choose |Confirm |An (output|encoded)|Some clips|One or more|Cannot access|Could not verify|No video|Trimming |Cutting |Preserving )/i.test(
+      /^(The (original|export|exported|selected)|This (file|cut|selection|video)|Precise |Choose |Confirm |An (output|encoded)|Some clips|One or more|Cannot access|Could not verify|No video|Trimming |Cutting |Preserving )/i.test(
          message
       )
    )

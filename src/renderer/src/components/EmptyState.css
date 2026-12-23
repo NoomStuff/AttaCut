@@ -199,6 +199,10 @@
    .empty-hero {
       margin-bottom: 18px;
    }
+   /* The list matters more than the picture when both don't fit. */
+   .empty-state:has(.recent-videos) .empty-hero {
+      display: none;
+   }
 }
 .recent-videos {
    width: fit-content;
@@ -220,7 +224,32 @@
    padding: 0;
    list-style: none;
 }
-.recent-videos button {
+.recent-videos li {
+   position: relative;
+}
+.recent-remove {
+   position: absolute;
+   top: 0.875rem;
+   right: 0.875rem;
+   width: 1.5rem;
+   height: 1.5rem;
+   display: grid;
+   place-items: center;
+   border-radius: 9999px;
+   background: #000000b3;
+   color: #fff;
+   font-size: var(--font-xs);
+   opacity: 0;
+   transition: opacity var(--fade);
+}
+.recent-videos li:hover .recent-remove,
+.recent-remove:focus-visible {
+   opacity: 1;
+}
+.recent-remove:hover {
+   background: #000;
+}
+.recent-card {
    width: 100%;
    display: grid;
    grid-template-columns: minmax(0, 1fr);
@@ -230,7 +259,7 @@
    font-size: var(--font-sm);
    transition: background-color var(--fade);
 }
-.recent-videos button:hover {
+.recent-card:hover {
    background: var(--desk-hover);
    transition-duration: 0ms;
 }
@@ -306,7 +335,7 @@
 .recent-folder {
    color: var(--faint);
 }
-.recent-videos button[data-missing] {
+.recent-card[data-missing] {
    opacity: 0.55;
    cursor: default;
 }

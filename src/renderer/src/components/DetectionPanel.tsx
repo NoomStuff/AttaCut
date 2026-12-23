@@ -171,6 +171,11 @@ export function DetectionPanel({
       }
    }, [document, items, skipped, removing, minimum]);
    const changed = result.document !== document;
+   const ready = !busy && changed && !result.error;
+   const apply = () => {
+      onApply(result.document);
+      onClose();
+   };
    const text = copy[request.mode];
    const option = (label: string, control: ReactNode, wide = false) => (
       <div className={`field${wide ? " wide" : ""}`}>
@@ -179,7 +184,7 @@ export function DetectionPanel({
       </div>
    );
    return (
-      <Modal title="Auto detect cuts" onClose={onClose} className="modal-small panel-modal detection-modal">
+      <Modal title="Auto detect cuts" onClose={onClose} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
          <div className="modal-body">
             <SegmentedControl
                label="Detect"
@@ -280,15 +285,7 @@ export function DetectionPanel({
             <span className="detection-selection" role="status">
                {items ? `${items.filter((item) => !skipped.has(item.start)).length} selected` : ""}
             </span>
-            <Button
-               variant="primary"
-               icon={removing ? faEraser : faScissors}
-               disabled={busy || !changed || !!result.error}
-               onClick={() => {
-                  onApply(result.document);
-                  onClose();
-               }}
-            >
+            <Button variant="primary" icon={removing ? faEraser : faScissors} disabled={!ready} onClick={apply}>
                {removing ? "Remove parts" : "Split clips"}
             </Button>
          </div>

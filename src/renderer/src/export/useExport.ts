@@ -234,6 +234,8 @@ export function useExport({
       [source.id, directory, effectiveMode, name, output, includedRows]
    );
    const [error, setError] = useState<string | null>(null);
+   // An error describes the request that failed, so any change to it clears the message.
+   useEffect(() => setError(null), [request]);
    const [starting, setStarting] = useState(false);
    const [analysis, setAnalysis] = useState<CutReport[] | null>(null);
    const selectedCount = request.items.length;

@@ -2,7 +2,7 @@ import { useContext } from "react";
 import type { CSSProperties } from "react";
 import { CommandContext, bindingsFor, displayBindings } from "../editor/commands";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faScissors, faFolderOpen, faFilm, faFileLines } from "@fortawesome/free-solid-svg-icons";
+import { faScissors, faFolderOpen, faFilm, faFileLines, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { RecentEntry } from "../../../shared/recent";
 import { formatTime } from "../../../shared/time";
 import { clipColor } from "../editor/colors";
@@ -18,12 +18,14 @@ export function EmptyState({
    mac,
    recent,
    onOpenRecent,
+   onRemoveRecent,
 }: {
    onImport: () => void;
    loading: boolean;
    mac: boolean;
    recent: RecentEntry[];
    onOpenRecent: (path: string) => void;
+   onRemoveRecent: (path: string) => void;
 }) {
    const context = useContext(CommandContext);
    const shortcut = context ? displayBindings(bindingsFor("open", context.overrides), mac) : "";
@@ -72,7 +74,13 @@ export function EmptyState({
                <h2>Recent</h2>
                <ul>
                   {recent.slice(0, 4).map((item) => (
-                     <RecentCard key={item.path} item={item} disabled={loading} onOpen={() => onOpenRecent(item.path)} />
+                     <RecentCard
+                        key={item.path}
+                        item={item}
+                        disabled={loading}
+                        onOpen={() => onOpenRecent(item.path)}
+                        onRemove={() => onRemoveRecent(item.path)}
+                     />
                   ))}
                </ul>
             </section>
@@ -88,12 +96,13 @@ export function EmptyState({
       </div>
    );
 }
-function RecentCard({ item, disabled, onOpen }: { item: RecentEntry; disabled: boolean; onOpen: () => void }) {
+function RecentCard({ item, disabled, onOpen, onRemove }: { item: RecentEntry; disabled: boolean; onOpen: () => void; onRemove: () => void }) {
    const preview = useRecentPreview(item);
    const place = (seconds: number) => `${(100 * seconds) / item.duration}%`;
    return (
       <li>
          <button
+            className="recent-card"
             disabled={disabled || item.missing}
             data-missing={item.missing || undefined}
             onClick={onOpen}
@@ -120,6 +129,9 @@ function RecentCard({ item, disabled, onOpen }: { item: RecentEntry; disabled: b
             </span>
             <span className="recent-name">{item.name}</span>
             <span className="recent-folder">{item.missing ? "Not found" : item.directory.split(/[\\/]/).filter(Boolean).pop()}</span>
+         </button>
+         <button className="recent-remove" aria-label={`Remove ${item.name} from recent files`} title="Remove from recent files" onClick={onRemove}>
+            <FontAwesomeIcon icon={faXmark} />
          </button>
       </li>
    );
