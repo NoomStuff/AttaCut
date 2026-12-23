@@ -620,6 +620,12 @@
    }
 }
 
+/* Waits for the dialog to fade, holding the first moment until then. */
+.timeline-track[data-carved] :is(.clip-range, .trim-handle span) {
+   animation-delay: 120ms !important;
+   animation-fill-mode: both !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
    .clip-range,
    .trim-handle span {

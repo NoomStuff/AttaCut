@@ -92,7 +92,7 @@ function runScan(source: MediaSource, request: Request, requestId: string): Prom
 
 export function DetectionPanel({
    source,
-   document,
+   document: current,
    minimum,
    audio,
    onApply,
@@ -105,6 +105,9 @@ export function DetectionPanel({
    onApply: (document: EditDocument) => void;
    onClose: () => void;
 }) {
+   // While the dialog fades out it keeps showing what was applied, not a scan of the result.
+   const [applied, setApplied] = useState<EditDocument | null>(null);
+   const document = applied ?? current;
    const hasChapters = chapterSplitTimes(source.chapters, source.duration).length > 0;
    const [mode, setMode] = useState<DetectionMode>("scenes");
    const [threshold, setThreshold] = useState<(typeof sensitivityOptions)[number]["value"]>("10");
@@ -172,20 +175,11 @@ export function DetectionPanel({
    }, [document, items, skipped, removing, minimum]);
    const changed = result.document !== document;
    const ready = !busy && changed && !result.error;
-   // Applied once the dialog is gone, so the clips can be seen changing. It reads the latest result, as the video can be edited meanwhile.
    const close = useRef<() => void>(null);
-   const applying = useRef(false);
-   const latest = useRef(result.document);
-   useEffect(() => {
-      latest.current = result.document;
-   }, [result.document]);
    const apply = () => {
-      applying.current = true;
+      setApplied(document);
+      onApply(result.document);
       close.current!();
-   };
-   const closed = () => {
-      if (applying.current) onApply(latest.current);
-      onClose();
    };
    const text = copy[request.mode];
    const option = (label: string, control: ReactNode, wide = false) => (
@@ -195,7 +189,7 @@ export function DetectionPanel({
       </div>
    );
    return (
-      <Modal title="Auto detect cuts" close={close} onClose={closed} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
+      <Modal title="Auto detect cuts" close={close} onClose={onClose} onEnter={() => ready && apply()} className="modal-small panel-modal detection-modal">
          <div className="modal-body">
             <SegmentedControl
                label="Detect"

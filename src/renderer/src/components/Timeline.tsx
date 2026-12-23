@@ -104,6 +104,8 @@ export function Timeline({
       clips: document.clips,
       entering: [] as string[],
       exiting: [] as ExitingClip[],
+      /** A tool made the last change, so its dialog is still fading. */
+      carved: false,
       flashes: new Map<string, ("start" | "end")[]>(),
       seams: [] as { time: number; color: number }[],
       feedback: null as ReturnType<typeof clipChanges> | null,
@@ -111,8 +113,10 @@ export function Timeline({
    if (presence.clips !== document.clips) {
       const kept = new Set(document.clips.map((clip) => clip.id));
       const changes = clipChanges(presence.clips, document.clips, document.clips === carved);
+      const visible = changes.flashes.size + changes.entering.length + changes.exiting.length > 0;
       setPresence({
          clips: document.clips,
+         carved: visible ? document.clips === carved : presence.carved,
          entering: [...new Set([...presence.entering.filter((id) => kept.has(id)), ...changes.entering])],
          flashes: new Map([...presence.flashes].filter(([id]) => kept.has(id)).concat([...changes.flashes])),
          seams: [...presence.seams.filter((seam) => !changes.seams.some((next) => next.time === seam.time)), ...changes.seams],
@@ -459,7 +463,7 @@ export function Timeline({
    // Memoized so playback does not re-render the clips.
    const track = useMemo(
       () => (
-         <div className="timeline-track">
+         <div className="timeline-track" data-carved={presence.carved || undefined}>
             <div className="excluded-track" />
             {presence.seams.map((seam) => (
                <span
