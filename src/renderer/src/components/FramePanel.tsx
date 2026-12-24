@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { VideoPlayer } from "../playback/player";
 import type { MediaSource, Preferences } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
-import { Button, Modal } from "./Controls";
+import { frameTime } from "../lib/frames";
+import { Button, IconButton, Modal } from "./Controls";
 import { errorText } from "../lib/errors";
-import { faCamera } from "@fortawesome/free-solid-svg-icons";
+import { faCamera, faCheck, faChevronLeft, faChevronRight, faClone } from "@fortawesome/free-solid-svg-icons";
 import { OutputDirectoryField } from "./OutputDirectoryField";
+import { rememberDirectory } from "../export/directories";
 import { DropdownSelect } from "./DropdownSelect";
 import type { PlaybackClock } from "../playback/clock";
 import type { PlaybackSeeker } from "../playback/seeker";
@@ -30,7 +32,19 @@ export function FramePanel({
    onClose: () => void;
 }) {
    const [capturedTime, setCapturedTime] = useState<number | null>(null);
-   const [name, setName] = useState("");
+   const [ownName, setOwnName] = useState<string | null>(null);
+   const name = ownName ?? (capturedTime === null ? "" : `${source.name.slice(0, -source.extension.length)}-${formatTime(capturedTime).replaceAll(":", "-")}`);
+   const [round, setRound] = useState(0);
+   const step = (direction: -1 | 1) => {
+      if (capturedTime === null) return;
+      void frameTime(source, capturedTime, direction)
+         .then((time) => {
+            if (time === capturedTime) return;
+            seeker.seek(time);
+            setRound((value) => value + 1);
+         })
+         .catch((value: unknown) => setError(errorText(value)));
+   };
    const thumbnailRef = useRef<HTMLCanvasElement>(null);
    const [thumbnail, setThumbnail] = useState(false);
    const [error, setError] = useState<string | null>(null);
@@ -44,7 +58,7 @@ export function FramePanel({
          captured = true;
          const canvas = thumbnailRef.current;
          if (!canvas) return;
-         const scale = Math.min(1, 320 / video.videoWidth, 180 / video.videoHeight);
+         const scale = Math.min(1, 1200 / video.videoWidth, 675 / video.videoHeight);
          canvas.width = Math.round(video.videoWidth * scale);
          canvas.height = Math.round(video.videoHeight * scale);
          try {
@@ -62,7 +76,6 @@ export function FramePanel({
             if (closed) return;
             time = resolved;
             setCapturedTime(time);
-            setName((name) => name || `${source.name.slice(0, -source.extension.length)}-${formatTime(resolved).replaceAll(":", "-")}`);
             capture();
          })
          .catch((value: unknown) => {
@@ -77,19 +90,55 @@ export function FramePanel({
          video.removeEventListener("seeked", capture);
          video.removeEventListener("loadeddata", capture);
       };
-   }, [video, clock, seeker, source]);
+   }, [video, clock, seeker, source, round]);
    const [directory, setDirectory] = useState(preferences.outputDirectory || source.directory);
    const [format, setFormat] = useState(preferences.frameFormat);
    const [quality, setQuality] = useState(preferences.frameQuality);
    const [busy, setBusy] = useState(false);
+   const keys = useEffectEvent((event: KeyboardEvent) => {
+      const direction = { ",": -1, ".": 1, ArrowLeft: -1, ArrowRight: 1 }[event.key] as -1 | 1 | undefined;
+      if (
+         !direction ||
+         busy ||
+         event.ctrlKey ||
+         event.altKey ||
+         event.metaKey ||
+         (event.target instanceof HTMLElement && event.target.closest("input, [role=option]"))
+      )
+         return;
+      event.preventDefault();
+      step(direction);
+   });
+   useEffect(() => {
+      const listener = (event: KeyboardEvent) => keys(event);
+      window.addEventListener("keydown", listener);
+      return () => window.removeEventListener("keydown", listener);
+   }, []);
    const ready = !busy && capturedTime !== null && !!name.trim() && !!directory.trim();
+   const [copied, setCopied] = useState<number | null>(null);
+   const copy = async () => {
+      if (capturedTime === null) return;
+      setError(null);
+      try {
+         await window.desktop.copyFrame(source.id, capturedTime);
+         setCopied(capturedTime);
+      } catch (value) {
+         setError(errorText(value));
+      }
+   };
    const save = async () => {
       if (capturedTime === null) return;
       setBusy(true);
       setError(null);
       try {
          const path = await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality });
-         onPreferences({ ...preferences, outputDirectory: directory, frameFormat: format, frameQuality: quality });
+         onPreferences({
+            ...preferences,
+            outputDirectory: directory,
+            recentDirectories: rememberDirectory(preferences.recentDirectories, directory, source.directory),
+            frameFormat: format,
+            frameQuality: quality,
+         });
          onSaved(path);
          onClose();
       } catch (value) {
@@ -102,22 +151,37 @@ export function FramePanel({
       <Modal
          title="Export frame"
          closeDisabled={busy}
-         description={capturedTime === null ? "Loading frame…" : formatTime(capturedTime)}
          onClose={() => {
             if (!busy) onClose();
          }}
          onEnter={() => {
             if (ready) void save();
          }}
-         className="modal-small"
+         className="modal-small frame-modal"
       >
          <div className="modal-body frame-body">
+            <div className="frame-stage">
+               <canvas
+                  ref={thumbnailRef}
+                  className="frame-thumbnail"
+                  hidden={!thumbnail}
+                  role="img"
+                  aria-label={capturedTime === null ? "Frame preview" : `Frame at ${formatTime(capturedTime)}`}
+               />
+               <div className="frame-steps">
+                  <IconButton icon={faChevronLeft} label="Previous frame" shortcut="," disabled={busy} onClick={() => step(-1)} />
+                  <time>{capturedTime === null ? "Loading…" : formatTime(capturedTime, 3)}</time>
+                  <IconButton icon={faChevronRight} label="Next frame" shortcut="." disabled={busy} onClick={() => step(1)} />
+               </div>
+            </div>
             <div className="field">
                <label className="field-label" htmlFor="frame-destination">
                   Save to
                </label>
                <OutputDirectoryField
                   id="frame-destination"
+                  sourceDirectory={source.directory}
+                  recent={preferences.recentDirectories}
                   label="Save frame to"
                   value={directory}
                   disabled={busy}
@@ -127,14 +191,7 @@ export function FramePanel({
                   onError={(value) => setError(errorText(value))}
                />
             </div>
-            <div className="frame-preview-row">
-               <canvas
-                  ref={thumbnailRef}
-                  className="frame-thumbnail"
-                  hidden={!thumbnail}
-                  role="img"
-                  aria-label={capturedTime === null ? "Frame preview" : `Frame at ${formatTime(capturedTime)}`}
-               />
+            <div className="frame-output-row">
                <label className="field">
                   <span className="field-label">Filename</span>
                   <input
@@ -142,26 +199,26 @@ export function FramePanel({
                      disabled={busy}
                      value={name}
                      onChange={(event) => {
-                        setName(event.target.value);
+                        setOwnName(event.target.value);
                      }}
                   />
                </label>
-            </div>
-            <div className="field">
-               <span className="field-label">Format</span>
-               <DropdownSelect
-                  label="Image format"
-                  disabled={busy}
-                  options={[
-                     { value: "png", label: "PNG" },
-                     { value: "jpg", label: "JPEG" },
-                  ]}
-                  value={[format]}
-                  onChange={([value]) => {
-                     setFormat(value as "png" | "jpg");
-                  }}
-                  trigger={format === "png" ? "PNG" : "JPEG"}
-               />
+               <div className="field">
+                  <span className="field-label">Format</span>
+                  <DropdownSelect
+                     label="Image format"
+                     disabled={busy}
+                     options={[
+                        { value: "png", label: "PNG" },
+                        { value: "jpg", label: "JPEG" },
+                     ]}
+                     value={[format]}
+                     onChange={([value]) => {
+                        setFormat(value as "png" | "jpg");
+                     }}
+                     trigger={format === "png" ? "PNG" : "JPEG"}
+                  />
+               </div>
             </div>
             {format === "jpg" && (
                <label className="field">
@@ -189,6 +246,14 @@ export function FramePanel({
             )}
          </div>
          <div className="modal-footer">
+            <Button
+               variant="secondary"
+               icon={copied === capturedTime && copied !== null ? faCheck : faClone}
+               disabled={capturedTime === null}
+               onClick={() => void copy()}
+            >
+               {copied === capturedTime && copied !== null ? "Copied" : "Copy"}
+            </Button>
             <Button
                variant="primary"
                icon={faCamera}

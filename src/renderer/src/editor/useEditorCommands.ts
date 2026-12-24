@@ -8,13 +8,14 @@ import { nextKeptTime } from "../playback/ranges";
 import { mergePair, mergeClips, addGap, canSplit, clipGaps, deleteClip, gapAt, invertClips, minClipLength, selectedClip, splitClip } from "./model";
 import type { EditDocument } from "./model";
 import { commandDefinitions, guardCommands, resolvedCommand } from "./commands";
+import { changedRange, changeName } from "./describeChange";
 import { clipTimesCsv, youtubeChapters } from "./clipTimes";
 import type { Commands } from "./commands";
 import type { EditorSession } from "./useEditorSession";
 import type { EditorInteraction } from "./useEditorInteraction";
 import { errorText } from "../lib/errors";
 import { frameTime } from "../lib/frames";
-import { clamp } from "../../../shared/time";
+import { clamp, formatTime } from "../../../shared/time";
 import { holdMs, minimumSkip } from "../playback/feedback";
 
 export type EditorPanel = "export" | "frame" | "scenes" | "settings" | "shortcuts" | "help" | "about" | "report" | "palette" | null;
@@ -120,6 +121,10 @@ export function useEditorCommands({
    // edits keep their own enter and exit cues, since gliding bounds would fight them.
    const sameClipIds = (a: EditDocument, b: EditDocument) =>
       a.clips.length === b.clips.length && a.clips.every((clip, index) => clip.id === b.clips[index]?.id);
+   const showChange = (from: EditDocument, to: EditDocument) => {
+      const range = changedRange(from.clips, to.clips);
+      if (range) view.showClip(range, false);
+   };
    const minimumClipLength = () => minClipLength(frameStep);
    const available = () => !!source && !loading && !trimmingRef.current;
    const warnClipLimit = () => onWarning(`This timeline has reached ${clipLimit.toLocaleString()} clips. Merge or delete a clip before adding another.`);
@@ -256,6 +261,16 @@ export function useEditorCommands({
             view.openPanel("frame");
          },
       },
+      copyFrame: {
+         enabled: available,
+         run: () => {
+            pause();
+            void seeker
+               .captureTime()
+               .then((time) => window.desktop.copyFrame(source!.id, time).then(() => onInfo(`Copied the frame at ${formatTime(time)}.`)))
+               .catch((value: unknown) => showError(errorText(value)));
+         },
+      },
       preview: {
          enabled: () => available() && !!clip,
          run: () => {
@@ -352,19 +367,23 @@ export function useEditorCommands({
       }),
       undo: {
          enabled: () => available() && !!editor.past.length,
+         label: () => (editor.past.length ? `Undo ${changeName(editor.past.at(-1)!.clips, editor.document.clips)}` : commandDefinitions.undo.label),
          run: () => {
             const previous = editor.past.at(-1)!;
             if (sameClipIds(editor.document, previous)) animateTrim();
             remember(selectedClip(previous));
+            showChange(editor.document, previous);
             dispatch({ type: "undo" });
          },
       },
       redo: {
          enabled: () => available() && !!editor.future.length,
+         label: () => (editor.future.length ? `Redo ${changeName(editor.document.clips, editor.future[0]!.clips)}` : commandDefinitions.redo.label),
          run: () => {
             const next = editor.future[0]!;
             if (sameClipIds(editor.document, next)) animateTrim();
             remember(selectedClip(editor.future[0]!));
+            showChange(editor.document, next);
             dispatch({ type: "redo" });
          },
       },

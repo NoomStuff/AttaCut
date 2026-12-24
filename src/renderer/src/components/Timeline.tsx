@@ -1,4 +1,5 @@
-import { constrainViewStart, frameLevelActive, minimumViewLength, quantizeToFrame, restingTime, zoomLength } from "../editor/timelineView";
+import { constrainViewStart, frameLevelActive, heldViewStart, minimumViewLength, quantizeToFrame, restingTime, zoomLength } from "../editor/timelineView";
+import type { OverviewHold } from "../editor/timelineView";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
@@ -12,6 +13,7 @@ import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
 import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
+import { TimelineOverview } from "./TimelineOverview";
 import { TimelinePlayhead } from "./TimelinePlayhead";
 import { LiftedWaveform, TimelineWaveform } from "./TimelineWaveform";
 import { SkimLine } from "../skim/SkimView";
@@ -181,19 +183,21 @@ export function Timeline({
    const scrubbing = useRef<number | null>(null);
    const [panActive, setPanActive] = useState(false);
    const panning = useRef<{ pointerId: number; x: number; start: number; length: number } | null>(null);
+   const overviewHold = useRef<OverviewHold | null>(null);
    const pressScrub = useRef<number | null>(null);
    const latest = useRef({ view, duration, playing });
    const latestDrawn = useRef({ start: 0, length: duration });
    // The loading screen draws the same timeline, so its width gives the first frame the right handles.
    const [viewportWidth, setViewportWidth] = useState(() => window.document.querySelector(".timeline-viewport")?.clientWidth ?? 0);
    const [chipWidth, setChipWidth] = useState(0);
-   // Middle-button panning stays 1:1. Every other view change chases its target.
+   // Middle-button panning stays 1:1 and the overview trails the pointer like a handle does. Every other view change eases to its target.
    const drawn = useTimelineMotion(view, {
       duration,
       playing,
       time: previewTime,
-      pointer: panning.current !== null || drag.current !== null || scrubbing.current !== null,
+      pointer: panning.current !== null || drag.current !== null || scrubbing.current !== null || overviewHold.current !== null,
       immediate: () => panning.current !== null,
+      follow: () => overviewHold.current !== null,
    });
    const { start: drawnStart, length: drawnLength } = drawn;
    latestDrawn.current = drawn;
@@ -247,7 +251,10 @@ export function Timeline({
       setView((current) => {
          const { start, end } = viewRequest;
          if (!viewRequest.zoom) {
-            if (start >= current.start && end <= current.start + current.length) return current;
+            const until = current.start + current.length;
+            if (start >= current.start && end <= until) return current;
+            // A range too long to fit has no better place to scroll to while a part of it shows.
+            if (end - start > current.length && start < until && end > current.start) return current;
             const center = (start + end) / 2;
             return { length: current.length, start: clamp(center - current.length / 2, 0, duration - current.length) };
          }
@@ -264,6 +271,7 @@ export function Timeline({
          const visible = latestDrawn.current;
          const focus = playhead >= visible.start && playhead <= visible.start + visible.length ? playhead : visible.start + visible.length / 2;
          const fraction = (focus - visible.start) / visible.length;
+         if (overviewHold.current) return { length, start: heldViewStart(overviewHold.current, length, duration) };
          return { length, start: constrainViewStart(focus - fraction * length, length, duration, latest.current.playing ? playhead : undefined) };
       });
    }, [zoomRequest, duration, clock, opened]);
@@ -274,7 +282,7 @@ export function Timeline({
    useEffect(() => {
       return clock.subscribe(() => {
          const current = clock.get();
-         if (scrubbing.current !== null || drag.current || panning.current || current === lastPanTime.current) return;
+         if (scrubbing.current !== null || drag.current || panning.current || overviewHold.current || current === lastPanTime.current) return;
          lastPanTime.current = current;
          const { duration: total } = latest.current;
          // Update from the pending view, not the last render, so wheel and zoom updates are kept.
@@ -305,6 +313,8 @@ export function Timeline({
          const element = viewport.current!;
          const { duration: total, playing: running } = latest.current;
          if (event.altKey || event.shiftKey || (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+            // The pointer already moves the view while it holds the overview.
+            if (overviewHold.current) return;
             setView((current) => {
                return {
                   ...current,
@@ -324,11 +334,14 @@ export function Timeline({
                : magnitude >= 60
                  ? Math.sign(delta) * 0.15 * Math.min(magnitude / 100, 3)
                  : Math.sign(delta) * Math.min(magnitude * 0.008, 0.1);
+            const hold = overviewHold.current;
             setView((current) => {
                const length = clamp(current.length * Math.exp(exponent), minimumViewLength(total), total);
                return {
                   length,
-                  start: constrainViewStart(focus - fraction * length, length, total, running ? clock.get() : undefined),
+                  start: hold
+                     ? heldViewStart(hold, length, total)
+                     : constrainViewStart(focus - fraction * length, length, total, running ? clock.get() : undefined),
                };
             });
          }
@@ -832,6 +845,18 @@ export function Timeline({
                })
             )}
          </div>
+         <TimelineOverview
+            clips={visible.clips}
+            clock={clock}
+            duration={duration}
+            start={drawn.start}
+            length={drawn.length}
+            hold={overviewHold}
+            onMove={() => {
+               const hold = overviewHold.current!;
+               setView((current) => ({ ...current, start: heldViewStart(hold, current.length, duration) }));
+            }}
+         />
          <div className="timeline-pan-arrow left" style={{ opacity: drawn.start > 0.001 ? 1 : 0 }}>
             <IconButton
                icon={faChevronLeft}

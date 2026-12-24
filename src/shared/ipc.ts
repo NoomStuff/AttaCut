@@ -40,6 +40,7 @@ interface IpcResponses {
    "waveform:start": Result<"waveformStart">;
    "waveform:cancel": void;
    "frame:export": string;
+   "frame:copy": void;
    "export:plan": Result<"planExport">;
    "export:check-destinations": Result<"checkExportDestinations">;
    "export:analyze": Result<"analyzeExport">;

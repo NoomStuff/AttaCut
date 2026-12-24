@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, ipcMain, net, shell, type BrowserWindow } from "electron";
+import { app, clipboard, ClipboardItem, dialog, ipcMain, net, shell, type BrowserWindow } from "electron";
 import { isPackagedApp } from "./identity.ts";
 import type { IpcTestAdapter } from "./ipc-test-adapter";
 import { appFailure } from "./failure";
@@ -21,7 +21,7 @@ import { withTemporaryOutput } from "./media/transaction";
 import { fileURLToPath } from "node:url";
 import { ipcRequestSchemas } from "../shared/ipc-requests";
 import { IpcEvents, type IpcCalls, type IpcRequest } from "../shared/ipc";
-import { exportFrame } from "./media/frame.ts";
+import { exportFrame, frameImage } from "./media/frame.ts";
 import { videoExtensions } from "./media/formats.ts";
 import { fetchAvailableUpdate, updateEndpoints, type UpdateManager } from "./update-manager.ts";
 import type { SourceSession } from "./source-session.ts";
@@ -382,6 +382,10 @@ export function registerIpc({
       keepPrivate(path, "frame");
       frameOutputs.add(path);
       return path;
+   });
+   handle("frame:copy", async ({ sourceId, time }) => {
+      const png = await frameImage(getSource(sourceId), time, sourceSession.signal);
+      await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
    });
    handle("preferences:save", async (value) => {
       if (closingSnapshot && (await closingSnapshot)) return;

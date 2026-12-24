@@ -73,6 +73,9 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
                   Play runs through the whole recording. The "Play kept clips only" setting skips the gaps, and <Shortcut command="preview" /> plays only the
                   current clip.
                </li>
+               <li>
+                  To jump somewhere, press <Shortcut command="palette" /> and type a time like 1:30, a step like +10, or "clip 3".
+               </li>
                <li>Hold the video to watch at 2× until you let go. Scroll over it to change the volume, or right-click it for more actions.</li>
                <li>
                   Most actions have a shortcut, and you can rebind all of them. Press <Shortcut command="shortcuts" /> to see the list.
@@ -157,6 +160,11 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             </p>
             <p>
                Exporting with the same settings again? Press <Shortcut command="export" />, then <kbd className="keycap">Enter</kbd>.
+            </p>
+            <h3>Saving a frame</h3>
+            <p>
+               <Shortcut command="copyFrame" /> copies the current frame, ready to paste. <Shortcut command="frame" /> saves it as a picture, and lets you step
+               to the exact one first.
             </p>
             <h3>Advanced</h3>
             <p>Force a lossless export, add a chapter for each clip to a single video, or leave out subtitles and other extra tracks.</p>

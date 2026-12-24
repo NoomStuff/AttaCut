@@ -11,6 +11,20 @@ export function constrainViewStart(start: number, length: number, duration: numb
    return clamp(start, minimum, maximum);
 }
 
+/** A press on the overview: where the pointer is along the bar and which point of the frame it holds, both from 0 to 1. */
+export interface OverviewHold {
+   pointer: number;
+   grab: number;
+   /** The narrowest the frame is drawn, as a share of the bar. */
+   minimum: number;
+}
+
+/** Where a view of this length starts so the held point of its frame stays under the pointer. */
+export function heldViewStart({ pointer, grab, minimum }: OverviewHold, length: number, duration: number): number {
+   const share = Math.max(minimum, length / duration);
+   return share < 1 ? clamp((pointer - grab * share) / (1 - share), 0, 1) * (duration - length) : 0;
+}
+
 export function minimumViewLength(duration: number): number {
    return Math.min(0.5, duration);
 }

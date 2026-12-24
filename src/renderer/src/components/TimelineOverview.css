@@ -1,0 +1,57 @@
+.timeline-overview {
+   position: absolute;
+   z-index: 6;
+   inset: auto 0 -5px;
+   height: 14px;
+   cursor: grab;
+   touch-action: none;
+   container-type: inline-size;
+   transition:
+      opacity 160ms ease-out,
+      visibility 160ms;
+}
+.timeline-overview:active {
+   cursor: grabbing;
+}
+.timeline-overview[data-shown="false"] {
+   visibility: hidden;
+   opacity: 0;
+}
+.overview-track {
+   position: absolute;
+   inset: 5px 0;
+   overflow: clip;
+   border-radius: 2px;
+   background: var(--slot);
+}
+.overview-track i {
+   position: absolute;
+   inset-block: 0;
+   min-width: 1px;
+   background: var(--clip-color);
+   opacity: 0.55;
+}
+/* Stays wide enough to grab on a long recording, and its travel shrinks to match so it still ends at both edges. */
+.overview-window {
+   --width: max(var(--minimum), var(--share) * 100cqi);
+   position: absolute;
+   inset-block: 1px;
+   left: calc(var(--progress) * (100cqi - var(--width)));
+   width: var(--width);
+   box-sizing: border-box;
+   border: 1.5px solid var(--text);
+   border-radius: 4px;
+   background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.timeline-overview:hover .overview-window {
+   background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+.overview-playhead {
+   position: absolute;
+   inset-block: 3px;
+   width: 2px;
+   margin-left: -1px;
+   border-radius: 1px;
+   background: var(--accent);
+   pointer-events: none;
+}

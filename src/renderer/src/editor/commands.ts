@@ -9,6 +9,7 @@ export const commandDefinitions = {
    saveProjectAs: { label: "Save project as…", bindings: ["Mod+Shift+S"], group: "File" },
    export: { label: "Export…", bindings: ["Mod+E"], group: "File" },
    frame: { label: "Export frame…", bindings: ["Mod+Shift+E"], group: "File" },
+   copyFrame: { label: "Copy frame", bindings: ["Mod+Shift+C"], group: "File" },
    reveal: { label: "Show in folder", bindings: [], group: "File" },
    closeProject: { label: "Close project", bindings: [], group: "File" },
    quit: { label: "Quit AttaCut", bindings: [], group: "File" },

@@ -2,7 +2,11 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { faFileLines, faFilm, faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
+import { faClock, faFileLines, faFilm, faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
+import type { Clip } from "../../../shared/types";
+import { palettePlaces } from "../editor/palettePlaces";
+import type { TimeContext } from "../editor/timeExpression";
+import { clipColor } from "../editor/colors";
 import type { RecentEntry } from "../../../shared/recent";
 import { CommandContext, bindingFromEvent, bindingsFor, commandDefinitions, commandForBinding, flashCommand, isCommandId } from "../editor/commands";
 import type { CommandId } from "../editor/commands";
@@ -19,6 +23,10 @@ interface PaletteItem extends PaletteEntry {
    checked?: boolean | undefined;
    /** Listed only once something is typed. */
    searchOnly?: boolean;
+   /** Made from what was typed, so it can't be listed as recently used. */
+   typed?: boolean;
+   /** Colors the icon, for a clip. */
+   color?: string | undefined;
    run: () => void;
 }
 
@@ -47,6 +55,15 @@ const keywords: Partial<Record<CommandId, string>> = {
    reset: "defaults",
 };
 
+/** What the palette needs to jump around the open video. */
+interface PaletteTimes {
+   context: Omit<TimeContext, "value">;
+   clips: readonly Clip[];
+   duration: number;
+   /** A clip comes along when it was picked by number, since its start can be another clip's end. */
+   seek: (time: number, clip?: Clip) => void;
+}
+
 /** Commands run most recently come first in an empty palette, for this session. */
 let recentKeys: string[] = [];
 const recentLimit = 4;
@@ -54,8 +71,19 @@ const recentTitle = "Recently used";
 /** Keys that move the selection, and how far. Paging stops at the ends instead of wrapping. */
 const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 };
 
-export function CommandPalette({ recent, onClose }: { recent: { files: RecentEntry[]; open: (path: string) => void }; onClose: () => void }) {
+export function CommandPalette({
+   recent,
+   times: openedAt,
+   onClose,
+}: {
+   recent: { files: RecentEntry[]; open: (path: string) => void };
+   /** Null while no video is open. */
+   times: PaletteTimes | null;
+   onClose: () => void;
+}) {
    const context = useContext(CommandContext)!;
+   // The place and clips stay as they were on opening, so results don't shift while a video plays behind.
+   const [times] = useState(openedAt);
    // A snapshot of what is available when the palette opens. Running a command still rechecks it.
    const [items] = useState(() => {
       const seen = new Set<string>();
@@ -95,7 +123,23 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
    const [active, setActive] = useState(0);
    // An empty query lists commands in titled sections. A search lists matches by score.
    const sections = useMemo(() => {
-      if (query.trim()) return [{ title: null, matches: searchPalette(items, query) }];
+      if (query.trim()) {
+         const places = times ? palettePlaces(query, times.context, times.clips, times.duration) : [];
+         const typed = places.map(({ clip, time, ...place }): PaletteMatch<PaletteItem> => ({
+            entry: {
+               ...place,
+               keywords: "",
+               icon: clip ? faFilm : faClock,
+               color: clip && clipColor(clip.color),
+               bindings: [],
+               searchOnly: true,
+               typed: true,
+               run: () => times!.seek(time, clip),
+            },
+            highlight: [],
+         }));
+         return [{ title: null, matches: [...typed, ...searchPalette(items, query)] }];
+      }
       const grouped = new Map<string, PaletteMatch<PaletteItem>[]>();
       for (const entry of items) {
          if (entry.searchOnly) continue;
@@ -103,7 +147,7 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
          grouped.set(title, [...(grouped.get(title) ?? []), { entry, highlight: [] }]);
       }
       return [...grouped].map(([title, matches]) => ({ title, matches }));
-   }, [items, query]);
+   }, [items, times, query]);
    const results = useMemo(() => sections.flatMap((section) => section.matches), [sections]);
    const dialog = useRef<HTMLDialogElement>(null);
    const input = useRef<HTMLInputElement>(null);
@@ -136,7 +180,7 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
    };
    const choose = (item: PaletteItem | undefined) => {
       if (!item) return;
-      recentKeys = [item.key, ...recentKeys.filter((key) => key !== item.key)].slice(0, recentLimit);
+      if (!item.typed) recentKeys = [item.key, ...recentKeys.filter((key) => key !== item.key)].slice(0, recentLimit);
       close(() => {
          if (isCommandId(item.key)) flashCommand(context.commands, item.key);
          item.run();
@@ -181,7 +225,7 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
                aria-controls={listId}
                aria-activedescendant={results[active] ? optionId(active) : undefined}
                aria-autocomplete="list"
-               placeholder="Search commands and recent files"
+               placeholder={times ? "Search commands, or type a time like 1:30 or +10" : "Search commands and recent files"}
                spellCheck={false}
                value={query}
                onChange={(event) => {
@@ -226,7 +270,7 @@ export function CommandPalette({ recent, onClose }: { recent: { files: RecentEnt
                               onPointerMove={() => setActive(position)}
                               onClick={() => choose(entry)}
                            >
-                              <span className="menu-icon" aria-hidden="true">
+                              <span className="menu-icon" aria-hidden="true" style={{ color: entry.color }}>
                                  {entry.icon && <FontAwesomeIcon icon={entry.icon} />}
                               </span>
                               <span className="palette-label">

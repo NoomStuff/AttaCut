@@ -88,6 +88,8 @@ export interface DesktopApi {
    flushStarted(): void;
    onOpenFile(listener: (path: string) => void): () => void;
    exportFrame(request: FrameRequest): Promise<string>;
+   /** Puts the frame at `time` on the clipboard as a picture. */
+   copyFrame(sourceId: string, time: number): Promise<void>;
    planExport(request: PlanRequest): Promise<ExportPlan>;
    checkExportDestinations(request: PlanRequest): Promise<ExportDestinations>;
    analyzeExport(request: AnalyzeRequest): Promise<CutReport[]>;

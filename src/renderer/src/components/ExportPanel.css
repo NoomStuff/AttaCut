@@ -100,8 +100,37 @@
    display: flex;
    gap: 0.5rem;
 }
-.directory-field > input {
+.directory-path {
+   display: flex;
    flex: 1;
+   min-width: 0;
+}
+.directory-path > input {
+   flex: 1;
+   min-width: 0;
+}
+.directory-path:has(.directory-recent) > input {
+   border-top-right-radius: 0;
+   border-bottom-right-radius: 0;
+}
+.directory-recent {
+   flex: none;
+   margin-left: 0.125rem;
+}
+.directory-recent .select-trigger {
+   gap: 0.5rem;
+   height: 100%;
+   min-height: 0;
+   padding: 0 0.75rem;
+   border-radius: 0 var(--radius-control) var(--radius-control) 0;
+   color: var(--muted);
+}
+.directory-recent .select-menu {
+   width: max-content;
+   max-width: 30rem;
+}
+.directory-recent .select-menu button {
+   white-space: nowrap;
 }
 .filename-field {
    display: flex;

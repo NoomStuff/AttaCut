@@ -6,7 +6,7 @@ import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
-import { audioStreams } from "../../shared/media";
+import { audioStreams, primaryVideo } from "../../shared/media";
 import { minClipLength } from "./editor/model";
 import { analysisAudioTrack, resolveAudioSelection } from "./playback/audioSelection";
 import { CommandContext, useCommands } from "./editor/commands";
@@ -63,6 +63,8 @@ export default function App() {
    useIconHover();
    const [exportDraft, setExportDraft] = useState<ExportDraft | null>(null);
    const [panel, setPanel] = useState<EditorPanel>(null);
+   /** A new palette for each opening, so one that is still fading out can't swallow the next. */
+   const [paletteOpening, setPaletteOpening] = useState(0);
    const [helpTab, setHelpTab] = useState<HelpTab>("intro");
    const [exportHelp, setExportHelp] = useState(false);
    const [menu, setMenu] = useState<string | null>(null);
@@ -212,7 +214,10 @@ export default function App() {
             openPanel("help");
          },
          // The palette is a top-layer dialog, so it opens over fullscreen video without leaving it.
-         openPalette: () => setPanel("palette"),
+         openPalette: () => {
+            setPaletteOpening((value) => value + 1);
+            setPanel("palette");
+         },
          checkForUpdates: updates.check,
       },
    });
@@ -422,7 +427,23 @@ export default function App() {
             </main>
             {panel === "palette" && (
                <CommandPalette
+                  key={paletteOpening}
                   recent={{ files: recent.filter((file) => file.path !== (project?.path ?? source?.path)), open: (path) => void openPath(path) }}
+                  times={
+                     source && !loading
+                        ? {
+                             context: {
+                                start: editing.clip?.start ?? 0,
+                                end: editing.clip?.end ?? source.duration,
+                                playhead: clock.getFrame(),
+                                frameRate: primaryVideo(source)?.frameRate || null,
+                             },
+                             clips: editor.document.clips,
+                             duration: source.duration,
+                             seek: (time, clip) => seek(time, false, true, clip && "start", clip && (clip.start + clip.end) / 2),
+                          }
+                        : null
+                  }
                   onClose={closePanel}
                />
             )}

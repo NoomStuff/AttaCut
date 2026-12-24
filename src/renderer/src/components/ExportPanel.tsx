@@ -9,7 +9,7 @@ import { faArrowUpFromBracket, faCircleExclamation, faCircleInfo, faTriangleExcl
 import { AdvancedSection } from "./AdvancedSection";
 import { ExportConfirmation } from "./ExportConfirmation";
 import { WarnedField } from "./FieldWarning";
-import { describeExport } from "../export/describeExport";
+import { describeExport, describeLeftOutAudio } from "../export/describeExport";
 import { OutputDirectoryField } from "./OutputDirectoryField";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Button, Modal, Toggle } from "./Controls";
@@ -87,6 +87,7 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
    } = useExport(props);
    const includedIds = new Set(rows.filter((row) => row.included).map((row) => row.clip.id));
    const checked = analysis?.filter((item) => includedIds.has(item.clip.id)) ?? [];
+   const leftOutAudio = describeLeftOutAudio(sourceAudio.length, audioTracks.length);
    const note =
       analysis && request.items.length > 0
          ? describeExport({
@@ -94,7 +95,7 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
               clips: rows.filter((row) => row.included).map((row) => row.clip),
               reports: checked,
               lossless,
-              allAudio: sourceAudio.every((stream) => audioTracks.includes(stream.index)),
+              leftOutAudio,
            })
          : null;
    const ready = !starting && valid && note?.tone !== "problem";
@@ -161,6 +162,8 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
                         </label>
                         <OutputDirectoryField
                            id="destination"
+                           sourceDirectory={source.directory}
+                           recent={props.preferences.recentDirectories}
                            value={directory}
                            disabled={starting}
                            onChange={setDirectory}
@@ -373,6 +376,7 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
          {confirmation && (
             <ExportConfirmation
                plan={confirmation}
+               leftOutAudio={leftOutAudio}
                mode={mode}
                trash={windows ? "Recycle Bin" : "Trash"}
                count={selectedCount}

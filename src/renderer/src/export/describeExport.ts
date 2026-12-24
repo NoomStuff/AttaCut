@@ -14,19 +14,26 @@ export interface ExportNote {
 const roughly = (seconds: number) => (seconds < 0.1 ? "less than 0.1 seconds" : `~${seconds.toFixed(1)} seconds`);
 const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
+/** Names the audio an export leaves out, or null when it keeps every track. */
+export function describeLeftOutAudio(total: number, kept: number): string | null {
+   if (kept >= total) return null;
+   if (kept === 0) return "The export has no sound.";
+   return `Leaves out ${total - kept} of ${total} audio tracks.`;
+}
+
 /** Tells what an export does to the picture, from the cut reports of its clips. */
 export function describeExport({
    source,
    clips,
    reports,
    lossless,
-   allAudio,
+   leftOutAudio,
 }: {
    source: MediaSource;
    clips: Clip[];
    reports: CutReport[];
    lossless: boolean;
-   allAudio: boolean;
+   leftOutAudio: string | null;
 }): ExportNote {
    const problem = reports.find((report) => report.method === "unsupported");
    if (problem) return { tone: "problem", text: problem.message, changes: "", topic: "export" };
@@ -36,7 +43,11 @@ export function describeExport({
    const encoded = reports.reduce((sum, report) => sum + report.encodedSeconds, 0);
    const [only] = reports;
    const unchanged =
-      reports.length === 1 && only?.method === "copy" && Math.abs(only.clip.start) < 0.001 && Math.abs(only.clip.end - source.duration) < 0.001 && allAudio;
+      reports.length === 1 &&
+      only?.method === "copy" &&
+      Math.abs(only.clip.start) < 0.001 &&
+      Math.abs(only.clip.end - source.duration) < 0.001 &&
+      !leftOutAudio;
    const text = unchanged
       ? "Exporting the video unchanged."
       : widened
@@ -47,8 +58,8 @@ export function describeExport({
    return {
       tone: substantial ? "warning" : "info",
       text,
-      changes: [...(widened ? [widened] : []), ...mediaChanges].join(" "),
-      topic: substantial || mediaChanges.length ? "export" : "lossless",
+      changes: [widened, ...mediaChanges, leftOutAudio].filter(Boolean).join(" "),
+      topic: substantial || mediaChanges.length || leftOutAudio ? "export" : "lossless",
    };
 }
 

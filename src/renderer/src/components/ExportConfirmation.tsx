@@ -46,6 +46,7 @@ function question(plan: ExportPlan, reencodes: boolean, target: string, trash: s
 
 export function ExportConfirmation({
    plan,
+   leftOutAudio,
    mode,
    trash,
    count,
@@ -56,6 +57,7 @@ export function ExportConfirmation({
    onConfirm,
 }: {
    plan: ExportPlan;
+   leftOutAudio: string | null;
    mode: Preferences["exportMode"];
    /** What this system calls the place replaced files go. */
    trash: string;
@@ -82,6 +84,7 @@ export function ExportConfirmation({
             {changes.map((change) => (
                <p key={change}>{change}</p>
             ))}
+            {leftOutAudio && <p>{leftOutAudio}</p>}
             {paths.length > 0 && (
                <div className="export-conflicts">
                   {paths.map((path) => (
