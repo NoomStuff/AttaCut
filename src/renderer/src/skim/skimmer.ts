@@ -9,7 +9,6 @@ import type { FeedMode } from "../playback/videoFeed";
 import { drawUpright, stageShape } from "../playback/stage";
 import type { StageShape } from "../playback/stage";
 import { ExactFrames } from "./exactFrames";
-import { spreadOrder } from "./spreadOrder";
 import { FilmSheet } from "./filmSheet";
 import { readSingleFrames } from "./singleFrames";
 
@@ -32,6 +31,20 @@ interface View {
    start: number;
    end: number;
    width: number;
+}
+
+/** Fills the middle first, then the gaps, so a half-loaded timeline is covered evenly. */
+function spreadOrder(count: number): number[] {
+   const order: number[] = [];
+   const seen = new Set<number>();
+   for (let step = count; step >= 1; step = Math.floor(step / 2)) {
+      for (let index = Math.floor(step / 2); index < count; index += step)
+         if (!seen.has(index)) {
+            seen.add(index);
+            order.push(index);
+         }
+   }
+   return order;
 }
 
 /**

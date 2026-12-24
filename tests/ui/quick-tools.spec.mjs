@@ -12,6 +12,12 @@ async function open(launchApp, profile) {
    await waitForVideo(page);
    return { app, page };
 }
+/** Where the frame in the overview starts, in percent of the whole bar. */
+const overviewStart = (page) =>
+   page.locator(".overview-window").evaluate((element) => {
+      const bar = element.parentElement.getBoundingClientRect();
+      return ((element.getBoundingClientRect().left - bar.left) / bar.width) * 100;
+   });
 async function goTo(page, query) {
    await page.keyboard.press(`${mod}+K`);
    await page.getByRole("combobox", { name: "Search commands" }).fill(query);
@@ -51,7 +57,7 @@ test("undo names the edit and scrolls to it", async ({ launchApp, profile }) => 
    await goTo(page, "0:09");
    await waitForPlaybackTime(page, 9);
    for (let presses = 0; presses < 8; presses++) await page.keyboard.press("=");
-   const windowStart = () => page.locator(".overview-window").evaluate((element) => parseFloat(element.style.left));
+   const windowStart = () => overviewStart(page);
    await expect.poll(windowStart).toBeGreaterThan(30);
    await page.keyboard.press(`${mod}+Z`);
    await expect(undo).toHaveAccessibleName("Undo split");
@@ -68,7 +74,7 @@ test("the overview shows while zoomed in and moves the view, also during playbac
    for (let presses = 0; presses < 5; presses++) await page.keyboard.press("=");
    await expect(overview).toHaveAttribute("data-shown", "true");
    const bar = await overview.boundingBox();
-   const start = () => page.locator(".overview-window").evaluate((element) => parseFloat(element.style.left));
+   const start = () => overviewStart(page);
    await page.keyboard.press("Space");
    await expect.poll(() => page.evaluate(() => document.querySelector(".player-surface").player.paused)).toBe(false);
    await page.mouse.move(bar.x + 10, bar.y + bar.height / 2);
@@ -80,6 +86,28 @@ test("the overview shows while zoomed in and moves the view, also during playbac
    await page.keyboard.press("Space");
    await page.keyboard.press("f");
    await expect(overview).toHaveAttribute("data-shown", "false");
+});
+
+test("zooming while dragging the overview keeps its frame under the pointer", async ({ launchApp, profile }) => {
+   const { page } = await open(launchApp, profile);
+   for (let presses = 0; presses < 5; presses++) await page.keyboard.press("=");
+   await page.waitForTimeout(400);
+   const frame = page.locator(".overview-window");
+   const box = await frame.boundingBox();
+   const bar = await page.locator(".timeline-overview").boundingBox();
+   const x = bar.x + bar.width / 2;
+   const y = bar.y + bar.height / 2;
+   await page.mouse.move(box.x + box.width / 4, y);
+   await page.mouse.down();
+   await page.mouse.move(x, y, { steps: 5 });
+   for (const delta of [-120, -120, 120]) {
+      await page.mouse.wheel(0, delta);
+      await page.waitForTimeout(300);
+      const now = await frame.boundingBox();
+      expect(Math.abs(now.x + now.width / 4 - x)).toBeLessThan(2);
+   }
+   expect((await frame.boundingBox()).width).toBeLessThan(box.width - 5);
+   await page.mouse.up();
 });
 
 test("a frame can be stepped to and copied", async ({ launchApp, profile }) => {
@@ -133,22 +161,4 @@ test("folders exported to are offered again after a restart", async ({ launchApp
    await again.page.getByRole("button", { name: "Recent folders" }).click();
    await again.page.getByRole("option", { name: folder }).click();
    await expect(field).toHaveValue(folder);
-});
-
-test("frames on the timeline are off until turned on, and fill the view", async ({ launchApp, profile }) => {
-   const { page } = await open(launchApp, profile);
-   const viewport = page.locator(".timeline-viewport");
-   const { height } = await viewport.boundingBox();
-   await expect(page.locator(".timeline-frames")).toHaveCount(0);
-   await page.getByRole("button", { name: "Settings", exact: true }).click();
-   await page.getByRole("tab", { name: "Editing" }).click();
-   await page.getByRole("switch", { name: "Frames on the timeline" }).check();
-   await page.keyboard.press("Escape");
-   await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
-   expect((await viewport.boundingBox()).height).toBeGreaterThan(height);
-   const filled = () =>
-      page.locator(".timeline-frames > span").evaluateAll((tiles) => tiles.length > 3 && tiles.every((tile) => tile.querySelector("img")?.naturalWidth > 0));
-   await expect.poll(filled, { timeout: 15000 }).toBe(true);
-   for (let presses = 0; presses < 4; presses++) await page.keyboard.press("=");
-   await expect.poll(filled, { timeout: 15000 }).toBe(true);
 });

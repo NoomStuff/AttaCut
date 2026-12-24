@@ -27,7 +27,6 @@ export const preferencesSchema = z.object({
    recentDirectories: z.array(z.string()).max(recentDirectoryLimit).default([]),
    keptOnly: z.boolean().default(false),
    keepPlaying: z.boolean().default(false),
-   timelineFrames: z.boolean().default(false),
    autoPlay: z.boolean().default(false),
    audioScrub: z.boolean().default(true),
    skimming: z.boolean().default(false),

@@ -13,7 +13,6 @@ export const defaultPreferences: Preferences = {
    recentDirectories: [],
    keptOnly: false,
    keepPlaying: false,
-   timelineFrames: false,
    autoPlay: false,
    audioScrub: true,
    skimming: false,

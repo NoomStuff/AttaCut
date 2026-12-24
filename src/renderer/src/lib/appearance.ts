@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect } from "react";
 import type { Preferences } from "../../../shared/types";
 import { clipColorCount } from "../../../shared/defaults";
 
@@ -12,9 +12,6 @@ export function useAppearance(preferences: Preferences): void {
       system.addEventListener("change", applyTheme);
       return () => system.removeEventListener("change", applyTheme);
    }, [preferences.theme]);
-   useLayoutEffect(() => {
-      document.documentElement.toggleAttribute("data-timeline-frames", preferences.timelineFrames);
-   }, [preferences.timelineFrames]);
    useEffect(() => {
       document.documentElement.style.setProperty("--accent", `var(--clip-${preferences.accent})`);
       for (let index = 0; index < clipColorCount; index++) {

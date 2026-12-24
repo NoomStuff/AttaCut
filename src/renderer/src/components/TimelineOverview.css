@@ -5,6 +5,7 @@
    height: 14px;
    cursor: grab;
    touch-action: none;
+   container-type: inline-size;
    transition:
       opacity 160ms ease-out,
       visibility 160ms;
@@ -30,10 +31,13 @@
    background: var(--clip-color);
    opacity: 0.55;
 }
+/* Stays wide enough to grab on a long recording, and its travel shrinks to match so it still ends at both edges. */
 .overview-window {
+   --width: max(var(--minimum), var(--share) * 100cqi);
    position: absolute;
    inset-block: 1px;
-   min-width: 10px;
+   left: calc(var(--progress) * (100cqi - var(--width)));
+   width: var(--width);
    box-sizing: border-box;
    border: 1.5px solid var(--text);
    border-radius: 4px;

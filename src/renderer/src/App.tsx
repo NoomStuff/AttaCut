@@ -360,8 +360,6 @@ export default function App() {
                   <div ref={dock} className={`editor-dock${trimAnimating ? " trim-animating" : ""}`}>
                      <Timeline
                         key={source.id}
-                        source={source}
-                        frames={preferences.timelineFrames}
                         skimmer={menu ? null : skimmer}
                         previewTime={session.player.getPreviewTime}
                         document={timelineDocument}
