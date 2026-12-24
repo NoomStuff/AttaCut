@@ -161,6 +161,8 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
                         </label>
                         <OutputDirectoryField
                            id="destination"
+                           sourceDirectory={source.directory}
+                           recent={props.preferences.recentDirectories}
                            value={directory}
                            disabled={starting}
                            onChange={setDirectory}

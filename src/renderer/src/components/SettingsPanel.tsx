@@ -10,6 +10,7 @@ import {
    faCloudArrowDown,
    faPlay,
    faBolt,
+   faFilm,
    faForward,
    faArrowPointer,
    faHeadphones,
@@ -157,6 +158,13 @@ export function SettingsPanel({
                         description="Play a short snippet of audio while you scrub or step through a paused video."
                         checked={preferences.audioScrub}
                         onChange={(audioScrub) => onChange({ ...preferences, audioScrub })}
+                     />
+                     <Toggle
+                        icon={faFilm}
+                        label="Frames on the timeline"
+                        description="Show pictures of the video above the clips. The preview gets a little smaller."
+                        checked={preferences.timelineFrames}
+                        onChange={(timelineFrames) => onChange({ ...preferences, timelineFrames })}
                      />
                      <Toggle
                         icon={faArrowPointer}

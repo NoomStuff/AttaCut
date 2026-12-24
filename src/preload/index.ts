@@ -64,6 +64,7 @@ const api: DesktopApi = {
    flushStarted: () => ipcRenderer.send(IpcEvents.flushStarted),
    onOpenFile: (callback) => listen<string>(IpcEvents.openFile, callback),
    exportFrame: (request) => invoke("frame:export", request),
+   copyFrame: (sourceId, time) => invoke("frame:copy", { sourceId, time }),
    planExport: (request) => invoke("export:plan", request),
    checkExportDestinations: (request) => invoke("export:check-destinations", request),
    analyzeExport: (request) => invoke("export:analyze", request),

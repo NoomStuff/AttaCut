@@ -5,7 +5,7 @@ import type { PlaybackClock } from "../playback/clock";
 import { NavDropdown, type RecentMenu } from "./NavDropdown";
 
 const menuSections: Record<string, CommandId[][]> = {
-   File: [["open", "reveal"], ["frame", "export"], ["saveProject", "saveProjectAs", "closeProject"], ["quit"]],
+   File: [["open", "reveal"], ["copyFrame", "frame", "export"], ["saveProject", "saveProjectAs", "closeProject"], ["quit"]],
    Edit: [["undo", "redo"], ["setStart", "setEnd"], ["autoDetectCuts", "invert"], ["settings"]],
    View: [["zoomIn", "zoomOut", "fit", "focusClip"], ["preview"], ["fullscreen"], ["palette", "options"]],
    Help: [["help", "shortcuts", "about"], ["updates", "releases"], ["reportBug", "exportLogs"], ["reset"]],

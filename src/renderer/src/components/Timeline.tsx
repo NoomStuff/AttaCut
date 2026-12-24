@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
 import { clipChanges } from "../editor/clipChanges";
-import type { Clip } from "../../../shared/types";
+import type { Clip, MediaSource } from "../../../shared/types";
 import type { ExitingClip } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
@@ -12,6 +12,8 @@ import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
 import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
+import { TimelineFrames } from "./TimelineFrames";
+import { TimelineOverview } from "./TimelineOverview";
 import { TimelinePlayhead } from "./TimelinePlayhead";
 import { LiftedWaveform, TimelineWaveform } from "./TimelineWaveform";
 import { SkimLine } from "../skim/SkimView";
@@ -24,6 +26,8 @@ import { faCaretLeft, faCaretRight, faChevronLeft, faChevronRight } from "@forta
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 interface TimelineProps {
+   source: MediaSource;
+   frames: boolean;
    skimmer: Skimmer | null;
    document: EditDocument;
    duration: number;
@@ -64,6 +68,8 @@ interface Drag {
 const alwaysDrawn = 100;
 
 export function Timeline({
+   source,
+   frames,
    skimmer,
    document,
    duration,
@@ -181,6 +187,7 @@ export function Timeline({
    const scrubbing = useRef<number | null>(null);
    const [panActive, setPanActive] = useState(false);
    const panning = useRef<{ pointerId: number; x: number; start: number; length: number } | null>(null);
+   const overviewHeld = useRef(false);
    const pressScrub = useRef<number | null>(null);
    const latest = useRef({ view, duration, playing });
    const latestDrawn = useRef({ start: 0, length: duration });
@@ -192,7 +199,7 @@ export function Timeline({
       duration,
       playing,
       time: previewTime,
-      pointer: panning.current !== null || drag.current !== null || scrubbing.current !== null,
+      pointer: panning.current !== null || drag.current !== null || scrubbing.current !== null || overviewHeld.current,
       immediate: () => panning.current !== null,
    });
    const { start: drawnStart, length: drawnLength } = drawn;
@@ -247,7 +254,10 @@ export function Timeline({
       setView((current) => {
          const { start, end } = viewRequest;
          if (!viewRequest.zoom) {
-            if (start >= current.start && end <= current.start + current.length) return current;
+            const until = current.start + current.length;
+            if (start >= current.start && end <= until) return current;
+            // A range too long to fit has no better place to scroll to while a part of it shows.
+            if (end - start > current.length && start < until && end > current.start) return current;
             const center = (start + end) / 2;
             return { length: current.length, start: clamp(center - current.length / 2, 0, duration - current.length) };
          }
@@ -274,7 +284,7 @@ export function Timeline({
    useEffect(() => {
       return clock.subscribe(() => {
          const current = clock.get();
-         if (scrubbing.current !== null || drag.current || panning.current || current === lastPanTime.current) return;
+         if (scrubbing.current !== null || drag.current || panning.current || overviewHeld.current || current === lastPanTime.current) return;
          lastPanTime.current = current;
          const { duration: total } = latest.current;
          // Update from the pending view, not the last render, so wheel and zoom updates are kept.
@@ -754,6 +764,7 @@ export function Timeline({
                   leaveFrom={snapping ? null : (tickExit?.time ?? null)}
                />
             )}
+            {frames && <TimelineFrames source={source} clips={visible.clips} start={drawn.start} length={drawn.length} width={viewportWidth} />}
             {track}
             {skimmer && (
                <SkimLine
@@ -832,6 +843,15 @@ export function Timeline({
                })
             )}
          </div>
+         <TimelineOverview
+            clips={visible.clips}
+            clock={clock}
+            duration={duration}
+            start={drawn.start}
+            length={drawn.length}
+            held={overviewHeld}
+            onStart={(start) => setView((current) => ({ ...current, start }))}
+         />
          <div className="timeline-pan-arrow left" style={{ opacity: drawn.start > 0.001 ? 1 : 0 }}>
             <IconButton
                icon={faChevronLeft}

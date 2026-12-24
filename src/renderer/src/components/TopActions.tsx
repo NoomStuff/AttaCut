@@ -20,8 +20,8 @@ export function TopActions({ commands, clock }: { commands: Commands; clock: Pla
             </Button>
          </div>
          <div className="control-tray">
-            <IconButton icon={faRotateLeft} label="Undo" command="undo" />
-            <IconButton icon={faRotateRight} label="Redo" command="redo" />
+            <IconButton icon={faRotateLeft} label={commands.undo.label?.() ?? "Undo"} command="undo" />
+            <IconButton icon={faRotateRight} label={commands.redo.label?.() ?? "Redo"} command="redo" />
          </div>
          <div className="control-tray export-tray">
             <IconButton command="frame" icon={faCamera} label="Export frame" />

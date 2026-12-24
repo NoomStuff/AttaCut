@@ -5,12 +5,15 @@ export const clipColorCount = 5;
 /** Shared by editing, saving, and export. */
 export const clipLimit = 1000;
 export const undoLimit = 500;
+export const recentDirectoryLimit = 6;
 export const defaultPreferences: Preferences = {
    theme: "dark",
    accent: 0,
    outputDirectory: "",
+   recentDirectories: [],
    keptOnly: false,
    keepPlaying: false,
+   timelineFrames: false,
    autoPlay: false,
    audioScrub: true,
    skimming: false,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clipColorCount } from "./defaults";
+import { recentDirectoryLimit, clipColorCount } from "./defaults";
 const audioSelectionPreferenceSchema = z.object({
    mode: z.enum(["default", "all", "tracks"]).default("default"),
    sourceTrackCount: z.number().int().nonnegative().default(0),
@@ -23,8 +23,11 @@ export const preferencesSchema = z.object({
       .max(clipColorCount - 1)
       .default(0),
    outputDirectory: z.string().default(""),
+   /** Folders exported to before, newest first. */
+   recentDirectories: z.array(z.string()).max(recentDirectoryLimit).default([]),
    keptOnly: z.boolean().default(false),
    keepPlaying: z.boolean().default(false),
+   timelineFrames: z.boolean().default(false),
    autoPlay: z.boolean().default(false),
    audioScrub: z.boolean().default(true),
    skimming: z.boolean().default(false),
