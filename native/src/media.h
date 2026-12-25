@@ -9,6 +9,8 @@
  * Returns NULL after sending an error.
  */
 AVFormatContext *open_source(Request *request, const char *path);
+/** Like open_source for a file that opened before. Reports nothing when it fails. */
+AVFormatContext *reopen_source(Request *request, const char *path);
 /**
  * Like open_source for reading stored packets only. Containers that describe their streams up front skip the probe,
  * which decodes pictures and takes about 100 ms on 1440p H.264.

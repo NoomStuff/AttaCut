@@ -214,6 +214,17 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
          container: ".mkv",
       },
    },
+   {
+      name: "Sound of a second clip near the start of an MKV",
+      source: { container: ".mkv", audio: [{ codec: "flac", late: 0, early: 0 }], timing: "jitter" },
+      cut: {
+         clips: [
+            { first: 0, last: 1, nudge: 0 },
+            { first: 2, last: 3, nudge: 0 },
+         ],
+         combined: true,
+      },
+   },
 ];
 
 const plain: SourceSpec = {

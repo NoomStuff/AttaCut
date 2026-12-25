@@ -72,6 +72,11 @@ static AVFormatContext *open_or_report(Request *request, const char *path, bool 
 
 AVFormatContext *open_source(Request *request, const char *path) { return open_or_report(request, path, false); }
 
+AVFormatContext *reopen_source(Request *request, const char *path) {
+   int error = 0;
+   return open_format(request, path, false, &error);
+}
+
 AVFormatContext *open_packets(Request *request, const char *path) { return open_or_report(request, path, true); }
 
 int primary_video_index(const AVFormatContext *format) {

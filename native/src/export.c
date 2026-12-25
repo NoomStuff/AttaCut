@@ -1092,6 +1092,16 @@ static void allow_seeking(const Export *e) {
    }
 }
 
+/** Back to the start of the file. A seek in Matroska skips the sound stored before the first frame, so that is opened again. */
+static bool rewind_input(Export *e) {
+   if (!strstr(e->input->iformat->name, "matroska")) return seek_start(e->input, e->video);
+   AVFormatContext *again = reopen_source(e->request, json_string(e->args, "path"));
+   if (!again) return seek_start(e->input, e->video);
+   avformat_close_input(&e->input);
+   e->input = again;
+   return true;
+}
+
 /** One pass over a clip's packets, starting `back` ticks before its first keyframe. */
 static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_clip, int64_t back) {
    AVStream *video = e->input->streams[e->video];
@@ -1106,8 +1116,9 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
    allow_seeking(e);
-   /* A seek in Matroska skips the sound stored before the first frame, and a file that was just opened is at its start already. */
-   bool byte_start = from_start && e->reading && seek_start(e->input, e->video);
+   /* A file that was just opened is at its start already. */
+   bool byte_start = from_start && e->reading && rewind_input(e);
+   video = e->input->streams[e->video];
    e->reading = true;
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++)
