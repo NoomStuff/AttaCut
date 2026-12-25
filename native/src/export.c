@@ -690,9 +690,11 @@ static bool setup_streams(Export *e) {
          avcodec_parameters_from_context(stream->codecpar, track->encoder);
          stream->codecpar->codec_tag = 0;
          stream->time_base = track->encoder->time_base;
-      } else if (!e->mp4 && stream->codecpar->codec_id != AV_CODEC_ID_OPUS) {
-         /* The sound a source mutes at its own start is not in the export, so nothing there may be muted. Opus needs its value to decode. */
-         stream->codecpar->initial_padding = 0;
+      } else if (!e->mp4) {
+         /* The sound a source mutes at its own start is not in the export, so only what the codec itself needs to start may be muted. */
+         const AVCodecParameters *p = stream->codecpar;
+         bool opus = p->codec_id == AV_CODEC_ID_OPUS && p->extradata_size >= 12;
+         stream->codecpar->initial_padding = opus ? p->extradata[10] | p->extradata[11] << 8 : 0;
       }
       e->audio_count++;
    }

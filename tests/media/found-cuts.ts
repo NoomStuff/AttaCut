@@ -176,6 +176,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "h264", rate: "24", frames: 62, gop: 12, bframes: 5, openGop: true, fragmented: true, trim: 0.904 },
       cut: { clips: [{ first: 49, last: 50, nudge: 0 }] },
    },
+   {
+      name: "Opus of a trimmed MP4 into MKV",
+      source: { audio: [{ codec: "libopus", late: 0, early: 0 }], trim: 0.645 },
+      cut: { clips: [{ first: 10, last: 40, nudge: 0 }], container: ".mkv" },
+   },
 ];
 
 const plain: SourceSpec = {
