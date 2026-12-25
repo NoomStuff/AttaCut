@@ -7,7 +7,7 @@ import { Button, IconButton, Modal } from "./Controls";
 import { errorText } from "../lib/errors";
 import { faCamera, faCheck, faChevronLeft, faChevronRight, faClone } from "@fortawesome/free-solid-svg-icons";
 import { OutputDirectoryField } from "./OutputDirectoryField";
-import { rememberDirectory } from "../export/directories";
+import { chosenDirectory, rememberDirectory } from "../export/directories";
 import { DropdownSelect } from "./DropdownSelect";
 import type { PlaybackClock } from "../playback/clock";
 import type { PlaybackSeeker } from "../playback/seeker";
@@ -134,7 +134,7 @@ export function FramePanel({
          const path = await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality });
          onPreferences({
             ...preferences,
-            outputDirectory: directory,
+            outputDirectory: chosenDirectory(directory, source.directory),
             recentDirectories: rememberDirectory(preferences.recentDirectories, directory, source.directory),
             frameFormat: format,
             frameQuality: quality,

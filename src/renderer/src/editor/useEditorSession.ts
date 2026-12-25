@@ -425,8 +425,6 @@ export function useEditorSession({
       },
       onJob: (updated) => {
          onJob(updated);
-         if (!updated.running && updated.items.some((item) => item.status === "completed"))
-            setPreferences((current) => ({ ...current, outputDirectory: updated.directory }));
          if (updated.running || !updated.replacesSource || updated.sourceId !== replacingSourceId.current) return;
          replacingSourceId.current = null;
          const current = sourceRef.current;

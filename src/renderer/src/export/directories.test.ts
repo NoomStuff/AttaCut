@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
 import { recentDirectoryLimit } from "../../../shared/defaults";
-import { rememberDirectory } from "./directories";
+import { chosenDirectory, rememberDirectory } from "./directories";
 
+it("lets each video export to its own folder until a different one is chosen", () => {
+   expect(chosenDirectory("D:\\videos\\", "D:\\videos")).toBe("");
+   expect(chosenDirectory("D:\\exports", "D:\\videos")).toBe("D:\\exports");
+});
 it("keeps the newest folder first, once", () => {
    expect(rememberDirectory(["/a", "/b"], "/b/", "/videos")).toEqual(["/b", "/a"]);
    expect(rememberDirectory([], "C:\\", "D:\\videos")).toEqual(["C:\\"]);
