@@ -1035,6 +1035,10 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          AVPacket *copy = av_packet_clone(packet);
          copy->pts += moved - s;
          copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - s;
+         /* A fragmented MP4 stretches the packet before a gap over all of it. */
+         int samples = av_get_audio_frame_duration2(e->output->streams[track->output]->codecpar, copy->size);
+         int rate = e->output->streams[track->output]->codecpar->sample_rate;
+         if (samples > 0 && rate > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, (AVRational){1, rate}, base, AV_ROUND_UP));
          write_packet(e, copy, track->output, base);
          av_packet_free(&copy);
       }

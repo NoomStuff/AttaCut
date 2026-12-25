@@ -197,6 +197,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mkv", audio: [{ codec: "pcm_s16le", late: 0, early: 0 }], timing: "jitter" },
       cut: { clips: [{ first: 0, last: 20, nudge: 0 }] },
    },
+   {
+      name: "A packet stretched over a gap in a fragmented MP4",
+      source: { fragmented: true, frames: 62, gop: 60, audio: [{ codec: "libmp3lame", late: 0.348, early: 0 }] },
+      cut: { clips: [{ first: 0, last: 1, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
