@@ -200,7 +200,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          .sort((a, b) => a - b);
       const widened = keys.filter((time) => time <= start).at(-1) ?? keys.find((time) => time > start);
       const closing = [...cleanEnds(endPackets), end].sort((a, b) => a - b).find((time) => time >= stop) ?? end;
-      if (widened === undefined || closing <= widened)
+      if (widened === undefined || widened >= stop)
          return unsupported("No keyframe falls inside this clip, so it cannot be cut without re-encoding. Make it longer or turn off Force lossless export.");
       start = widened;
       stop = closing;

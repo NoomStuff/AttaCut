@@ -315,7 +315,7 @@ async function writeSource(spec: SourceSpec, folder: string, id: string, path: s
          ...step,
          "-i",
          files[index]!,
-         ...["-map", "0", "-c", "copy"],
+         ...["-map", "0", "-map", "-0:d?", "-c", "copy"],
          ...(index === steps.length - 1 ? muxer : []),
          files[index + 1]!,
       ]);
