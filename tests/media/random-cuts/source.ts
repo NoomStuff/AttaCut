@@ -96,7 +96,7 @@ export function randomSource(random: Random): SourceSpec {
    const steadyClock = steady(container) || !modern;
    const seconds = frames / speed;
    const tracks = random.pick([0, 1, 1, 1, 2, 3]);
-   const sounds = container === ".m4v" ? audioCodecs[".mp4"]!.filter((name) => name !== "libopus") : audioCodecs[container]!;
+   const sounds = container === ".m4v" ? audioCodecs[".mp4"]!.filter((name) => !["libopus", "flac", "flac32"].includes(name)) : audioCodecs[container]!;
    const extra = random.pick(extras[codec] ?? [""]);
    const origin = !steady(container) && random.chance(0.15) ? random.pick([0.5, 3.337, 100]) : 0;
    return {

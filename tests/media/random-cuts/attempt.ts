@@ -27,6 +27,7 @@ export async function openSource(source: Case["source"], { root, hardware }: Set
    const path = "file" in source ? source.file : await buildSource(source, root);
    const reference = await readReference(path, root, !!hardware);
    const probed = await probeSource(path);
+   if (!reference.decoded.pictures.length) throw new Error("The source shows no pictures.");
    const keyTimes = reference.packets.filter((packet) => packet.stream === reference.video.index && packet.key).map((packet) => packet.pts);
    const { pictures } = reference.decoded;
    const keys = keyTimes.map((time) => pictures.findIndex((picture) => Math.abs(picture.time - time) < 0.0005)).filter((index) => index >= 0);

@@ -32,6 +32,8 @@ export interface Packet {
    pts: number;
    duration: number;
    key: boolean;
+   /** Only there to start the decoder, never played. */
+   silent: boolean;
    hash: string;
 }
 export interface Picture {
@@ -63,6 +65,7 @@ export async function packets(path: string): Promise<Packet[]> {
             pts: Number(fields["pts_time"] === "N/A" ? fields["dts_time"] : fields["pts_time"]),
             duration: Number(fields["duration_time"]) || 0,
             key: fields["flags"]!.startsWith("K"),
+            silent: fields["flags"]![1] === "D",
             hash: fields["data_hash"]!,
          };
       });

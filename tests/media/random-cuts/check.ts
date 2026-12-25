@@ -349,7 +349,7 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       for (const copy of copies) {
          const times = allowed.get(copy.hash);
          if (!times) add("audio extra", `Audio ${index + 1} has a packet at ${copy.pts.toFixed(4)}s that was not selected.`);
-         else if (!times.some((time) => Math.abs(copy.pts - time) <= slack))
+         else if (!copy.silent && !times.some((time) => Math.abs(copy.pts - time) <= slack))
             add("audio sync", `Audio ${index + 1} has a packet at ${copy.pts.toFixed(4)}s that belongs at ${times[0]!.toFixed(4)}s.`);
       }
    }
