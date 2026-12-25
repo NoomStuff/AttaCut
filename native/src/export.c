@@ -235,8 +235,8 @@ static void retimer_emit(Export *e) {
    if (!k) r->first_dts = dts;
    r->last_dts = dts;
    packet->dts = dts;
-   /* MP4 adds up lengths in decode order, so there the last packet makes the total right. */
-   if (r->closing && e->mp4 && !r->pending.count) packet->duration = e->total - (dts - r->first_dts);
+   /* MP4 adds up lengths in decode order, so there the last packet makes the total right. It can also be the last one shown. */
+   if (r->closing && e->mp4 && !r->pending.count) packet->duration = e->total - FFMIN(dts - r->first_dts, packet->pts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }

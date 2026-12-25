@@ -69,12 +69,12 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       cut: { clips: [{ first: 10, last: 70, nudge: 0 }], container: ".mp4" },
    },
    {
-      name: "an MP4 whose stated length ends where its last frame starts",
+      name: "An MP4 whose stated length ends where its last frame starts",
       source: { rate: "60", frames: 240, gop: 60, bframes: 3, timing: "dropped" },
       cut: { clips: [{ first: 180, last: 239, nudge: 0 }] },
    },
    {
-      name: "joined clips where the sound starts in the second one",
+      name: "Joined clips where the sound starts in the second one",
       source: { container: ".mkv", audio: [{ codec: "aac", late: 1.2, early: 0 }] },
       cut: {
          clips: [
@@ -83,6 +83,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
          ],
          combined: true,
       },
+   },
+   {
+      name: "The length of an MP4 whose last frame is also the last one stored",
+      source: { codec: "hevc", container: ".mov", frames: 98, gop: 12, bframes: 3, timing: "dropped" },
+      cut: { clips: [{ first: 12, last: 54, nudge: 0 }] },
    },
 ];
 
