@@ -192,6 +192,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "hevc", container: ".mov", rate: "24000/1001", frames: 144, gop: 30, bframes: 3, openGop: true, timing: "dropped", trim: 1.346 },
       cut: { clips: [{ first: 55, last: 118, nudge: 0 }] },
    },
+   {
+      name: "Sound that starts before the first frame of an MKV",
+      source: { container: ".mkv", audio: [{ codec: "pcm_s16le", late: 0, early: 0 }], timing: "jitter" },
+      cut: { clips: [{ first: 0, last: 20, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {

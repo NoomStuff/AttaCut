@@ -180,6 +180,8 @@ struct Export {
    bool mp4;
    bool matroska;
    bool drop_timecode;
+   /** Packets were read, so the start of the file is a seek away. */
+   bool reading;
    int64_t total;
    int64_t done;
    int64_t reported;
@@ -1099,7 +1101,9 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
    allow_seeking(e);
-   bool byte_start = from_start && seek_start(e->input, e->video);
+   /* A seek in Matroska skips the sound stored before the first frame, and a file that was just opened is at its start already. */
+   bool byte_start = from_start && e->reading && seek_start(e->input, e->video);
+   e->reading = true;
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++)
       if (e->audio[i].decoder) {
