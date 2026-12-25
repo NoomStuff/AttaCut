@@ -68,8 +68,8 @@ typedef struct {
    int64_t history[REORDER_LIMIT + 1];  /* the latest presentation times in sorted order */
    int64_t emitted;
    int64_t first_dts, last_dts;
-   /** Only the packets up to the last cut are left, and the source shows another frame there. */
-   bool closing;
+   /** Where the last frame stops being shown, once only the packets up to there are left. */
+   int64_t end;
 } Retimer;
 
 static void heap_push(Retimer *r, int64_t value) {
@@ -246,7 +246,7 @@ static void retimer_emit(Export *e) {
    r->last_dts = dts;
    packet->dts = dts;
    /* MP4 adds up lengths in decode order, so there the last packet makes the total right. It can also be the last one shown. */
-   if (r->closing && e->mp4 && !r->pending.count) packet->duration = e->total - FFMIN(dts - r->first_dts, packet->pts);
+   if (r->end && e->mp4 && !r->pending.count) packet->duration = r->end - FFMIN(dts - r->first_dts, packet->pts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }
@@ -265,9 +265,11 @@ static void retimer_flush(Export *e) {
       AVPacket *packet = pending->items[(pending->head + i) % pending->capacity];
       if (!last || packet->pts > last->pts) last = packet;
    }
-   /* The last frame stays up until the cut, however long that is with an uneven frame rate. */
-   e->retimer.closing = last && e->ends_on_frame;
-   if (e->retimer.closing) last->duration = e->total - last->pts;
+   if (last) {
+      /* The last frame stays up until the cut, however long that is with an uneven frame rate. At the end of the file it keeps its own length. */
+      if (e->ends_on_frame) last->duration = e->total - last->pts;
+      if (last->duration > 0) e->retimer.end = last->pts + last->duration;
+   }
    while (e->retimer.pending.count) retimer_emit(e);
 }
 

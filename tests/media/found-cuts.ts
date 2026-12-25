@@ -187,6 +187,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { frames: 90, gop: 60, bframes: 2, trim: 0.583 },
       cut: { clips: [{ first: 0, last: 90, nudge: 0 }], container: ".mov" },
    },
+   {
+      name: "The last frame of a MOV with reordered and uneven frames",
+      source: { codec: "hevc", container: ".mov", rate: "24000/1001", frames: 144, gop: 30, bframes: 3, openGop: true, timing: "dropped", trim: 1.346 },
+      cut: { clips: [{ first: 55, last: 118, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
