@@ -337,7 +337,8 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       const copies = written.filter((packet) => packet.stream === result.index);
       // MP4 mutes the packet or two it keeps from before the cut, and Opus always needs a few milliseconds to start.
       const muted = Number(result["start_time"]) - (copies[0]?.pts ?? 0);
-      if (!expected.mp4 && stream.codec_name !== "opus" && muted > slack) add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
+      if (copies.length && !expected.mp4 && stream.codec_name !== "opus" && muted > slack)
+         add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
       const places = new Map<string, number[]>();
       for (const copy of copies) places.set(copy.hash, [...(places.get(copy.hash) ?? []), copy.pts]);
       const allowed = new Map<string, number[]>();
@@ -413,8 +414,13 @@ async function cues(path: string): Promise<Cue[]> {
       text: match[3]!,
    }));
 }
+const noText = `MD5:${createHash("md5").update(Buffer.alloc(2)).digest("hex")}`;
 async function compareSubtitles(reference: Reference, output: string, clips: Clip[], add: Add): Promise<void> {
-   const [original, exported] = await Promise.all([cues(reference.path), cues(output)]);
+   const [written, exported] = await Promise.all([cues(reference.path), cues(output)]);
+   // An MP4 edit list can hide captions, which ffmpeg shows anyway. Captions without text only fill the gaps.
+   const stream = ofType(reference.details, "subtitle")[0]!.index;
+   const packets = reference.packets.filter((packet) => packet.stream === stream && packet.hash !== noText);
+   const original = written.filter((_, index) => packets.length !== written.length || !packets[index]!.silent);
    const expected = clips.flatMap((clip) =>
       original
          .map((cue) => ({ text: cue.text, start: Math.max(clip.start, cue.start - reference.origin), end: Math.min(clip.end, cue.end - reference.origin) }))

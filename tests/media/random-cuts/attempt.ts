@@ -35,6 +35,11 @@ export async function openSource(source: Case["source"], { root, hardware }: Set
    const reference = await readReference(path, root, !!hardware);
    const probed = await probeSource(path);
    if (!reference.decoded.pictures.length) throw new Error("The source shows no pictures.");
+   if (
+      new Set(reference.packets.filter((packet) => packet.stream === reference.video.index && !packet.silent).map((packet) => packet.pts)).size <
+      reference.decoded.pictures.length
+   )
+      throw new Error("The source gives several pictures the same time.");
    const keyTimes = reference.packets.filter((packet) => packet.stream === reference.video.index && packet.key).map((packet) => packet.pts);
    const { pictures } = reference.decoded;
    const keys = keyTimes.map((time) => pictures.findIndex((picture) => Math.abs(picture.time - time) < 0.0005)).filter((index) => index >= 0);
