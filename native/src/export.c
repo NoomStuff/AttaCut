@@ -1016,8 +1016,10 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    memset(&held, 0, sizeof held);
    int64_t one_second = av_rescale_q(1, (AVRational){1, 1}, e->video_base);
    int64_t shift = offset - clip->start;
+   /* Captions and telemetry can be stored after the pictures they belong to, a fragment later in a fragmented MP4. */
+   bool trailing = e->subtitle_count || e->data_count;
    while (!e->error[0] && !request_cancelled(e->request)) {
-      bool finished = video_done;
+      bool finished = video_done && !trailing;
       for (int i = 0; i < e->audio_count; i++) finished &= audio_done[i];
       if (finished) break;
       AVPacket *packet = e->packet;
@@ -1027,6 +1029,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
          break;
       }
       int index = packet->stream_index;
+      if (packet->dts != AV_NOPTS_VALUE && av_rescale_q(packet->dts, e->input->streams[index]->time_base, e->video_base) > clip->end + one_second)
+         trailing = false;
       if (index == e->video) {
          bool key = packet->flags & AV_PKT_FLAG_KEY;
          if (key) remember_parameter_sets(e, packet);

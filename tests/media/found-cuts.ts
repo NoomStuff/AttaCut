@@ -52,6 +52,7 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mkv", timing: "pause" },
       cut: { clips: [{ first: 10, last: 45, nudge: 0 }] },
    },
+   { name: "Captions stored after the pictures", source: { fragmented: true, subtitles: true }, cut: { clips: [{ first: 25, last: 50, nudge: 0 }] } },
 ];
 
 const plain: SourceSpec = {
