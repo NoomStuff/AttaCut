@@ -95,6 +95,8 @@ export interface DesktopApi {
    planExport(request: PlanRequest): Promise<ExportPlan>;
    checkExportDestinations(request: PlanRequest): Promise<ExportDestinations>;
    analyzeExport(request: AnalyzeRequest): Promise<CutReport[]>;
+   /** Makes the files ahead of time without saving them. Null throws them away. */
+   prepareExport(request: PlanRequest | null): Promise<void>;
    startExport(planId: string, approval?: ExportApproval): Promise<ExportJob>;
    cancelExport(): Promise<void>;
    retryExport(jobId: string): Promise<ExportJob>;

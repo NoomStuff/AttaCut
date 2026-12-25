@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ExportService } from "./exports.ts";
 import { publishOutput } from "./media/publish.ts";
-import { analyzeCut, exportCuts } from "./media/cut.ts";
+import { analyzeCut, exportCuts, makeCuts } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import type { Clip } from "../shared/types.ts";
 
@@ -22,6 +22,19 @@ vi.mock("./media/cut.ts", () => ({
       await writeFile(temporary, "new export");
       await publishOutput(temporary, destination, options.overwrite, source.path, options.replaceSource);
    }),
+   makeCuts: vi.fn(async (_source: unknown, _cuts: unknown, target: { directory: string }, _options: unknown, finish: (output: string) => Promise<void>) => {
+      const folder = join(target.directory, ".attacut-work");
+      await mkdir(folder);
+      try {
+         await writeFile(join(folder, "output"), "early export");
+         await finish(join(folder, "output"));
+      } finally {
+         await rm(folder, { recursive: true });
+      }
+   }),
+   publishCuts: vi.fn(async (source: ProbedSource, output: string, destination: string, options: { overwrite: boolean; replaceSource: boolean }) =>
+      publishOutput(output, destination, options.overwrite, source.path, options.replaceSource)
+   ),
 }));
 
 const folders: string[] = [];
@@ -151,6 +164,97 @@ describe("export destination confirmation", () => {
       expect(await readFile(source.path, "utf8")).toBe("original");
    });
 });
+describe("exports made while the panel is open", () => {
+   it("saves nothing under its name before Export, then saves the file it already made", async () => {
+      const { directory, source, request, service } = await fixture();
+      await service.prepare(source, request);
+      expect((await readdir(directory)).sort()).toEqual([".attacut-work", "source.mp4"]);
+      const plan = await service.plan(source, request);
+      service.start(plan.id);
+      await service.waitForIdle();
+      expect(service.current?.items[0]?.status).toBe("completed");
+      expect(exportCuts).not.toHaveBeenCalled();
+      expect(await readFile(join(directory, "clip.mp4"), "utf8")).toBe("early export");
+      expect((await readdir(directory)).sort()).toEqual(["clip.mp4", "source.mp4"]);
+   });
+   it("keeps its work when only the name changes", async () => {
+      const { directory, source, request, service } = await fixture();
+      await service.prepare(source, request);
+      const renamed = { ...request, items: [{ ...request.items[0]!, name: "renamed" }] };
+      await service.prepare(source, renamed);
+      expect(makeCuts).toHaveBeenCalledTimes(1);
+      service.start((await service.plan(source, renamed)).id);
+      await service.waitForIdle();
+      expect((await readdir(directory)).sort()).toEqual(["renamed.mp4", "source.mp4"]);
+   });
+   it("exports again when the settings no longer match", async () => {
+      const { directory, source, request, service } = await fixture();
+      await service.prepare(source, request);
+      service.start((await service.plan(source, { ...request, lossless: true })).id);
+      await service.waitForIdle();
+      expect(exportCuts).toHaveBeenCalledTimes(1);
+      expect(await readFile(join(directory, "clip.mp4"), "utf8")).toBe("new export");
+      expect((await readdir(directory)).sort()).toEqual(["clip.mp4", "source.mp4"]);
+   });
+   it("leaves nothing behind when the panel closes", async () => {
+      const { directory, source, request, service } = await fixture();
+      await service.prepare(source, request);
+      service.discardEarly();
+      await service.waitForIdle();
+      expect(await readdir(directory)).toEqual(["source.mp4"]);
+   });
+   it("falls back to the normal export when the early one fails", async () => {
+      const { directory, source, request, service } = await fixture();
+      vi.mocked(makeCuts).mockRejectedValueOnce(new Error("The engine stopped."));
+      await service.prepare(source, request);
+      service.start((await service.plan(source, request)).id);
+      await service.waitForIdle();
+      expect(service.current?.items[0]?.status).toBe("completed");
+      expect(await readFile(join(directory, "clip.mp4"), "utf8")).toBe("new export");
+   });
+   it("still asks before replacing a file", async () => {
+      const { directory, source, request, service } = await fixture();
+      const output = join(directory, "clip.mp4");
+      await writeFile(output, "old export");
+      await service.prepare(source, request);
+      const plan = await service.plan(source, request);
+      expect(() => service.start(plan.id)).toThrow("Confirm replacing");
+      expect(await readFile(output, "utf8")).toBe("old export");
+      service.start(plan.id, { overwrite: true });
+      await service.waitForIdle();
+      expect(await readFile(output, "utf8")).toBe("early export");
+   });
+   it("waits for Export before heavy re-encoding or replacing the source", async () => {
+      const { source, request, service } = await fixture();
+      await service.prepare(source, { ...request, items: [{ ...request.items[0]!, name: "source" }] });
+      vi.mocked(analyzeCut).mockResolvedValueOnce({
+         execution: "trim",
+         clip: request.items[0]!.clip,
+         method: "boundary",
+         encodedSeconds: 20,
+         message: "Re-encoded",
+         spans: [],
+         range: { start: 0, end: 0 },
+      });
+      await service.prepare(source, { ...request, items: [{ name: "clip", clip: { id: "b", color: 0, start: 1, end: 9 } }] });
+      expect(makeCuts).not.toHaveBeenCalled();
+   });
+   it("stops with the export when that is cancelled", async () => {
+      const { directory, source, request, service } = await fixture();
+      vi.mocked(makeCuts).mockImplementationOnce(
+         (_source, _cuts, _target, options) => new Promise((_resolve, reject) => options.signal!.addEventListener("abort", () => reject(new Error("Stopped."))))
+      );
+      void service.prepare(source, request);
+      await vi.waitFor(() => expect(makeCuts).toHaveBeenCalled());
+      service.start((await service.plan(source, request)).id);
+      service.cancel();
+      await service.waitForIdle();
+      expect(service.current?.items[0]?.status).toBe("cancelled");
+      expect(exportCuts).not.toHaveBeenCalled();
+      expect(await readdir(directory)).toEqual(["source.mp4"]);
+   });
+});
+
 describe("output filenames", () => {
    it("rejects names that collide after sanitizing instead of silently adding suffixes", async () => {
       const { source, request, service } = await fixture();

@@ -69,6 +69,7 @@ const api: DesktopApi = {
    planExport: (request) => invoke("export:plan", request),
    checkExportDestinations: (request) => invoke("export:check-destinations", request),
    analyzeExport: (request) => invoke("export:analyze", request),
+   prepareExport: (request) => invoke("export:prepare", request),
    startExport: (id, approval) => invoke("export:start", { id, approval }),
    cancelExport: () => invoke("export:cancel"),
    retryExport: (id) => invoke("export:retry", id),

@@ -153,3 +153,29 @@ test("Enter exports from the panel, but not from a field or past a replace warni
    await page.waitForTimeout(300);
    await expect(warning).toBeVisible();
 });
+
+test("the file is made while the panel is open, and saved only by Export", async ({ launchApp, profile }) => {
+   const output = join(profile, "exports");
+   await mkdir(output);
+   const app = await launchApp(profile, resolve("work/fixture.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const openPanel = async () => {
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await page.getByLabel("Save to", { exact: true }).fill(output);
+      await expect.poll(async () => (await readdir(output)).map((name) => name.slice(0, 9))).toEqual([".attacut-"]);
+   };
+   await openPanel();
+   await page.keyboard.press("Escape");
+   await expect.poll(() => readdir(output)).toEqual([]);
+   await openPanel();
+   const [work] = await readdir(output);
+   const made = async () => (await readdir(join(output, work))).filter((name) => name.startsWith("output."));
+   await expect.poll(made).toHaveLength(1);
+   await page.getByRole("textbox", { name: "Combined filename", exact: true }).fill("made early");
+   await page.waitForTimeout(500);
+   expect(await readdir(output)).toEqual([work]);
+   await page.getByRole("button", { name: "Export video", exact: true }).click();
+   await page.getByText("Video exported", { exact: true }).waitFor({ timeout: 60000 });
+   expect(await readdir(output)).toEqual(["made early.mp4"]);
+});

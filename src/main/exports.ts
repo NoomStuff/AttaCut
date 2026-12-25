@@ -4,7 +4,7 @@ import type { ChapterMark } from "./media/mux.ts";
 import { randomUUID } from "node:crypto";
 import { access, constants, mkdir, statfs } from "node:fs/promises";
 import { statOrNull } from "./files";
-import { join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import type {
    AnalyzeRequest,
    Clip,
@@ -18,7 +18,7 @@ import type {
    ExportStage,
 } from "../shared/types.ts";
 import { analyzeRequestSchema, exportExtensionFor, planRequestSchema } from "../shared/types.ts";
-import { analyzeCut, exportCuts } from "./media/cut.ts";
+import { analyzeCut, exportCuts, makeCuts, publishCuts } from "./media/cut.ts";
 import type { CutAnalysis } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import { hasSnapshot } from "./media/probe.ts";
@@ -28,6 +28,7 @@ import { onFatDrive } from "./media/file-system.ts";
 import { duplicateNames, filenameError, outputFilename } from "../shared/filename";
 import { substantialEncoding } from "../shared/export-policy";
 import { waitForWork } from "./media/shared-work";
+import { EarlyExport } from "./early-export";
 import { appFailure } from "./failure";
 import { recordDiagnostic } from "./diagnostics";
 import { keepPrivate, log } from "./app-log";
@@ -45,9 +46,13 @@ interface StoredPlan {
    output: OutputSettings;
    chapters: ChapterMark[] | undefined;
    approval?: ExportApproval;
+   /** Outputs already under way when the export was started, by plan item. */
+   early?: Map<string, EarlyExport>;
 }
 /** Each report carries every file of the job, so progress alone is sent about as often as a bar visibly moves. */
 const progressMs = 50;
+/** Early exports are thrown away when the panel closes, so they never write more than this. */
+const earlyBytes = 512 * 1024 ** 2;
 export class ExportService {
    private plans = new Map<string, StoredPlan>();
    private analyses = new Map<string, Promise<CutAnalysis>>();
@@ -57,6 +62,9 @@ export class ExportService {
    private job: ExportJob | null = null;
    private runningPlan: StoredPlan | null = null;
    private completion: Promise<void> = Promise.resolve();
+   private early = new Map<string, EarlyExport>();
+   private readonly discarded = new Set<Promise<void>>();
+   private preparation = 0;
    private readonly emit: (job: ExportJob) => void;
    private readonly beforeItem: ((signal: AbortSignal) => Promise<void>) | undefined;
    private readonly retain: ((source: ProbedSource) => () => void) | undefined;
@@ -74,6 +82,7 @@ export class ExportService {
    }
    cancelPlanning(): void {
       this.cancelAnalysis();
+      this.discardEarly();
       this.analysisController.abort();
       this.analysisController = new AbortController();
       this.analyses.clear();
@@ -274,6 +283,58 @@ export class ExportService {
       this.plans.set(plan.id, { plan, source, analyses, output, chapters });
       return plan;
    }
+   /**
+    * Makes the files of a request ahead of time, so pressing Export only has to save them. They stay in work
+    * folders until `start` takes them over. Files an earlier call began are kept when they still match.
+    */
+   async prepare(source: ProbedSource, request: PlanRequest): Promise<void> {
+      const preparation = ++this.preparation;
+      if (this.running) return;
+      const plan = await this.plan(source, request);
+      const stored = this.plans.get(plan.id)!;
+      this.plans.delete(plan.id);
+      if (preparation !== this.preparation || this.running) return;
+      const wanted = new Map<string, () => EarlyExport>();
+      let bytes = 0;
+      if (!plan.directoryMissing)
+         for (const item of plan.items) {
+            bytes += outputBytes(source, item.duration);
+            if (item.method === "unsupported" || item.outputPath === plan.sourcePath || substantialEncoding(item) || bytes > earlyBytes) break;
+            wanted.set(earlyKey(stored, item), () => this.makeEarly(stored, item));
+         }
+      for (const [key, early] of this.early) if (!wanted.has(key)) this.discard(key, early);
+      const added: EarlyExport[] = [];
+      for (const [key, make] of wanted)
+         if (!this.early.has(key)) {
+            const early = make();
+            this.early.set(key, early);
+            added.push(early);
+         }
+      for (const early of added) await early.start();
+   }
+   /** Stops early exports and deletes what they made. */
+   discardEarly(): void {
+      this.preparation++;
+      for (const [key, early] of this.early) this.discard(key, early);
+   }
+   private discard(key: string, early: EarlyExport): void {
+      this.early.delete(key);
+      early.cancel();
+      const gone: Promise<void> = early.idle().then(() => void this.discarded.delete(gone));
+      this.discarded.add(gone);
+   }
+   private makeEarly({ source, plan, analyses, output, chapters }: StoredPlan, item: ExportPlan["items"][number]): EarlyExport {
+      const target = { directory: plan.directory, extension: extname(item.outputPath).toLowerCase() };
+      return new EarlyExport(async (options, finish) => {
+         const release = this.retain?.(source);
+         try {
+            await assertSpaceFor(source, item, plan.directory);
+            await makeCuts(source, analyses.get(item.id)!, target, { ...options, ...cutSettings(output, chapters) }, finish);
+         } finally {
+            release?.();
+         }
+      });
+   }
    start(planId: string, approval: ExportApproval = {}): ExportJob {
       if (this.running) throw new Error("An export is already running.");
       const stored = this.plans.get(planId);
@@ -288,6 +349,14 @@ export class ExportService {
       if (stored.plan.items.some((item) => item.method === "unsupported")) throw new Error("Some clips cannot be exported with these boundaries.");
       this.hold?.();
       this.hold = null;
+      stored.early = new Map();
+      for (const item of stored.plan.items) {
+         const key = earlyKey(stored, item);
+         const early = this.early.get(key);
+         if (early) stored.early.set(item.id, early);
+         this.early.delete(key);
+      }
+      this.discardEarly();
       this.runningPlan = stored;
       stored.approval = approval;
       this.job = {
@@ -316,8 +385,8 @@ export class ExportService {
    cancel(): void {
       this.controller?.abort();
    }
-   waitForIdle(): Promise<void> {
-      return this.completion;
+   async waitForIdle(): Promise<void> {
+      await Promise.all([this.completion, ...this.discarded]);
    }
    retry(jobId: string): ExportJob {
       if (!this.job || this.job.id !== jobId || this.running) throw new Error("This export cannot be retried now.");
@@ -353,6 +422,9 @@ export class ExportService {
             this.hold?.();
             this.hold = null;
          }
+         for (const early of stored.early?.values() ?? []) early.cancel();
+         await Promise.all([...(stored.early?.values() ?? [])].map((early) => early.idle()));
+         delete stored.early;
          job.running = false;
          this.report(job);
       }
@@ -408,10 +480,7 @@ export class ExportService {
                   this.report(job);
                },
                signal,
-               audioTracks: stored.output.audioTracks,
-               excludedStreams: stored.output.excludedStreams,
-               lossless: stored.output.lossless,
-               ...(stored.chapters ? { chapters: stored.chapters } : {}),
+               ...cutSettings(stored.output, stored.chapters),
                overwrite: !!stored.approval?.overwrite && stored.plan.existingPaths.includes(item.outputPath),
                replaceSource: !!stored.approval?.replaceSource && item.outputPath === stored.plan.sourcePath,
                onProgress: (value: number) => {
@@ -419,7 +488,9 @@ export class ExportService {
                   if (performance.now() - this.reported >= progressMs) this.report(job);
                },
             };
-            await exportCuts(stored.source, cuts, item.outputPath, options);
+            const early = stored.early?.get(item.id);
+            const saved = await early?.publish((output) => publishCuts(stored.source, output, item.outputPath, options), options, signal);
+            if (!saved) await exportCuts(stored.source, cuts, item.outputPath, options);
             item.status = "completed";
             item.progress = 1;
          } catch (error) {
@@ -439,11 +510,22 @@ export class ExportService {
       }
    }
 }
-/** Output size follows the source's bit rate closely enough to refuse an export that cannot fit. */
-async function assertSpaceFor(source: ProbedSource, item: ExportJob["items"][number], directory: string): Promise<void> {
+function cutSettings({ audioTracks, excludedStreams, lossless }: OutputSettings, chapters: ChapterMark[] | undefined) {
+   return { audioTracks, excludedStreams, lossless, ...(chapters ? { chapters } : {}) };
+}
+/** Everything that shapes the file itself. Its name is left out, so it can still change until Export is pressed. */
+function earlyKey({ source, plan, analyses, output, chapters }: StoredPlan, item: ExportPlan["items"][number]): string {
+   const cuts = analyses.get(item.id)!.map(({ range, spans, execution }) => ({ range, spans, execution }));
+   return JSON.stringify([source.id, plan.directory, extname(item.outputPath).toLowerCase(), cuts, cutSettings(output, chapters)]);
+}
+/** Output size follows the source's bit rate closely enough to plan disk space with. */
+function outputBytes(source: ProbedSource, duration = 0): number {
+   return source.size && source.duration > 0 ? (source.size * duration) / source.duration : 0;
+}
+async function assertSpaceFor(source: ProbedSource, item: { name: string; duration?: number | undefined }, directory: string): Promise<void> {
    const space = await statfs(directory).catch(() => null);
    if (!space || !source.size || !(source.duration > 0)) return;
-   const needed = (source.size * (item.duration ?? 0)) / source.duration;
+   const needed = outputBytes(source, item.duration);
    const free = space.bavail * space.bsize;
    const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
    if (needed > free)
