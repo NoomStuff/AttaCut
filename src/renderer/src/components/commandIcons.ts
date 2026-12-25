@@ -75,6 +75,7 @@ export const menuIcons: Partial<Record<CommandId, IconDefinition>> = {
    undo: faRotateLeft,
    redo: faRotateRight,
    split: faScissors,
+   cutEndCard: faScissors,
    merge: faLink,
    autoDetectCuts: faWandMagicSparkles,
    copyChapters: faListOl,

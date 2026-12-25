@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { probeSource } from "../../src/main/media/probe";
+import { detectEndCard } from "../../src/main/media/end-card";
 import { detectBlack, detectSceneCuts, detectSilence } from "../../src/main/media/scenes";
 import { ffmpegBase, runMedia } from "../media-cli.ts";
 
@@ -167,3 +168,35 @@ await assert.rejects(detectSilence(await probeSource(continuous), 0, -40, 0.5, n
 await assert.rejects(detectBlack(await probeSource(resolve("work/scenes/gaps-0.mov")), 0.1, controller.signal));
 await assert.rejects(detectSilence(await probeSource(resolve("work/scenes/gaps-0.mov")), 1, -40, 0.5, controller.signal));
 console.log("PASS range detection: missing audio and cancellation");
+
+for (const offset of [0, 7]) {
+   const path = resolve(`work/scenes/end-card-${offset}.mkv`);
+   await runMedia("ffmpeg", [
+      ...ffmpegBase,
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=180x320:r=25:d=3",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=0x0D0E19:s=180x320:r=25:d=4,drawbox=x=70:y=140:w=40:h=40:c=white:t=fill",
+      "-filter_complex",
+      "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+      "-map",
+      "[v]",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-output_ts_offset",
+      `${offset}`,
+      path,
+   ]);
+   const start = await detectEndCard(await probeSource(path), new AbortController().signal);
+   assert.ok(start !== null && Math.abs(start - 3) < 0.00001, `offset ${offset}: ${start}`);
+   console.log(`PASS end card: exact first frame with ${offset}s timestamp offset`);
+}
+for (const path of [resolve("work/scenes/hard-cuts-0.mkv"), continuous, fade])
+   assert.equal(await detectEndCard(await probeSource(path), new AbortController().signal), null, path);
+console.log("PASS end card: ordinary endings are left alone");

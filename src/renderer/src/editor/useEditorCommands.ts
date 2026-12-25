@@ -1,11 +1,25 @@
 import { useRef } from "react";
 import type { ExportJob } from "../../../shared/types";
+import type { DetectedRange } from "../../../shared/media";
 import { clipLimit } from "../../../shared/defaults";
 import { adjacentBoundary, neighboringKeyframe, splitTargetAt } from "./navigation";
 import { canZoom, frameLevelActive } from "./timelineView";
 import { playbackSpeeds } from "../playback/speed";
 import { nextKeptTime } from "../playback/ranges";
-import { mergePair, mergeClips, addGap, canSplit, clipGaps, deleteClip, gapAt, invertClips, minClipLength, selectedClip, splitClip } from "./model";
+import {
+   mergePair,
+   mergeClips,
+   addGap,
+   canSplit,
+   clipGaps,
+   deleteClip,
+   gapAt,
+   invertClips,
+   minClipLength,
+   removeRanges,
+   selectedClip,
+   splitClip,
+} from "./model";
 import type { EditDocument } from "./model";
 import { commandDefinitions, guardCommands, resolvedCommand } from "./commands";
 import { changedRange, changeName } from "./describeChange";
@@ -42,6 +56,7 @@ export function useEditorCommands({
    snapping,
    zoom,
    job,
+   endCard,
    onError,
    onWarning,
    onInfo,
@@ -54,6 +69,7 @@ export function useEditorCommands({
    snapping: boolean;
    zoom: number;
    job: ExportJob | null;
+   endCard: DetectedRange | null;
    onError: (message: string) => void;
    onWarning: (message: string) => void;
    onInfo: (message: string) => void;
@@ -315,6 +331,11 @@ export function useEditorCommands({
             view.openPanel("scenes");
          },
       },
+      cutEndCard: resolvedCommand(() => {
+         if (!available() || !endCard) return;
+         const next = removeRanges(editor.document, [endCard], minimumClipLength());
+         return next.clips.length ? () => editing.carve(next) : undefined;
+      }),
       copyChapters: {
          enabled: () => available() && editor.document.clips.length > 0,
          label: () =>

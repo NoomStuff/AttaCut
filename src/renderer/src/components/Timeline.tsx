@@ -5,6 +5,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { EditDocument } from "../editor/model";
 import { clipChanges } from "../editor/clipChanges";
 import type { Clip } from "../../../shared/types";
+import type { DetectedRange } from "../../../shared/media";
 import type { ExitingClip } from "../editor/clipChanges";
 import { clipColor } from "../editor/colors";
 import { trimClip, minClipLength, timeEpsilon } from "../editor/model";
@@ -13,6 +14,7 @@ import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
 import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
+import { EndCardMark } from "./EndCardMark";
 import { TimelineOverview } from "./TimelineOverview";
 import { TimelinePlayhead } from "./TimelinePlayhead";
 import { LiftedWaveform, TimelineWaveform } from "./TimelineWaveform";
@@ -43,6 +45,8 @@ interface TimelineProps {
    /** The clips as a tool left them after removing parts, which are shown leaving. */
    carved: Clip[] | null;
    waveform: Waveform | null;
+   /** An ending an app added, offered for removal. */
+   endCard: DetectedRange | null;
    onSelect: (id: string) => void;
    onCommit: (document: EditDocument, group?: string) => void;
    // Pass the raw pointer time as `hover`, so boundary picks know which side the pointer is on.
@@ -81,6 +85,7 @@ export function Timeline({
    playing,
    trimAnimating,
    carved,
+   endCard,
    waveform,
    onSelect,
    onCommit,
@@ -768,6 +773,7 @@ export function Timeline({
                />
             )}
             {track}
+            {endCard && <EndCardMark range={endCard} clips={visible.clips} x={x} pxPerSecond={pxPerSecond} />}
             {skimmer && (
                <SkimLine
                   viewport={viewport}
