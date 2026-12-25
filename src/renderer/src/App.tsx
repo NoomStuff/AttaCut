@@ -4,7 +4,7 @@ import { useEditorInteraction } from "./editor/useEditorInteraction";
 import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams, primaryVideo } from "../../shared/media";
 import { minClipLength, rangesInClips } from "./editor/model";
@@ -28,6 +28,7 @@ import type { ExportDraft } from "./export/useExport";
 import type { HelpTab } from "./components/HelpPanel";
 import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
+import { preloaded } from "./lib/preloaded";
 import { useKeyframes } from "./lib/keyframes";
 import { useLastFrame } from "./lib/lastFrame";
 import { useEndCard } from "./lib/endCard";
@@ -41,18 +42,13 @@ import { useRecentFiles } from "./lib/recent";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFolderOpen, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 
-const loadFramePanel = () => import("./components/FramePanel").then((module) => ({ default: module.FramePanel }));
-const FramePanel = lazy(loadFramePanel);
-const loadExportPanel = () => import("./components/ExportPanel").then((module) => ({ default: module.ExportPanel }));
-const ExportPanel = lazy(loadExportPanel);
-const loadSettingsPanel = () => import("./components/SettingsPanel").then((module) => ({ default: module.SettingsPanel }));
-const SettingsPanel = lazy(loadSettingsPanel);
-const loadHelpPanel = () => import("./components/HelpPanel").then((module) => ({ default: module.HelpPanel }));
-const HelpPanel = lazy(loadHelpPanel);
-const loadAboutPanel = () => import("./components/AboutPanel").then((module) => ({ default: module.AboutPanel }));
-const AboutPanel = lazy(loadAboutPanel);
-const ReportBugPanel = lazy(() => import("./components/ReportBugPanel").then((module) => ({ default: module.ReportBugPanel })));
-const DetectionPanel = lazy(() => import("./components/DetectionPanel").then((module) => ({ default: module.DetectionPanel })));
+const FramePanel = preloaded(() => import("./components/FramePanel").then((module) => module.FramePanel));
+const ExportPanel = preloaded(() => import("./components/ExportPanel").then((module) => module.ExportPanel));
+const SettingsPanel = preloaded(() => import("./components/SettingsPanel").then((module) => module.SettingsPanel));
+const HelpPanel = preloaded(() => import("./components/HelpPanel").then((module) => module.HelpPanel));
+const AboutPanel = preloaded(() => import("./components/AboutPanel").then((module) => module.AboutPanel));
+const ReportBugPanel = preloaded(() => import("./components/ReportBugPanel").then((module) => module.ReportBugPanel));
+const DetectionPanel = preloaded(() => import("./components/DetectionPanel").then((module) => module.DetectionPanel));
 
 export default function App() {
    // The architecture test counts root commits. Clear each mark to bound the buffer.
@@ -162,12 +158,12 @@ export default function App() {
    // The export panel must never show its loader behind a click, and the idle prefetch
    // below waits out preview preparation first. Import it eagerly once a source exists.
    useEffect(() => {
-      if (source) void loadExportPanel();
+      if (source) void ExportPanel.preload();
    }, [source]);
    const recent = useRecentFiles();
    useEffect(() => {
       if (!ready || loading) return;
-      return prefetchModules([loadSettingsPanel, loadFramePanel, loadHelpPanel, loadAboutPanel]);
+      return prefetchModules([SettingsPanel.preload, FramePanel.preload, HelpPanel.preload, AboutPanel.preload, DetectionPanel.preload]);
    }, [ready, loading]);
    // Problems with the timeline stop applying once it changes.
    const showEditProblem = useCallback((text: string, tone: "error" | "warning" = "error") => notices.show({ text, tone, key: "edit" }), [notices]);

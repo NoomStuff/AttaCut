@@ -1,5 +1,5 @@
 import { audioStreams } from "../../../shared/media";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { substantialEncoding } from "../../../shared/export-policy";
 import { applyNamePattern, duplicateNames, filenameError, filenameWarning, normalizeFilename } from "../../../shared/filename";
 import { containerChoices, exportExtensionFor } from "../../../shared/export-format";
@@ -322,6 +322,24 @@ export function useExport({
          window.clearTimeout(timer);
       };
    }, [request, valid]);
+   // Main makes the files while the panel is open and saves nothing until Export is pressed.
+   const prepared = useRef(false);
+   useEffect(() => {
+      if (!valid) {
+         void window.desktop.prepareExport(null);
+         return;
+      }
+      const timer = window.setTimeout(
+         () => {
+            prepared.current = true;
+            // Problems show in the panel or when Export is pressed.
+            void window.desktop.prepareExport(request).catch(() => undefined);
+         },
+         prepared.current ? 250 : 0
+      );
+      return () => window.clearTimeout(timer);
+   }, [request, valid]);
+   useEffect(() => () => void window.desktop.prepareExport(null), []);
    const start = async (approved?: ExportPlan) => {
       if (!valid || starting) return;
       setStarting(true);

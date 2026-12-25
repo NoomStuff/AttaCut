@@ -283,16 +283,12 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    };
 }
 
-export interface CutOptions {
+export interface CutOptions extends PublishTarget {
    signal?: AbortSignal;
-   onProgress?: (fraction: number) => void;
    audioTracks?: number[];
    excludedStreams?: number[];
    lossless?: boolean;
    chapters?: ChapterMark[];
-   overwrite?: boolean;
-   replaceSource?: boolean;
-   onStage?: (stage: ExportStage) => void;
 }
 
 /** Source chapters inside the clips, moved onto the output's clock. */
@@ -358,20 +354,27 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
    };
 }
 
-/** Exports one clip, or several joined into one file, then checks the result before it is published. */
-export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], destination: string, options: CutOptions = {}): Promise<void> {
+/**
+ * Makes one clip, or several joined into one file, in a work folder inside `directory`. `finish` receives the
+ * checked output and publishes it. Whatever is left in the work folder afterwards is deleted.
+ */
+export async function makeCuts(
+   source: ProbedSource,
+   cuts: CutAnalysis[],
+   { directory, extension }: { directory: string; extension: string },
+   options: CutOptions,
+   finish: (output: string) => Promise<void>
+): Promise<void> {
    const unsupported = cuts.find((cut) => cut.method === "unsupported");
    if (unsupported) throw new Error(unsupported.message);
-   destination = resolve(destination);
    await assertSourceUnchanged(source);
-   const extension = extname(destination).toLowerCase();
    const unchanged = source.streams.every((stream) => keepsStream(stream, options));
    const copiedFile = cuts.length === 1 && cuts[0]!.execution === "file-copy" && unchanged && extension === source.extension.toLowerCase();
-   // Exports run on their own engine at background priority, so the editor stays responsive.
-   const core = new MediaCore({ lowPriority: true });
-   try {
-      await withTemporaryOutput(dirname(destination), ".attacut-", async (temporary) => {
-         const output = join(temporary, `output${extension}`);
+   await withTemporaryOutput(directory, ".attacut-", async (temporary) => {
+      const output = join(temporary, `output${extension}`);
+      // Exports run on their own engine at background priority, so the editor stays responsive.
+      const core = new MediaCore({ lowPriority: true });
+      try {
          options.onStage?.(cuts.some((cut) => cut.method === "boundary") ? "encoding" : "copying");
          if (copiedFile)
             await copyLargeFile(readPath(source), output, { signal: options.signal, onProgress: (fraction) => options.onProgress?.(0.9 * fraction) });
@@ -384,13 +387,30 @@ export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], dest
          options.onStage?.("checking");
          options.onProgress?.(0.92);
          if (!copiedFile) await verifyCut(core, source, cuts, output, options);
-         await assertSourceUnchanged(source);
-         options.onStage?.("saving");
-         options.onProgress?.(0.98);
-         await publishOutput(output, destination, options.overwrite, source.path, options.replaceSource, exportPublishOptions(source));
-         options.onProgress?.(1);
-      });
-   } finally {
-      core.stop();
-   }
+      } finally {
+         core.stop();
+      }
+      await finish(output);
+   });
+}
+
+export interface PublishTarget {
+   overwrite?: boolean;
+   replaceSource?: boolean;
+   onStage?: (stage: ExportStage) => void;
+   onProgress?: (fraction: number) => void;
+}
+/** Puts a checked output in its place. */
+export async function publishCuts(source: ProbedSource, output: string, destination: string, options: PublishTarget): Promise<void> {
+   await assertSourceUnchanged(source);
+   options.onStage?.("saving");
+   options.onProgress?.(0.98);
+   await publishOutput(output, destination, options.overwrite, source.path, options.replaceSource, exportPublishOptions(source));
+   options.onProgress?.(1);
+}
+
+export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], destination: string, options: CutOptions = {}): Promise<void> {
+   destination = resolve(destination);
+   const target = { directory: dirname(destination), extension: extname(destination).toLowerCase() };
+   await makeCuts(source, cuts, target, options, (output) => publishCuts(source, output, destination, options));
 }
