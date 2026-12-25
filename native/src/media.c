@@ -45,8 +45,17 @@ static AVFormatContext *open_format(Request *request, const char *path, bool pac
       *error = code;
       return NULL;
    }
+   /* AVI stores no display times. FFmpeg would fill in the next frame's decode time, one frame late unless frames are reordered. */
+   int video = primary_video_index(format);
+   if (video >= 0 && !strcmp(format->iformat->name, "avi") && !format->streams[video]->codecpar->video_delay) format->flags &= ~AVFMT_FLAG_GENPTS;
    *error = 0;
    return format;
+}
+
+int read_packet(AVFormatContext *format, AVPacket *packet) {
+   int code = av_read_frame(format, packet);
+   if (code >= 0 && packet->pts == AV_NOPTS_VALUE && !(format->flags & AVFMT_FLAG_GENPTS)) packet->pts = packet->dts;
+   return code;
 }
 
 static AVFormatContext *open_or_report(Request *request, const char *path, bool packets) {
@@ -62,6 +71,11 @@ static AVFormatContext *open_or_report(Request *request, const char *path, bool 
 }
 
 AVFormatContext *open_source(Request *request, const char *path) { return open_or_report(request, path, false); }
+
+AVFormatContext *reopen_source(Request *request, const char *path) {
+   int error = 0;
+   return open_format(request, path, false, &error);
+}
 
 AVFormatContext *open_packets(Request *request, const char *path) { return open_or_report(request, path, true); }
 

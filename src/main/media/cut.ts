@@ -7,10 +7,10 @@ import { copyLargeFile } from "../files.ts";
 import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
-import { assertSourceUnchanged, frameAt, frameIndex, packetWindow, readPath, sourceEnd } from "./probe.ts";
+import { assertSourceUnchanged, frameAt, frameIndex, framesEnd, packetWindow, readPath } from "./probe.ts";
 import { MediaCore } from "./core.ts";
 import { verifyCut } from "./verify.ts";
-import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, supportsInterlacedEncoding, videoTag } from "./formats.ts";
+import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, storedLanguage, supportsInterlacedEncoding, videoTag } from "./formats.ts";
 import { isLosslessAudio, textSubtitleCodecs } from "./mux.ts";
 import type { ChapterMark } from "./mux.ts";
 
@@ -111,8 +111,13 @@ export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: Abor
    return { ...analysis, streams, changes: [...new Set(changes)] };
 }
 
+/** Whether the first frame needs a keyframe that an MP4 edit list hides, as phones do when they trim. Only a copy of the file can keep that. */
+async function startsHidden(source: ProbedSource, first: number, signal?: AbortSignal): Promise<boolean> {
+   const packets = await packetWindow(source, first, first, signal);
+   return packets.length > 0 && !packets.some((packet) => packet.key && packet.pts === first);
+}
+
 async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
-   const end = sourceEnd(source);
    const seconds = (ticks: number) => secondsAt(source.clock, ticks);
    const unsupported = (message: string): CutAnalysis => ({
       execution: "trim",
@@ -147,20 +152,22 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          : "";
    const { frames } = await frameIndex(source, signal);
    if (!frames.length) return unsupported("This file has no usable frame timestamps.");
+   const end = framesEnd(source, frames);
    if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;
-      return {
-         execution: fullCopy ? "file-copy" : "remux",
-         clip,
-         range: { start: 0, end },
-         spans: [{ start: -(2 ** 50), end: end + 1, encode: false }],
-         method: "copy",
-         encodedSeconds: 0,
-         frameCount: frames.length,
-         message: fullCopy || !dataNote ? "Original streams copied" : `Original streams copied.${dataNote}`,
-         changes: fullCopy || !dataNote ? [] : [dataNote.trim()],
-      };
+      if (fullCopy || !(await startsHidden(source, frames[0]!, signal)))
+         return {
+            execution: fullCopy ? "file-copy" : "remux",
+            clip,
+            range: { start: 0, end },
+            spans: [{ start: -(2 ** 50), end: end + 1, encode: false }],
+            method: "copy",
+            encodedSeconds: 0,
+            frameCount: frames.length,
+            message: fullCopy || !dataNote ? "Original streams copied" : `Original streams copied.${dataNote}`,
+            changes: fullCopy || !dataNote ? [] : [dataNote.trim()],
+         };
    }
    const video = primaryVideo(source);
    if (!video) return unsupported("No video track.");
@@ -174,6 +181,8 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       );
    if (source.streams.filter((stream) => stream.type === "video" && !stream.attachedPicture).length !== 1)
       return unsupported("Cutting files with multiple video tracks is not supported yet.");
+   if (source.extension.toLowerCase() === ".avi" && ["h264", "hevc"].includes(video.codec) && video.videoDelay)
+      return unsupported("This AVI file does not store the order its frames are shown in, so it cannot be cut accurately.");
    let start = await frameAt(source, clip.start, signal);
    let stop = await frameAt(source, clip.end, signal);
    if (stop <= start) return unsupported("This selection is shorter than one video frame.");
@@ -191,7 +200,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          .sort((a, b) => a - b);
       const widened = keys.filter((time) => time <= start).at(-1) ?? keys.find((time) => time > start);
       const closing = [...cleanEnds(endPackets), end].sort((a, b) => a - b).find((time) => time >= stop) ?? end;
-      if (widened === undefined || closing <= widened)
+      if (widened === undefined || widened >= stop)
          return unsupported("No keyframe falls inside this clip, so it cannot be cut without re-encoding. Make it longer or turn off Force lossless export.");
       start = widened;
       stop = closing;
@@ -201,11 +210,13 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const copyStart = nextKey ?? stop;
    // Copying up to the last clean point leaves only the few frames reordered across the cut to encode.
    const copyEnd = stop >= end ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
+   // FFmpeg drops the encoded frame right after an open HEVC keyframe, so a keyframe copied alone is encoded with the rest.
+   const lonely = video.codec === "hevc" && copyEnd < stop && lowerBound(frames, copyEnd) - lowerBound(frames, copyStart) === 1;
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);
    const decodeFrom = (time: number) => keyBefore(points, time)?.pts ?? points[0]!.pts;
    const spans: Span[] = [];
    if (allIntra || intent.lossless) spans.push({ start, end: stop, encode: false });
-   else if (copyEnd <= copyStart) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
+   else if (copyEnd <= copyStart || lonely) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
    else {
       if (copyStart > start) spans.push({ start, end: copyStart, encode: true, decodeFrom: decodeFrom(start) });
       spans.push({ start: copyStart, end: copyEnd, encode: false });
@@ -308,7 +319,7 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
    const of = (type: string) => source.streams.filter((stream) => stream.type === type && kept(stream));
    const whole = cuts.length === 1 && cuts[0]!.execution !== "trim";
    const converting = whole ? extension !== source.extension.toLowerCase() : true;
-   const flags = isMp4Container(extension) ? movFlags(source.formatTags, converting) : "";
+   const flags = isMp4Container(extension) ? movFlags(source.formatTags, source.extension, converting) : "";
    const origin = source.clock.origin;
    const tag = videoTag(video, extension, converting);
    return {
@@ -325,6 +336,9 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
          bitmap: !textSubtitleCodecs.has(stream.codec),
          codec: textSubtitleCodecs.has(stream.codec) ? subtitleCodecFor(extension, stream.codec) : stream.codec,
       })),
+      languages: Object.fromEntries(
+         source.streams.map((stream) => [stream.index, storedLanguage(stream.language, extension)]).filter(([, language]) => language)
+      ),
       data: containerKeepsData(extension) ? of("data").map((stream) => stream.index) : [],
       covers: source.streams.filter((stream) => stream.attachedPicture && kept(stream)).map((stream) => stream.index),
       attachments: of("attachment").map((stream) => stream.index),

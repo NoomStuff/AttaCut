@@ -77,7 +77,7 @@ AVFrame *reader_next(FrameReader *reader) {
          reader->finished = true;
          break;
       }
-      code = av_read_frame(reader->format, reader->packet);
+      code = read_packet(reader->format, reader->packet);
       if (code < 0) {
          reader->draining = true;
          avcodec_send_packet(reader->decoder, NULL);
@@ -341,7 +341,7 @@ AVFrame *audio_mix_next(AudioMix *mix) {
       int code = av_buffersink_get_frame(mix->sink, mix->output);
       if (code >= 0) return mix->output;
       if (code == AVERROR_EOF || mix->ended) return NULL;
-      code = av_read_frame(mix->format, mix->packet);
+      code = read_packet(mix->format, mix->packet);
       if (code < 0) {
          /* Close every input once; the sink then drains what the mix still holds. */
          for (int i = 0; i < mix->count; i++) {
