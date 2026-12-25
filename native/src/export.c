@@ -268,9 +268,11 @@ static void retimer_flush(Export *e) {
       if (!last || packet->pts > last->pts) last = packet;
    }
    if (last) {
-      /* The last frame stays up until the cut, however long that is with an uneven frame rate. At the end of the file it keeps its own length. */
-      if (e->ends_on_frame) last->duration = e->total - last->pts;
-      else if (last->duration <= 0) last->duration = FFMAX(e->total - last->pts, e->retimer.step);
+      /* The last frame stays up until the cut, however long that is with an uneven frame rate. At the end of the file it keeps its own
+         length, which MP4 counts in decode order, so with reordered frames that can run past the end. */
+      int64_t left = e->total - last->pts, longest = FFMAX(left, e->retimer.step);
+      if (e->ends_on_frame) last->duration = left;
+      else if (last->duration <= 0 || last->duration > longest) last->duration = longest;
       if (last->duration > 0) e->retimer.end = last->pts + last->duration;
    }
    while (e->retimer.pending.count) retimer_emit(e);
