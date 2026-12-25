@@ -3,6 +3,7 @@ import { basename, dirname, extname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Clock, MediaSource, MediaStream } from "../../shared/types.ts";
+import { primaryVideo } from "../../shared/types.ts";
 import { lowerBound } from "../../shared/sorted";
 import { outputExtension } from "./formats.ts";
 import { cachePath, touchCached, writeCached } from "./cache";
@@ -132,8 +133,18 @@ function mediaStream(stream: z.infer<typeof coreStreamSchema>, origin: number): 
    };
 }
 
-/** Reads a file's streams and clock. `core` lets exports check their outputs on their own engine. */
-export async function probeSource(path: string, signal?: AbortSignal, core: MediaCore = mediaCore): Promise<ProbedSource> {
+/** Opens a video to edit. */
+export async function probeSource(path: string, signal?: AbortSignal): Promise<ProbedSource> {
+   const source = await probeFile(path, signal);
+   // Still images probe as a one-frame video. Under two frames cannot be trimmed, so refuse at import.
+   const { frameRate } = primaryVideo(source)!;
+   const frames = frameRate > 0 ? source.duration * frameRate : source.duration < 0.1 ? 1 : Infinity;
+   if (frames < 1.5) throw new Error("This file is a still image, not a video.");
+   return source;
+}
+
+/** Reads a file's streams and clock. `core` lets exports check their outputs, which can be one frame long, on their own engine. */
+export async function probeFile(path: string, signal?: AbortSignal, core: MediaCore = mediaCore): Promise<ProbedSource> {
    const fullPath = resolve(path);
    const info = await stat(fullPath);
    if (!info.isFile()) throw new Error("Choose a video file.");
@@ -145,9 +156,6 @@ export async function probeSource(path: string, signal?: AbortSignal, core: Medi
    if (!probedVideo || !probedVideo.width) throw new Error("This file does not contain a video track.");
    const streams = result.streams.map((stream) => mediaStream(stream, startOffset));
    const video = streams.find((stream) => stream.index === probedVideo.index)!;
-   // Still images probe as a one-frame video. Under two frames cannot be trimmed, so refuse at import.
-   const frames = video.frameRate > 0 ? duration * video.frameRate : duration < 0.1 ? 1 : Infinity;
-   if (frames < 1.5) throw new Error("This file is a still image, not a video.");
    const [num, den] = probedVideo.timeBase;
    const clock: Clock = { num, den, origin: Math.round((startOffset * den) / num) };
    const videoStart = (probedVideo.startTime ?? startOffset) - startOffset;
@@ -232,7 +240,7 @@ export function frameIndex(source: ProbedSource, signal?: AbortSignal): Promise<
 async function readIndex(source: ProbedSource): Promise<FrameIndex> {
    let meta = { count: 0, scanned: false };
    let data: Buffer = Buffer.alloc(0);
-   const stored = indexFolder ? cachePath(indexFolder, source, "index", [1, source.primaryVideoIndex]) : null;
+   const stored = indexFolder ? cachePath(indexFolder, source, "index", [2, source.primaryVideoIndex]) : null;
    await mediaCore.call(
       "index",
       { path: readPath(source), ...(stored && (await touchCached(stored)) ? { stored } : {}) },
@@ -273,8 +281,7 @@ export async function frameAt(source: ProbedSource, seconds: number, signal?: Ab
    const { frames } = await frameIndex(source, signal);
    const target = Math.round((seconds * source.clock.den) / source.clock.num);
    if (!frames.length) return target;
-   const end = sourceEnd(source);
-   if (target >= end) return end;
+   if (target >= sourceEnd(source)) return framesEnd(source, frames);
    const low = lowerBound(frames, target);
    const after = frames[low];
    const before = low > 0 ? frames[low - 1]! : undefined;
@@ -286,4 +293,8 @@ export async function frameAt(source: ProbedSource, seconds: number, signal?: Ab
 /** The end of the source in ticks: the container's extent, which can run past the last frame. */
 export function sourceEnd(source: Pick<MediaSource, "clock" | "duration">): number {
    return Math.round((source.duration * source.clock.den) / source.clock.num);
+}
+/** The end in ticks with every frame before it. MP4 files with uneven frames can state a length that stops where the last one starts. */
+export function framesEnd(source: Pick<MediaSource, "clock" | "duration">, frames: ArrayLike<number>): number {
+   return Math.max(sourceEnd(source), (frames[frames.length - 1] ?? 0) + 1);
 }

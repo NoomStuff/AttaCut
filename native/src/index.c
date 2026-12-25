@@ -207,7 +207,7 @@ static bool read_moov(const char *path, int64_t size, PacketTable *out, PacketTa
 static bool scan_packets(Request *request, AVFormatContext *format, int index, PacketTable *out) {
    read_only(format, index);
    AVPacket *packet = av_packet_alloc();
-   while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
+   while (!request_cancelled(request) && read_packet(format, packet) >= 0) {
       if (packet->stream_index == index && packet->pts != AV_NOPTS_VALUE && !(packet->flags & AV_PKT_FLAG_DISCARD))
          table_push(out, packet->pts, packet->dts == AV_NOPTS_VALUE ? packet->pts : packet->dts, packet->duration, packet->flags & AV_PKT_FLAG_KEY);
       av_packet_unref(packet);
@@ -403,7 +403,7 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
       if (from_start) seek_start(format, stream);
       else av_seek_frame(format, stream, target, AVSEEK_FLAG_BACKWARD);
       bool seen_start_key = false, past_end = false;
-      while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
+      while (!request_cancelled(request) && read_packet(format, packet) >= 0) {
          if (packet->stream_index == stream && packet->pts != AV_NOPTS_VALUE && !(packet->flags & AV_PKT_FLAG_DISCARD)) {
             bool key = packet->flags & AV_PKT_FLAG_KEY;
             if (key && packet->pts <= from) seen_start_key = true;

@@ -67,7 +67,9 @@ typedef struct {
    int64_t step;                        /* one frame, for the decode times before the first presentation */
    int64_t history[REORDER_LIMIT + 1];  /* the latest presentation times in sorted order */
    int64_t emitted;
-   int64_t last_dts;
+   int64_t first_dts, last_dts;
+   /** Where the last frame stops being shown, once only the packets up to there are left. */
+   int64_t end;
 } Retimer;
 
 static void heap_push(Retimer *r, int64_t value) {
@@ -149,12 +151,17 @@ struct Export {
    AVRational video_base;
    const Json *encoder_config;
    const char *tag;
+   /** How the output frames NAL units. */
    NalFraming framing;
+   /** The source uses start codes and the output does not, so copied packets change framing too. */
+   bool reframe;
    uint8_t *parameter_sets;
    size_t parameter_sets_size;
    Retimer retimer;
    /** Encoded H.264 waiting for the copied picture it has to count into. */
    Queue held;
+   /** The source shows another frame where the last clip ends. */
+   bool ends_on_frame;
    /** The last video packet released is an encoded one. */
    bool after_encoded;
    AudioTrack audio[32];
@@ -169,9 +176,12 @@ struct Export {
    int videos_out[8];
    int video_count;
    int map[256];
+   int64_t next_audio[256];
    bool mp4;
    bool matroska;
    bool drop_timecode;
+   /** Packets were read, so the start of the file is a seek away. */
+   bool reading;
    int64_t total;
    int64_t done;
    int64_t reported;
@@ -203,7 +213,16 @@ static bool write_packet(Export *e, AVPacket *packet, int output, AVRational bas
    }
    packet->stream_index = output;
    packet->pos = -1;
-   av_packet_rescale_ts(packet, base, e->output->streams[output]->time_base);
+   const AVStream *stream = e->output->streams[output];
+   av_packet_rescale_ts(packet, base, stream->time_base);
+   if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && output < 256) {
+      /* MPEG program streams can give two sound packets one time, which MP4 does not take. */
+      if (packet->dts != AV_NOPTS_VALUE && packet->dts < e->next_audio[output]) {
+         packet->pts += e->next_audio[output] - packet->dts;
+         packet->dts = e->next_audio[output];
+      }
+      e->next_audio[output] = packet->dts + 1;
+   }
    int code = av_interleaved_write_frame(e->output, packet);
    if (code < 0) {
       fail_av(e, code, "Could not write the export");
@@ -225,8 +244,11 @@ static void retimer_emit(Export *e) {
       av_packet_free(&packet);
       return;
    }
+   if (!k) r->first_dts = dts;
    r->last_dts = dts;
    packet->dts = dts;
+   /* MP4 adds up lengths in decode order, so there the last packet makes the total right. It can also be the last one shown. */
+   if (r->end && e->mp4 && !r->pending.count) packet->duration = r->end - FFMIN(dts - r->first_dts, packet->pts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }
@@ -239,6 +261,20 @@ static void retimer_push(Export *e, AVPacket *packet) {
 }
 
 static void retimer_flush(Export *e) {
+   const Queue *pending = &e->retimer.pending;
+   AVPacket *last = NULL;
+   for (size_t i = 0; i < pending->count; i++) {
+      AVPacket *packet = pending->items[(pending->head + i) % pending->capacity];
+      if (!last || packet->pts > last->pts) last = packet;
+   }
+   if (last) {
+      /* The last frame stays up until the cut, however long that is with an uneven frame rate. At the end of the file it keeps its own
+         length, which MP4 counts in decode order, so with reordered frames that can run past the end. */
+      int64_t left = e->total - last->pts, longest = FFMAX(left, e->retimer.step);
+      if (e->ends_on_frame) last->duration = left;
+      else if (last->duration <= 0 || last->duration > longest) last->duration = longest;
+      if (last->duration > 0) e->retimer.end = last->pts + last->duration;
+   }
    while (e->retimer.pending.count) retimer_emit(e);
 }
 
@@ -281,6 +317,11 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
             at += length;
          }
       }
+   } else if (e->reframe) {
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(x, size, &at, &nal, &length);)
+         if (length) put_nal(e, &out, nal, length);
    } else if (size && (p->codec_id == AV_CODEC_ID_H264 || p->codec_id == AV_CODEC_ID_HEVC || p->codec_id == AV_CODEC_ID_MPEG4 ||
                        p->codec_id == AV_CODEC_ID_MPEG2VIDEO || p->codec_id == AV_CODEC_ID_MPEG1VIDEO)) {
       /* Start-code streams carry their headers as they are. */
@@ -290,8 +331,58 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    e->parameter_sets_size = out.length;
 }
 
-/** Rewrites an encoder's Annex B packet into the output's framing. */
-static bool frame_encoded_packet(Export *e, AVPacket *packet) {
+/**
+ * MP4 keeps HEVC headers in the track, so its muxer strips them from start-code packets, the encoder's own included.
+ * An `hvcC` record made here has the muxer take packets as they are.
+ */
+static bool reframe_hevc(Export *e, AVCodecParameters *p) {
+   const AVPixFmtDescriptor *pixel = av_pix_fmt_desc_get((enum AVPixelFormat)p->format);
+   Str sets;
+   str_init(&sets);
+   uint8_t record[23] = {1, [13] = 0xF0, [15] = 0xFC, [16] = 0xFC, [17] = 0xF8, [18] = 0xF8, [21] = 3};
+   bool found = false;
+   for (int type = 32; type <= 34; type++) {
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(p->extradata, (size_t)p->extradata_size, &at, &nal, &length);) {
+         if (length < 3 || length > UINT16_MAX || (nal[0] >> 1 & 0x3F) != type) continue;
+         const uint8_t head[] = {0x80 | type, 0, 1, (uint8_t)(length >> 8), (uint8_t)length};
+         str_append(&sets, (const char *)head, sizeof head);
+         str_append(&sets, (const char *)nal, length);
+         record[22]++;
+         if (type != 33 || found) continue;
+         /* The layer count, then the profile and level as the record holds them, without emulation prevention. */
+         uint8_t start[13];
+         size_t count = 0;
+         for (size_t i = 2; i < length && count < sizeof start; i++)
+            if (i < 4 || nal[i] != 3 || nal[i - 1] || nal[i - 2]) start[count++] = nal[i];
+         found = count == sizeof start;
+         if (!found) continue;
+         memcpy(record + 1, start + 1, 12);
+         record[21] |= (uint8_t)(((start[0] >> 1 & 7) + 1) << 3 | (start[0] & 1) << 2);
+      }
+   }
+   bool ok = found && pixel;
+   if (ok) {
+      record[16] |= pixel->nb_components < 3 ? 0 : 3 - pixel->log2_chroma_w - pixel->log2_chroma_h;
+      record[17] |= (uint8_t)(pixel->comp[0].depth - 8);
+      record[18] |= (uint8_t)(pixel->comp[0].depth - 8);
+      size_t size = sizeof record + sets.length;
+      uint8_t *data = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+      if ((ok = data != NULL)) {
+         memcpy(data, record, sizeof record);
+         memcpy(data + sizeof record, sets.data, sets.length);
+         av_freep(&p->extradata);
+         p->extradata = data;
+         p->extradata_size = (int)size;
+      }
+   }
+   str_free(&sets);
+   return ok;
+}
+
+/** Rewrites a packet with start codes into the output's framing. */
+static bool frame_packet(Export *e, AVPacket *packet) {
    if (!e->framing.length_size) return true;
    Str out;
    str_init(&out);
@@ -310,7 +401,7 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
  */
 static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
-   if (e->framing.length_size || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
+   if ((e->framing.length_size && !e->reframe) || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
    Str found;
    str_init(&found);
    const uint8_t *nal;
@@ -410,7 +501,7 @@ static void drain_encoder(Export *e, Segment *segment, int64_t shift) {
    while (avcodec_receive_packet(segment->encoder, packet) >= 0) {
       AVPacket *owned = av_packet_clone(packet);
       av_packet_unref(packet);
-      if (!owned || !frame_encoded_packet(e, owned)) {
+      if (!owned || !frame_packet(e, owned)) {
          av_packet_free(&owned);
          fail(e, "Out of memory while encoding the cuts.");
          break;
@@ -505,7 +596,17 @@ static AVStream *copy_stream(Export *e, int index) {
       stream->codecpar->sample_aspect_ratio = stream->sample_aspect_ratio;
    }
    av_dict_copy(&stream->metadata, source->metadata, 0);
+   /* MP4 tracks have a name, which muxers only write from a title. */
+   const AVDictionaryEntry *name = av_dict_get(source->metadata, "name", NULL, 0);
+   if (name && !av_dict_get(source->metadata, "title", NULL, 0)) {
+      av_dict_set(&stream->metadata, "title", name->value, 0);
+      av_dict_set(&stream->metadata, "name", NULL, 0);
+   }
    if (e->matroska) av_dict_set(&stream->metadata, "DURATION", NULL, 0);
+   char key[16];
+   snprintf(key, sizeof key, "%d", index);
+   const char *language = json_string(json_get(e->args, "languages"), key);
+   if (language) av_dict_set(&stream->metadata, "language", language, 0);
    e->map[index] = stream->index;
    return stream;
 }
@@ -551,6 +652,8 @@ static bool open_audio_encoder(Export *e, AudioTrack *track) {
       for (const enum AVSampleFormat *f = formats; *f != AV_SAMPLE_FMT_NONE; f++) supported |= *f == encoder->sample_fmt;
       if (!supported) encoder->sample_fmt = formats[0];
    }
+   /* FFmpeg calls 32-bit FLAC experimental and drops the lowest 8 bits without this. */
+   encoder->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
    int code = avcodec_open2(encoder, codec, NULL);
    if (code < 0) {
       fail_av(e, code, "Could not start the audio encoder");
@@ -570,6 +673,11 @@ static bool setup_streams(Export *e) {
    e->video_out = video->index;
    e->video_base = e->input->streams[e->video]->time_base;
    if (e->tag && strlen(e->tag) == 4) video->codecpar->codec_tag = MKTAG(e->tag[0], e->tag[1], e->tag[2], e->tag[3]);
+   if (e->mp4 && e->any_encode && video->codecpar->codec_id == AV_CODEC_ID_HEVC && video->codecpar->extradata_size > 3 && !video->codecpar->extradata[0] &&
+       reframe_hevc(e, video->codecpar)) {
+      e->reframe = true;
+      e->framing.length_size = 4;
+   }
    prepare_parameter_sets(e, e->input->streams[e->video]->codecpar);
 
    int indices[32];
@@ -589,6 +697,11 @@ static bool setup_streams(Export *e) {
          avcodec_parameters_from_context(stream->codecpar, track->encoder);
          stream->codecpar->codec_tag = 0;
          stream->time_base = track->encoder->time_base;
+      } else if (!e->mp4) {
+         /* The sound a source mutes at its own start is not in the export, so only what the codec itself needs to start may be muted. */
+         const AVCodecParameters *p = stream->codecpar;
+         bool opus = p->codec_id == AV_CODEC_ID_OPUS && p->extradata_size >= 12;
+         stream->codecpar->initial_padding = opus ? p->extradata[10] | p->extradata[11] << 8 : 0;
       }
       e->audio_count++;
    }
@@ -925,6 +1038,10 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          AVPacket *copy = av_packet_clone(packet);
          copy->pts += moved - s;
          copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - s;
+         /* A fragmented MP4 stretches the packet before a gap over all of it. */
+         int samples = av_get_audio_frame_duration2(e->output->streams[track->output]->codecpar, copy->size);
+         int rate = e->output->streams[track->output]->codecpar->sample_rate;
+         if (samples > 0 && rate > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, (AVRational){1, rate}, base, AV_ROUND_UP));
          write_packet(e, copy, track->output, base);
          av_packet_free(&copy);
       }
@@ -963,6 +1080,30 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
 
 typedef enum { CLIP_DONE, CLIP_RETRY, CLIP_FAILED } ClipResult;
 
+/** FFmpeg leaves the captions and telemetry of a fragmented MP4 where they are in a seek, because its index does not list them as seek points. */
+static void allow_seeking(const Export *e) {
+   for (unsigned s = 0; s < e->input->nb_streams; s++) {
+      AVStream *stream = e->input->streams[s];
+      enum AVMediaType type = stream->codecpar->codec_type;
+      if (s >= 256 || e->map[s] < 0 || (type != AVMEDIA_TYPE_SUBTITLE && type != AVMEDIA_TYPE_DATA)) continue;
+      for (int i = 0; i < avformat_index_get_entries_count(stream); i++) {
+         const AVIndexEntry *entry = avformat_index_get_entry(stream, i);
+         if (!(entry->flags & AVINDEX_KEYFRAME))
+            av_add_index_entry(stream, entry->pos, entry->timestamp, entry->size, entry->min_distance, AVINDEX_KEYFRAME);
+      }
+   }
+}
+
+/** Back to the start of the file. A seek in Matroska skips the sound stored before the first frame, so that is opened again. */
+static bool rewind_input(Export *e) {
+   if (!strstr(e->input->iformat->name, "matroska")) return seek_start(e->input, e->video);
+   AVFormatContext *again = reopen_source(e->request, json_string(e->args, "path"));
+   if (!again) return seek_start(e->input, e->video);
+   avformat_close_input(&e->input);
+   e->input = again;
+   return true;
+}
+
 /** One pass over a clip's packets, starting `back` ticks before its first keyframe. */
 static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_clip, int64_t back) {
    AVStream *video = e->input->streams[e->video];
@@ -976,13 +1117,18 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
-   bool byte_start = from_start && seek_start(e->input, e->video);
+   allow_seeking(e);
+   /* A file that was just opened is at its start already. */
+   bool byte_start = from_start && e->reading && rewind_input(e);
+   video = e->input->streams[e->video];
+   e->reading = true;
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++)
       if (e->audio[i].decoder) {
          avcodec_flush_buffers(e->audio[i].decoder);
          e->audio[i].next = AV_NOPTS_VALUE;
       }
+   e->ends_on_frame = false;
    bool started = false;
    bool audio_done[32] = {0};
    bool video_done = false;
@@ -991,17 +1137,21 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    memset(&held, 0, sizeof held);
    int64_t one_second = av_rescale_q(1, (AVRational){1, 1}, e->video_base);
    int64_t shift = offset - clip->start;
+   /* Captions and telemetry can be stored after the pictures they belong to, a fragment later in a fragmented MP4. */
+   bool trailing = e->subtitle_count || e->data_count;
    while (!e->error[0] && !request_cancelled(e->request)) {
-      bool finished = video_done;
+      bool finished = video_done && !trailing;
       for (int i = 0; i < e->audio_count; i++) finished &= audio_done[i];
       if (finished) break;
       AVPacket *packet = e->packet;
-      int code = av_read_frame(e->input, packet);
+      int code = read_packet(e->input, packet);
       if (code < 0) {
          eof = true;
          break;
       }
       int index = packet->stream_index;
+      if (packet->dts != AV_NOPTS_VALUE && av_rescale_q(packet->dts, e->input->streams[index]->time_base, e->video_base) > clip->end + one_second)
+         trailing = false;
       if (index == e->video) {
          bool key = packet->flags & AV_PKT_FLAG_KEY;
          if (key) remember_parameter_sets(e, packet);
@@ -1039,12 +1189,14 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
             av_packet_unref(packet);
             continue;
          }
+         e->ends_on_frame |= packet->pts == clip->end;
          bool all_complete = true;
          for (int i = 0; i < clip->count; i++) {
             Segment *s = &clip->segments[i];
             if (s->kind == SEG_COPY) {
                if (packet->pts >= s->start && packet->pts < s->end && !(packet->flags & AV_PKT_FLAG_DISCARD)) {
                   AVPacket *copy = av_packet_clone(packet);
+                  if (e->reframe && !frame_packet(e, copy)) fail(e, "Out of memory while joining the cuts.");
                   /*
                    * A decoder that passed our encoded frames holds their headers. Every keyframe gets the source's back, because
                    * a player can seek to any of them from there.
@@ -1123,9 +1275,10 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    return e->error[0] ? CLIP_FAILED : CLIP_DONE;
 }
 
-/** Reorder depth near the cuts in frames, and the shortest frame step, for the retimer. */
+/** Reorder depth near the cuts in frames, and the length of a frame, for the retimer. */
 static void measure_reorder(Export *e, const Json *clips) {
-   int frames = e->input->streams[e->video]->codecpar->video_delay;
+   const AVStream *video = e->input->streams[e->video];
+   int frames = video->codecpar->video_delay;
    int64_t step = INT64_MAX;
    for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
       PacketTable table;
@@ -1144,7 +1297,9 @@ static void measure_reorder(Export *e, const Json *clips) {
       table_free(&table);
    }
    e->retimer.frames = frames < REORDER_LIMIT ? frames : REORDER_LIMIT;
-   e->retimer.step = step == INT64_MAX ? 1 : step;
+   /* A cut on a keyframe reads only that frame, which has no step. */
+   if (step == INT64_MAX && video->avg_frame_rate.num) step = av_rescale_q(1, av_inv_q(video->avg_frame_rate), video->time_base);
+   e->retimer.step = step == INT64_MAX || step < 1 ? 1 : step;
 }
 
 void op_export(Request *request) {
@@ -1154,7 +1309,10 @@ void op_export(Request *request) {
    Export *e = calloc(1, sizeof *e);
    e->request = request;
    e->args = request->args;
-   for (int i = 0; i < 256; i++) e->map[i] = -1;
+   for (int i = 0; i < 256; i++) {
+      e->map[i] = -1;
+      e->next_audio[i] = INT64_MIN;
+   }
    e->input = open_source(request, path);
    if (!e->input) {
       free(e);
@@ -1177,6 +1335,11 @@ void op_export(Request *request) {
       e->output->interrupt_callback.callback = request_interrupt;
       e->output->interrupt_callback.opaque = request;
       measure_reorder(e, clips);
+   }
+   for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
+      e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
+      const Json *spans = json_get(item, "spans");
+      for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
    }
    if (!e->error[0] && setup_streams(e)) {
       write_chapters(e);
@@ -1207,11 +1370,6 @@ void op_export(Request *request) {
             write_packet(e, picture, e->map[i], stream->time_base);
             av_packet_free(&picture);
          }
-      }
-      for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
-         e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
-         const Json *spans = json_get(item, "spans");
-         for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
       }
    }
    int64_t offset = 0;

@@ -9,11 +9,15 @@
  * Returns NULL after sending an error.
  */
 AVFormatContext *open_source(Request *request, const char *path);
+/** Like open_source for a file that opened before. Reports nothing when it fails. */
+AVFormatContext *reopen_source(Request *request, const char *path);
 /**
  * Like open_source for reading stored packets only. Containers that describe their streams up front skip the probe,
  * which decodes pictures and takes about 100 ms on 1440p H.264.
  */
 AVFormatContext *open_packets(Request *request, const char *path);
+/** av_read_frame with a display time for every packet the container can tell one for. */
+int read_packet(AVFormatContext *format, AVPacket *packet);
 /** The main picture: the first video stream that is not cover art, or -1. */
 int primary_video_index(const AVFormatContext *format);
 /** Reads one stream and has the demuxer drop the rest. */
