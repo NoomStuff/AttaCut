@@ -89,6 +89,17 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "hevc", container: ".mov", frames: 98, gop: 12, bframes: 3, timing: "dropped" },
       cut: { clips: [{ first: 12, last: 54, nudge: 0 }] },
    },
+   {
+      name: "One caption across two joined clips of a fragmented MP4",
+      source: { frames: 94, gop: 48, bframes: 3, fragmented: true, subtitles: true },
+      cut: {
+         clips: [
+            { first: 66, last: 69, nudge: 0 },
+            { first: 72, last: 75, nudge: 0 },
+         ],
+         combined: true,
+      },
+   },
 ];
 
 const plain: SourceSpec = {

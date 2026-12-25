@@ -1050,6 +1050,20 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
 
 typedef enum { CLIP_DONE, CLIP_RETRY, CLIP_FAILED } ClipResult;
 
+/** FFmpeg leaves the captions and telemetry of a fragmented MP4 where they are in a seek, because its index does not list them as seek points. */
+static void allow_seeking(const Export *e) {
+   for (unsigned s = 0; s < e->input->nb_streams; s++) {
+      AVStream *stream = e->input->streams[s];
+      enum AVMediaType type = stream->codecpar->codec_type;
+      if (s >= 256 || e->map[s] < 0 || (type != AVMEDIA_TYPE_SUBTITLE && type != AVMEDIA_TYPE_DATA)) continue;
+      for (int i = 0; i < avformat_index_get_entries_count(stream); i++) {
+         const AVIndexEntry *entry = avformat_index_get_entry(stream, i);
+         if (!(entry->flags & AVINDEX_KEYFRAME))
+            av_add_index_entry(stream, entry->pos, entry->timestamp, entry->size, entry->min_distance, AVINDEX_KEYFRAME);
+      }
+   }
+}
+
 /** One pass over a clip's packets, starting `back` ticks before its first keyframe. */
 static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_clip, int64_t back) {
    AVStream *video = e->input->streams[e->video];
@@ -1063,6 +1077,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
+   allow_seeking(e);
    bool byte_start = from_start && seek_start(e->input, e->video);
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++)
