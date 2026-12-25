@@ -557,6 +557,8 @@ static bool open_audio_encoder(Export *e, AudioTrack *track) {
       for (const enum AVSampleFormat *f = formats; *f != AV_SAMPLE_FMT_NONE; f++) supported |= *f == encoder->sample_fmt;
       if (!supported) encoder->sample_fmt = formats[0];
    }
+   /* FFmpeg calls 32-bit FLAC experimental and drops the lowest 8 bits without this. */
+   encoder->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
    int code = avcodec_open2(encoder, codec, NULL);
    if (code < 0) {
       fail_av(e, code, "Could not start the audio encoder");

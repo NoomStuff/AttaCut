@@ -15,6 +15,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { audio: [{ codec: "aac", late: 0, early: 0 }] },
       cut: { clips: [{ first: 30, last: 60, nudge: 0 }], container: ".mkv" },
    },
+   {
+      name: "32-bit FLAC samples",
+      source: { container: ".mkv", audio: [{ codec: "flac32", late: 0, early: 0 }] },
+      cut: { clips: [{ first: 40, last: 70, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
