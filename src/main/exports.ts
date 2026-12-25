@@ -324,7 +324,8 @@ export class ExportService {
       this.discarded.add(gone);
    }
    private makeEarly({ source, plan, analyses, output, chapters }: StoredPlan, item: ExportPlan["items"][number]): EarlyExport {
-      const target = { directory: plan.directory, extension: extname(item.outputPath).toLowerCase() };
+      // Nobody asked for a file yet, so none may show up. Where a folder can't be hidden, the export waits for the button.
+      const target = { directory: plan.directory, extension: extname(item.outputPath).toLowerCase(), hidden: true };
       return new EarlyExport(async (options, finish) => {
          const release = this.retain?.(source);
          try {

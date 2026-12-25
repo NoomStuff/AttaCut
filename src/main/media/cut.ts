@@ -8,7 +8,7 @@ import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
 import { assertSourceUnchanged, frameAt, frameIndex, framesEnd, packetWindow, readPath } from "./probe.ts";
-import { MediaCore } from "./core.ts";
+import { MediaCore, mediaCore } from "./core.ts";
 import { verifyCut } from "./verify.ts";
 import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, storedLanguage, supportsInterlacedEncoding, videoTag } from "./formats.ts";
 import { isLosslessAudio, textSubtitleCodecs } from "./mux.ts";
@@ -361,7 +361,7 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
 export async function makeCuts(
    source: ProbedSource,
    cuts: CutAnalysis[],
-   { directory, extension }: { directory: string; extension: string },
+   { directory, extension, hidden }: { directory: string; extension: string; hidden?: boolean },
    options: CutOptions,
    finish: (output: string) => Promise<void>
 ): Promise<void> {
@@ -371,6 +371,7 @@ export async function makeCuts(
    const unchanged = source.streams.every((stream) => keepsStream(stream, options));
    const copiedFile = cuts.length === 1 && cuts[0]!.execution === "file-copy" && unchanged && extension === source.extension.toLowerCase();
    await withTemporaryOutput(directory, ".attacut-", async (temporary) => {
+      if (hidden) await mediaCore.call("hide", { path: temporary }, { signal: options.signal });
       const output = join(temporary, `output${extension}`);
       // Exports run on their own engine at background priority, so the editor stays responsive.
       const core = new MediaCore({ lowPriority: true });

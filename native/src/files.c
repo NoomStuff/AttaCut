@@ -1,5 +1,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
+#include "core.h"
+#include "json.h"
 #include "media.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -39,4 +41,22 @@ bool file_identity(const char *path, int64_t *size, int64_t *modified) {
    *size = (int64_t)info.st_size;
    *modified = (int64_t)info.st_mtime;
    return true;
+}
+
+/**
+ * Keeps a folder out of Explorer. Hidden alone still shows for people who turned on hidden items; Windows keeps
+ * folders that are also marked as system out of sight. Elsewhere the leading dot does this.
+ */
+void op_hide(Request *request) {
+   const char *path = json_string(request->args, "path");
+   if (!path) return send_error(request, "Missing path");
+#ifdef _WIN32
+   const DWORD concealed = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+   wchar_t *name = wide(path);
+   /* Some network drives accept the change and ignore it. */
+   bool hidden = name && SetFileAttributesW(name, concealed) && (GetFileAttributesW(name) & concealed) == concealed;
+   free(name);
+   if (!hidden) return send_error(request, "The folder can't be hidden.");
+#endif
+   send_result(request, NULL);
 }

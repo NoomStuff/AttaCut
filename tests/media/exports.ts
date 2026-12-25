@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { analyzeCut } from "../../src/main/media/cut.ts";
 import { resolve, join } from "node:path";
@@ -44,6 +45,28 @@ for (const [start, end] of [
    }
 }
 console.log("PASS adjacent combined clips use only the outer boundaries");
+
+{
+   // Opening the export panel makes the file already, which nobody should see in the output folder before pressing Export.
+   const output = resolve(directory, "early");
+   await mkdir(output);
+   const request = { sourceId: source.id, directory: output, items: [{ name: "early", clip: { id: "early", color: 0, start: 1.3, end: 4.7 } }] };
+   await service.prepare(source, request);
+   const [work, ...others] = await readdir(output);
+   assert.ok(work, "The file is already made");
+   assert.ok(work.startsWith(".attacut-") && !others.length, "It waits in a work folder beside its destination");
+   if (process.platform === "win32") {
+      const attributes = (path: string) => execFileSync("attrib", [path], { encoding: "utf8", windowsHide: true }).slice(0, 12);
+      assert.match(attributes(join(output, work)), /S.*H/, "Explorer leaves out hidden system folders, even when it shows hidden items");
+      service.start((await service.plan(source, request)).id);
+      await service.waitForIdle();
+      assert.doesNotMatch(attributes(join(output, "early.mp4")), /[SH]/, "The export itself is an ordinary file");
+   }
+   service.discardEarly();
+   await service.waitForIdle();
+   assert.deepEqual(await readdir(output), process.platform === "win32" ? ["early.mp4"] : [], "The work folder is gone");
+}
+console.log("PASS a file made early stays out of sight");
 for (const input of ["h264-vfr.mp4"]) {
    const media = await probeSource(resolve("work/formats", input));
    const points = (await packetWindow(media, ticksAt(media.clock, 0.5), ticksAt(media.clock, 2))).map((point) => secondsAt(media.clock, point.pts));
