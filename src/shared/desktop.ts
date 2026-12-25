@@ -74,6 +74,8 @@ export interface DesktopApi {
    autoDetectCuts(request: { sourceId: string; requestId: string; threshold: number }): Promise<number[]>;
    detectRanges(request: { sourceId: string; requestId: string; detection: RangeDetection }): Promise<DetectedRange[]>;
    cancelDetection(requestId: string): Promise<void>;
+   /** Where a branded page that TikTok or Instagram added to the end starts, or null. */
+   endCard(sourceId: string): Promise<number | null>;
    writeClipboard(text: string): Promise<void>;
    scrubAudio(sourceId: string, streamIndices: number[], time?: number): Promise<ScrubAudio | null>;
    cancelScrub(): Promise<void>;

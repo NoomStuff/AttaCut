@@ -321,6 +321,7 @@ export function registerIpc({
    handle("source:scenes", ({ sourceId, requestId, threshold }) => sourceSession.autoDetectCuts(sourceId, requestId, threshold));
    handle("source:ranges", ({ sourceId, requestId, detection }) => sourceSession.detectRanges(sourceId, requestId, detection));
    handle("source:cancel-detection", (requestId) => sourceSession.cancelDetection(requestId));
+   handle("source:end-card", (id) => sourceSession.endCard(id));
    handle("clipboard:write", (text) => clipboard.writeText(text));
    handle("audio:scrub", (request) => {
       const source = sourceWithAudio(request.sourceId, request.streamIndices);

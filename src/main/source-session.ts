@@ -13,6 +13,7 @@ import { SourceProbe } from "./source-probe";
 import { extractScrubPcm, scrubChunkSeconds } from "./media/scrub-audio.ts";
 import { extractWaveform } from "./media/waveform.ts";
 import type { WaveformChunk, WaveformResult } from "./media/waveform.ts";
+import { detectEndCard } from "./media/end-card";
 import { detectBlack, detectSceneCuts, detectSilence } from "./media/scenes";
 import { mediaCore } from "./media/core.ts";
 import { badRequest, streamOperation } from "./media/serve.ts";
@@ -163,6 +164,10 @@ export class SourceSession {
       } finally {
          if (this.detection === scan) this.detection = null;
       }
+   }
+   /** Runs beside the scans above and stops when the video closes. */
+   endCard(id: string): Promise<number | null> {
+      return detectEndCard(this.get(id), this.signal);
    }
    cancelDetection(requestId: string): void {
       if (this.detection?.requestId === requestId) this.detection.controller.abort();

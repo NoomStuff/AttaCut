@@ -1,0 +1,41 @@
+.end-card {
+   --cut: 1.5rem;
+   position: absolute;
+   top: 26px;
+   height: 36px;
+   /* Above the waveform and under the handles. */
+   z-index: 3;
+   pointer-events: none;
+   border-left: 2px dashed color-mix(in srgb, var(--text) 80%, transparent);
+   background: color-mix(in srgb, var(--surface) 60%, transparent);
+   animation: end-card-arrive 240ms ease-out;
+}
+/* Sits on the cut, and moves left of it when the end handle needs the room. */
+.end-card > span {
+   position: absolute;
+   left: min(-1px, 100% - var(--cut) / 2 - 1.25rem);
+   top: 50%;
+   translate: -50% -50%;
+   pointer-events: auto;
+   cursor: default;
+}
+.end-card .icon-button {
+   width: var(--cut);
+   min-width: 0;
+   height: var(--cut);
+   min-height: 0;
+   border-radius: 9999px;
+   font-size: 0.6875rem;
+   color: var(--text);
+   background: var(--surface);
+   box-shadow: 0 0 0 1px var(--line);
+}
+.end-card .icon-button:is(:hover, :focus-visible):not(:disabled) {
+   color: var(--accent-text);
+   background: var(--text);
+}
+@keyframes end-card-arrive {
+   from {
+      opacity: 0;
+   }
+}

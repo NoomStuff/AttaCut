@@ -7,7 +7,7 @@ import { useAppearance } from "./lib/appearance";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportJob } from "../../shared/types";
 import { audioStreams, primaryVideo } from "../../shared/media";
-import { minClipLength } from "./editor/model";
+import { minClipLength, rangesInClips } from "./editor/model";
 import { analysisAudioTrack, resolveAudioSelection } from "./playback/audioSelection";
 import { CommandContext, useCommands } from "./editor/commands";
 import { createDraftStore } from "./editor/draftStore";
@@ -30,6 +30,7 @@ import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { useKeyframes } from "./lib/keyframes";
 import { useLastFrame } from "./lib/lastFrame";
+import { useEndCard } from "./lib/endCard";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
@@ -176,6 +177,8 @@ export default function App() {
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
    const lastFrame = useLastFrame(source, frameStep);
    const waveform = useWaveform({ source, audioIndices, video });
+   const foundEndCard = useEndCard(loading ? null : source, video);
+   const endCard = foundEndCard && rangesInClips(editor.document.clips, [foundEndCard]).length ? foundEndCard : null;
    const skimmer = useSkimmer(source, video, preferences.skimming);
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
@@ -198,6 +201,7 @@ export default function App() {
       snapping,
       zoom,
       job,
+      endCard,
       onError: notices.error,
       onWarning: (text) => showEditProblem(text, "warning"),
       onInfo: (text) => notices.show({ text, tone: "info" }),
@@ -377,6 +381,7 @@ export default function App() {
                         trimAnimating={trimAnimating}
                         carved={editing.carved}
                         waveform={waveform}
+                        endCard={endCard}
                         onSelect={(id) => remember(editor.document.clips.find((item) => item.id === id))}
                         onCommit={commit}
                         onSeek={seek}
