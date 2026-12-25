@@ -202,6 +202,18 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { fragmented: true, frames: 62, gop: 60, audio: [{ codec: "libmp3lame", late: 0.348, early: 0 }] },
       cut: { clips: [{ first: 0, last: 1, nudge: 0 }] },
    },
+   {
+      name: "Joined clips before and after a gap in the sound of a fragmented MP4",
+      source: { codec: "vp9", rate: "7", frames: 40, gop: 12, fragmented: true, audio: [{ codec: "aac", late: 2.723, early: 0 }] },
+      cut: {
+         clips: [
+            { first: 8, last: 9, nudge: 0 },
+            { first: 36, last: 37, nudge: 0 },
+         ],
+         combined: true,
+         container: ".mkv",
+      },
+   },
 ];
 
 const plain: SourceSpec = {

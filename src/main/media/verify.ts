@@ -45,6 +45,11 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    // A timecode kept as a tag becomes a track in MP4-family outputs.
    const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
    const quiet = quietTracks(core, source, cuts, signal);
+   const silentStart = async (stream: MediaStream) => {
+      let silent = 0;
+      while (silent < cuts.length && (await quietTracks(core, source, [cuts[silent]!], signal)(stream))) silent++;
+      return silent;
+   };
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
       const wanted = expected.filter((stream) => stream.type === type);
       const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
@@ -98,13 +103,10 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
                   : "The export changed track language metadata. No output was published."
             );
          if (type === "audio" && stream.startTime !== undefined && result.startTime !== undefined) {
-            const expectedStart = firstSound(stream.startTime, cuts);
             const actualStart = Math.max(0, result.startTime);
-            if (
-               Math.abs(expectedStart - actualStart) >
-                  Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001 &&
-               !(await quiet(stream))
-            )
+            const slack = Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001;
+            const moved = (expectedStart: number) => Math.abs(expectedStart - actualStart) > slack;
+            if (moved(firstSound(stream.startTime, cuts)) && !(await quiet(stream)) && moved(firstSound(stream.startTime, cuts, await silentStart(stream))))
                throw new Error("The export moved an audio track. No output was published.");
          }
       }
@@ -152,11 +154,11 @@ async function runsOut(
    return (await Promise.all(tracks.map((stream) => quiet(stream)))).every(Boolean);
 }
 
-/** Where a track that starts at `time` in the source starts in clips played back to back. */
-function firstSound(time: number, cuts: CutAnalysis[]): number {
+/** Where a track that starts at `time` in the source starts in clips played back to back, of which the first `silent` hold none of it. */
+function firstSound(time: number, cuts: CutAnalysis[], silent = 0): number {
    let offset = 0;
-   for (const { clip } of cuts) {
-      if (clip.end > time) return offset + Math.max(0, time - clip.start);
+   for (const [index, { clip }] of cuts.entries()) {
+      if (index >= silent && clip.end > time) return offset + Math.max(0, time - clip.start);
       offset += clip.end - clip.start;
    }
    return offset;
