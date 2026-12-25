@@ -67,6 +67,8 @@ export interface MediaSource {
    exportExtension: string;
    /** Container extent, including delayed tracks and audio beyond the final picture. */
    duration: number;
+   /** Set when the file ends early, such as a broken download: the length it should have had. */
+   statedDuration?: number;
    size: number;
    modified: number;
    streams: MediaStream[];

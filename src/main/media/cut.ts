@@ -153,7 +153,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const { frames } = await frameIndex(source, signal);
    if (!frames.length) return unsupported("This file has no usable frame timestamps.");
    const end = framesEnd(source, frames);
-   if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
+   if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001 && source.statedDuration === undefined) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;
       if (fullCopy || !(await startsHidden(source, frames[0]!, signal)))
@@ -209,7 +209,8 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const nextKey = startPackets.find((packet) => packet.key && packet.pts >= start)?.pts;
    const copyStart = nextKey ?? stop;
    // Copying up to the last clean point leaves only the few frames reordered across the cut to encode.
-   const copyEnd = stop >= end ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
+   // A file that was cut short has no such freedom at its end: it stops wherever the data did.
+   const copyEnd = stop >= end && source.statedDuration === undefined ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
    // FFmpeg drops the encoded frame right after an open HEVC keyframe, so a keyframe copied alone is encoded with the rest.
    const lonely = video.codec === "hevc" && copyEnd < stop && lowerBound(frames, copyEnd) - lowerBound(frames, copyStart) === 1;
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);

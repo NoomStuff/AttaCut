@@ -2,7 +2,7 @@ import { audioStreams } from "../../../shared/media";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
-import { clamp } from "../../../shared/time";
+import { clamp, formatTime } from "../../../shared/time";
 import type { FolderNeighbors } from "../../../shared/media";
 import type { Clip } from "../../../shared/editing";
 import { defaultPreferences } from "../../../shared/defaults";
@@ -237,6 +237,12 @@ export function useEditorSession({
                ? saved
                : undefined;
          if (saved && !validSaved) notices.show({ text: "The original file was changed. Your timeline was reset.", tone: "warning", sticky: true });
+         if (media.statedDuration !== undefined)
+            notices.show({
+               text: `"${media.name}" is incomplete. It stops at ${formatTime(media.duration, 0)} instead of ${formatTime(media.statedDuration, 0)}.`,
+               tone: "warning",
+               sticky: true,
+            });
          playback.pause();
          scrubber.reset();
          player.setSpeed(1);

@@ -149,6 +149,24 @@ static int64_t scanned_duration(Request *request, AVFormatContext *format) {
    return end == AV_NOPTS_VALUE ? 0 : end - start;
 }
 
+/** Where a cut-off MP4 runs out. Its header lists every sample, so the first one past the end of the file tells. */
+static int64_t missing_from(AVFormatContext *format, int video) {
+   int64_t size = format->pb ? avio_size(format->pb) : -1, missing = AV_NOPTS_VALUE;
+   if (size <= 0 || !strstr(format->iformat->name, "mp4")) return missing;
+   for (int i = 0; i < (int)format->nb_streams; i++) {
+      AVStream *stream = format->streams[i];
+      if (i != video && stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+      for (int j = 0; j < avformat_index_get_entries_count(stream); j++) {
+         const AVIndexEntry *entry = avformat_index_get_entry(stream, j);
+         if (entry->pos + entry->size <= size) continue;
+         int64_t time = av_rescale_q(entry->timestamp, stream->time_base, AV_TIME_BASE_Q) - known_time(format->start_time);
+         if (missing == AV_NOPTS_VALUE || time < missing) missing = FFMAX(time, 0);
+         break;
+      }
+   }
+   return missing;
+}
+
 void op_probe(Request *request) {
    const char *path = json_string(request->args, "path");
    if (!path) return send_error(request, "Missing path");
@@ -179,11 +197,18 @@ void op_probe(Request *request) {
       avformat_close_input(&format);
       return send_error(request, "Cancelled");
    }
+   int64_t missing = missing_from(format, video), stated = duration;
+   bool cut_short = missing != AV_NOPTS_VALUE && missing < duration;
+   if (cut_short) duration = missing;
    Str out;
    str_init(&out);
    js_begin_object(&out);
    js_key(&out, "format");
    js_string(&out, format->iformat->name);
+   if (cut_short) {
+      js_key(&out, "statedDuration");
+      js_number(&out, (double)stated / AV_TIME_BASE);
+   }
    js_key(&out, "duration");
    js_number(&out, duration > 0 ? (double)duration / AV_TIME_BASE : 0);
    js_key(&out, "startTime");
