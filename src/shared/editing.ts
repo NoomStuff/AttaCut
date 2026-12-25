@@ -1,6 +1,4 @@
 import { z } from "zod";
-import { cropSchema } from "./crop";
-import type { Crop } from "./crop";
 import { clipLimit, undoLimit } from "./defaults";
 export const clipSchema = z
    .object({
@@ -11,6 +9,15 @@ export const clipSchema = z
    })
    .refine((clip) => clip.end > clip.start, "A clip must have a positive duration.");
 export type Clip = z.infer<typeof clipSchema>;
+
+/** A rectangle of the stored picture in pixels, before the player turns it upright or stretches its pixels. */
+export const cropSchema = z.object({
+   x: z.number().int().nonnegative(),
+   y: z.number().int().nonnegative(),
+   width: z.number().int().positive(),
+   height: z.number().int().positive(),
+});
+export type Crop = z.infer<typeof cropSchema>;
 
 const savedDocumentShape = {
    clips: z.array(clipSchema).max(clipLimit),

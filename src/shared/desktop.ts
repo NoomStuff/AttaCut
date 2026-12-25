@@ -1,7 +1,6 @@
-import type { Crop } from "./crop";
 import type { FrameRequest, WaveformRequest } from "./media-requests";
 import type { Preferences } from "./preferences";
-import type { ProjectOutline, SavedSession } from "./editing";
+import type { Crop, ProjectOutline, SavedSession } from "./editing";
 import type { SessionInput } from "./session-codec";
 import type { DetectedRange, FolderNeighbors, MediaSource, RangeDetection, ScrubAudio, SourceFileStatus } from "./media";
 import type { RecentEntry } from "./recent";

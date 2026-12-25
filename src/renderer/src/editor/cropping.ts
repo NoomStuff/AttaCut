@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { fitCrop, minCrop } from "../../../shared/crop";
-import type { Crop } from "../../../shared/crop";
+import type { Crop } from "../../../shared/editing";
 import { primaryVideo } from "../../../shared/media";
 import type { MediaSource, MediaStream } from "../../../shared/media";
 import { clamp } from "../../../shared/time";

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, SyntheticEvent } from "react";
 import { faCheck, faRotateLeft, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { cropStep, sameCrop } from "../../../shared/crop";
-import type { Crop } from "../../../shared/crop";
+import type { Crop } from "../../../shared/editing";
 import type { MediaStream } from "../../../shared/media";
 import { cropFromStage, cropSize, dragBox, ratioLabel, uprightCrop, wholePicture } from "../editor/cropping";
 import type { Box, Grip } from "../editor/cropping";

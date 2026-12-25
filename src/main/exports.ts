@@ -1,5 +1,5 @@
 import { audioStreams } from "../shared/media";
-import type { Crop } from "../shared/crop";
+import type { Crop } from "../shared/editing";
 import type { ContainerChoice } from "../shared/export-format";
 import type { ChapterMark } from "./media/mux.ts";
 import { randomUUID } from "node:crypto";

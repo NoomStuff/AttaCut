@@ -1,5 +1,4 @@
-import type { Clip, SavedDocument, SavedSession } from "./editing";
-import type { Crop } from "./crop";
+import type { Clip, Crop, SavedDocument, SavedSession } from "./editing";
 import { sameCrop } from "./crop";
 import { clipLimit } from "./defaults";
 

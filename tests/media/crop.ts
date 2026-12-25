@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import { sameCrop, fitCrop } from "../../src/shared/crop.ts";
-import type { Crop } from "../../src/shared/crop.ts";
+import type { Crop } from "../../src/shared/editing.ts";
 import { audioStreams, primaryVideo } from "../../src/shared/types.ts";
 import { analyzeCut, exportCuts } from "../../src/main/media/cut.ts";
 import { mediaCore } from "../../src/main/media/core.ts";

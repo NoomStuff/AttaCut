@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cropSchema } from "./crop";
+import { cropSchema } from "./editing";
 export const frameRequestSchema = z.object({
    sourceId: z.string(),
    time: z.number().finite().nonnegative(),

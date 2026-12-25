@@ -2,7 +2,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import type { Clip, ExportPlanItem, StreamAssessment, ExportStage, MediaStream } from "../../shared/types.ts";
 import { primaryVideo, secondsAt } from "../../shared/types.ts";
 import { fitCrop, sameCrop } from "../../shared/crop.ts";
-import type { Crop } from "../../shared/crop.ts";
+import type { Crop } from "../../shared/editing.ts";
 import { containerFamily, containerRejects, subtitleCodecFor } from "../../shared/export-format.ts";
 import { lowerBound } from "../../shared/sorted";
 import { copyLargeFile } from "../files.ts";
