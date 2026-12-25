@@ -102,7 +102,7 @@ export function pictureSize(stream: Stream, pixel = stream.pix_fmt!): number {
    if (!layout) throw new Error(`The checker cannot read ${pixel} pictures.`);
    return (width * height + planes[layout[1]!]!) * (layout[2] ? 2 : 1);
 }
-const raw = ["-map", "0:V:0", "-fps_mode", "passthrough", "-f", "rawvideo"];
+const raw = ["-map", "0:V:0", "-fps_mode", "passthrough", "-enc_time_base", "demux", "-f", "rawvideo"];
 /** Joined parts can name different colors or sizes; converting between them would hide it. */
 const input = (path: string) => ["-reinit_filter", "0", "-noautorotate", "-i", path];
 

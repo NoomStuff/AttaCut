@@ -45,6 +45,13 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       },
       cut: { clips: [{ first: 30, last: 50, nudge: 0 }], lossless: true },
    },
+   { name: "The length of a cut on a keyframe", source: { bframes: 3 }, cut: { clips: [{ first: 30, last: 60, nudge: 0 }] } },
+   { name: "A last frame that stays up for a second", source: { timing: "pause", bframes: 3 }, cut: { clips: [{ first: 10, last: 45, nudge: 0 }] } },
+   {
+      name: "A last frame that stays up for a second, in MKV",
+      source: { container: ".mkv", timing: "pause" },
+      cut: { clips: [{ first: 10, last: 45, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {

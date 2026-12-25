@@ -225,9 +225,10 @@ export async function checkExport(
    await compareAudio(reference, output, info, clips, expected, add);
    if (ofType(reference.details, "subtitle").length) await compareSubtitles(reference, output, clips, add);
    compareChapters(reference, info, clips, add);
+   // Players stop at the length a file claims. The last frame lasts until the cut, or as long as the source's own last one.
    const length = Number(info.format.duration);
-   if (Math.abs(length - offset) > Math.max(0.15, 2.5 / (pictures.length / reference.duration)))
-      add("duration", `The export lasts ${length.toFixed(3)}s instead of ${offset.toFixed(3)}s.`);
+   const shortest = ranges.at(-1)!.last < pictures.length ? offset : (wanted.at(-1)?.time ?? 0);
+   if (length < shortest - tolerance || length > offset + 0.15) add("duration", `The export lasts ${length.toFixed(3)}s instead of ${offset.toFixed(3)}s.`);
    return { faults, measured };
 }
 

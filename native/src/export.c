@@ -67,7 +67,9 @@ typedef struct {
    int64_t step;                        /* one frame, for the decode times before the first presentation */
    int64_t history[REORDER_LIMIT + 1];  /* the latest presentation times in sorted order */
    int64_t emitted;
-   int64_t last_dts;
+   int64_t first_dts, last_dts;
+   /** Only the packets up to the last cut are left, and the source shows another frame there. */
+   bool closing;
 } Retimer;
 
 static void heap_push(Retimer *r, int64_t value) {
@@ -155,6 +157,8 @@ struct Export {
    Retimer retimer;
    /** Encoded H.264 waiting for the copied picture it has to count into. */
    Queue held;
+   /** The source shows another frame where the last clip ends. */
+   bool ends_on_frame;
    /** The last video packet released is an encoded one. */
    bool after_encoded;
    AudioTrack audio[32];
@@ -225,8 +229,11 @@ static void retimer_emit(Export *e) {
       av_packet_free(&packet);
       return;
    }
+   if (!k) r->first_dts = dts;
    r->last_dts = dts;
    packet->dts = dts;
+   /* MP4 adds up lengths in decode order, so there the last packet makes the total right. */
+   if (r->closing && e->mp4 && !r->pending.count) packet->duration = e->total - (dts - r->first_dts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }
@@ -239,6 +246,15 @@ static void retimer_push(Export *e, AVPacket *packet) {
 }
 
 static void retimer_flush(Export *e) {
+   const Queue *pending = &e->retimer.pending;
+   AVPacket *last = NULL;
+   for (size_t i = 0; i < pending->count; i++) {
+      AVPacket *packet = pending->items[(pending->head + i) % pending->capacity];
+      if (!last || packet->pts > last->pts) last = packet;
+   }
+   /* The last frame stays up until the cut, however long that is with an uneven frame rate. */
+   e->retimer.closing = last && e->ends_on_frame;
+   if (e->retimer.closing) last->duration = e->total - last->pts;
    while (e->retimer.pending.count) retimer_emit(e);
 }
 
@@ -991,6 +1007,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
          avcodec_flush_buffers(e->audio[i].decoder);
          e->audio[i].next = AV_NOPTS_VALUE;
       }
+   e->ends_on_frame = false;
    bool started = false;
    bool audio_done[32] = {0};
    bool video_done = false;
@@ -1047,6 +1064,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
             av_packet_unref(packet);
             continue;
          }
+         e->ends_on_frame |= packet->pts == clip->end;
          bool all_complete = true;
          for (int i = 0; i < clip->count; i++) {
             Segment *s = &clip->segments[i];
@@ -1131,9 +1149,10 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    return e->error[0] ? CLIP_FAILED : CLIP_DONE;
 }
 
-/** Reorder depth near the cuts in frames, and the shortest frame step, for the retimer. */
+/** Reorder depth near the cuts in frames, and the length of a frame, for the retimer. */
 static void measure_reorder(Export *e, const Json *clips) {
-   int frames = e->input->streams[e->video]->codecpar->video_delay;
+   const AVStream *video = e->input->streams[e->video];
+   int frames = video->codecpar->video_delay;
    int64_t step = INT64_MAX;
    for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
       PacketTable table;
@@ -1152,7 +1171,9 @@ static void measure_reorder(Export *e, const Json *clips) {
       table_free(&table);
    }
    e->retimer.frames = frames < REORDER_LIMIT ? frames : REORDER_LIMIT;
-   e->retimer.step = step == INT64_MAX ? 1 : step;
+   /* A cut on a keyframe reads only that frame, which has no step. */
+   if (step == INT64_MAX && video->avg_frame_rate.num) step = av_rescale_q(1, av_inv_q(video->avg_frame_rate), video->time_base);
+   e->retimer.step = step == INT64_MAX || step < 1 ? 1 : step;
 }
 
 void op_export(Request *request) {
