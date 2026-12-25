@@ -79,7 +79,9 @@ export async function readReference(path: string, folder: string, hardware: bool
       details: info,
       video,
       origin,
-      duration: Number(info.format.duration),
+      // FFmpeg writes the time a Matroska file ends as its length, also when the clock starts late.
+      duration:
+         origin > 0 && /\.(mkv|webm)$/.test(path) ? list.reduce((end, packet) => Math.max(end, packet.pts + packet.duration), 0) : Number(info.format.duration),
       decoded,
       packets: list,
       raw,

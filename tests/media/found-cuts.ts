@@ -53,6 +53,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       cut: { clips: [{ first: 10, last: 45, nudge: 0 }] },
    },
    { name: "Captions stored after the pictures", source: { fragmented: true, subtitles: true }, cut: { clips: [{ first: 25, last: 50, nudge: 0 }] } },
+   {
+      name: "An MKV whose clock starts late, cut up to its end",
+      source: { container: ".mkv", origin: 3.337 },
+      cut: { clips: [{ first: 50, last: 90, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {

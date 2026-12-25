@@ -168,6 +168,11 @@ void op_probe(Request *request) {
    if (duration == AV_NOPTS_VALUE || duration <= 0) {
       avformat_seek_file(format, -1, INT64_MIN, 0, INT64_MAX, 0);
       duration = scanned_duration(request, format);
+   } else if (known_time(format->start_time) > 0 && strstr(format->iformat->name, "matroska")) {
+      /* When the clock starts late, FFmpeg writes where it ends as the duration and mkvmerge how far it runs. The last packets tell. */
+      avformat_seek_file(format, -1, INT64_MIN, duration, duration, 0);
+      int64_t scanned = scanned_duration(request, format);
+      if (scanned > 0) duration = scanned;
    }
    if (request_cancelled(request)) {
       avformat_close_input(&format);
