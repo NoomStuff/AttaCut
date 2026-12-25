@@ -118,12 +118,13 @@ function firstSound(time: number, cuts: CutAnalysis[]): number {
    return offset;
 }
 
-/** Tells whether a track has nothing to play in the clips, such as a microphone that was switched on later. */
-function quietTracks(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], signal?: AbortSignal): (stream: MediaStream) => Promise<boolean> {
-   return async (stream) => {
+/** Tells whether a track has nothing to play in the clips, such as a microphone that was switched on later. `before` is how far ahead of a clip to look. */
+type Quiet = (stream: MediaStream, before?: number) => Promise<boolean>;
+function quietTracks(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], signal?: AbortSignal): Quiet {
+   return async (stream, before = 0) => {
       for (const { clip } of cuts) {
          // A packet on the edge of a cut can round to either side.
-         const [packets] = await packetHashes(core, readPath(source), [stream.index], { start: clip.start + 0.001, end: clip.end - 0.001 }, signal);
+         const [packets] = await packetHashes(core, readPath(source), [stream.index], { start: clip.start + 0.001 - before, end: clip.end - 0.001 }, signal);
          if (packets!.length) return false;
       }
       return true;
@@ -131,10 +132,13 @@ function quietTracks(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[],
 }
 
 /** MP4 leaves out a track that has nothing to play. */
-async function storedTracks(tracks: MediaStream[], stored: number, quiet: (stream: MediaStream) => Promise<boolean>): Promise<MediaStream[]> {
+async function storedTracks(tracks: MediaStream[], stored: number, quiet: Quiet): Promise<MediaStream[]> {
    if (tracks.length <= stored) return tracks;
-   const empty = await Promise.all(tracks.map(quiet));
-   return tracks.filter((_, index) => !empty[index]);
+   const empty = await Promise.all(tracks.map((track) => quiet(track)));
+   if (tracks.length - empty.filter(Boolean).length === stored) return tracks.filter((_, index) => !empty[index]);
+   // In a very short clip, one packet that started before it can be all there is to play.
+   const silent = await Promise.all(tracks.map((track) => quiet(track, audioPacketDuration(track, true))));
+   return tracks.filter((_, index) => !silent[index]);
 }
 
 /** Raw presentation times of the primary video, sorted. */

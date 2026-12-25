@@ -121,6 +121,16 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".ts", audio: [{ codec: "mp2", late: 0, early: 0 }] },
       cut: { clips: [{ first: 30, last: 60, nudge: 0 }], container: ".mp4" },
    },
+   {
+      name: "One frame with a long lossless packet, before the microphone starts",
+      source: {
+         audio: [
+            { codec: "aac", late: 1, early: 0 },
+            { codec: "alac", late: 0, early: 0 },
+         ],
+      },
+      cut: { clips: [{ first: 11, last: 12, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
