@@ -43,6 +43,7 @@ export const ipcRequestSchemas = {
       ]),
    }),
    "source:cancel-detection": z.string().uuid(),
+   "source:end-card": z.string(),
    "clipboard:write": z.string().max(1_000_000),
    "directory:choose": z.string(),
    "preferences:save": preferencesSchema,

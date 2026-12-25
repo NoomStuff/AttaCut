@@ -6,6 +6,7 @@ import { test, configureIpc, mediaBinary, waitForVideo } from "./app.mjs";
 
 const fixture = resolve("work/scenes/ui-cuts.mp4");
 const gapsFixture = resolve("work/scenes/ui-gaps.mp4");
+const endCardFixture = resolve("work/scenes/ui-end-card.mp4");
 const chaptersFile = resolve("work/scenes/ui-gaps-chapters.txt");
 test.beforeAll(() => {
    mkdirSync(resolve("work/scenes"), { recursive: true });
@@ -53,6 +54,17 @@ test.beforeAll(() => {
          "-c:a",
          "aac",
          gapsFixture,
+      ],
+      { windowsHide: true }
+   );
+   execFileSync(
+      mediaBinary("ffmpeg"),
+      [
+         ...["-hide_banner", "-loglevel", "error", "-y"],
+         ...["-f", "lavfi", "-i", "testsrc2=s=180x320:r=25:d=6"],
+         ...["-f", "lavfi", "-i", "color=0x0D0E19:s=180x320:r=25:d=4,drawbox=x=70:y=140:w=40:h=40:c=white:t=fill"],
+         ...["-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"],
+         endCardFixture,
       ],
       { windowsHide: true }
    );
@@ -123,6 +135,28 @@ test("scene detection splits all scenes in one undoable edit and the outro can b
    await ranges.last().click();
    await page.keyboard.press("Delete");
    await expect(ranges).toHaveCount(3);
+});
+
+test("an end card is marked, cut off in one click and brought back by one undo", async ({ launchApp, profile }, testInfo) => {
+   const app = await launchApp(profile, endCardFixture);
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const mark = page.locator(".end-card");
+   const button = page.getByRole("button", { name: "Cut off end card", exact: true });
+   const end = page.getByRole("slider", { name: "Clip 1 end", exact: true });
+   await expect(button).toBeVisible();
+   await expect(end).toHaveAttribute("aria-valuenow", "10");
+   await page.locator(".editor-dock").screenshot({ path: testInfo.outputPath("end-card.png") });
+   await button.click();
+   await expect(mark).toHaveCount(0);
+   await expect(end).toHaveAttribute("aria-valuenow", "6");
+   await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+   await expect(end).toHaveAttribute("aria-valuenow", "10");
+   await expect(button).toBeVisible();
+   // Trimming by hand to before the card leaves nothing to offer.
+   await end.focus();
+   for (let step = 0; step < 5; step++) await page.keyboard.press("Shift+ArrowLeft");
+   await expect(mark).toHaveCount(0);
 });
 
 const clipboard = (app) => app.evaluate(({ clipboard }) => clipboard.readText());

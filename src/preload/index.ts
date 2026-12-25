@@ -52,6 +52,7 @@ const api: DesktopApi = {
    autoDetectCuts: (request) => invoke("source:scenes", request),
    detectRanges: (request) => invoke("source:ranges", request),
    cancelDetection: (requestId) => invoke("source:cancel-detection", requestId),
+   endCard: (sourceId) => invoke("source:end-card", sourceId),
    writeClipboard: (text) => invoke("clipboard:write", text),
    scrubAudio: (sourceId, streamIndices, time = 0) => invoke("audio:scrub", { sourceId, streamIndices, time }),
    cancelScrub: () => invoke("audio:cancel"),

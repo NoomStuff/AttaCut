@@ -47,6 +47,7 @@ const keywords: Partial<Record<CommandId, string>> = {
    toggleClip: "keep remove",
    snap: "magnet lossless keyframes",
    autoDetectCuts: "scenes",
+   cutEndCard: "tiktok instagram outro watermark ending",
    invert: "flip swap",
    fullscreen: "maximize",
    options: "preferences",

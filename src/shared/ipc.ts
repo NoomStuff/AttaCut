@@ -28,6 +28,7 @@ interface IpcResponses {
    "source:scenes": number[];
    "source:ranges": Result<"detectRanges">;
    "source:cancel-detection": void;
+   "source:end-card": Result<"endCard">;
    "clipboard:write": void;
    "directory:choose": string | null;
    "preferences:save": void;

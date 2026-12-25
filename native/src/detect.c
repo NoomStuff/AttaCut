@@ -2,6 +2,7 @@
 #include <string.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include <libavutil/avstring.h>
 #include "decode.h"
 
 /* What a video event means to the client. */
@@ -182,11 +183,54 @@ static void scan_silence(Request *request, const char *path, int track) {
    str_free(&peaks);
 }
 
+/** Every frame of the primary video from `from` on as [timestamp as a double, 32x32 RGB pixels], upright and squashed to fit. */
+static void scan_tail(Request *request, const char *path, int64_t from) {
+   FrameReader reader;
+   lower_thread_priority();
+   if (!reader_open(&reader, request, path, -1, av_clip(processors() / 2, 1, MOST_PARTS))) return;
+   VideoGraph graph = {0};
+   AVFrame *output = av_frame_alloc();
+   Str frames;
+   str_init(&frames);
+   bool failed = false;
+   reader.skip_before = from;
+   reader_seek(&reader, from);
+   for (AVFrame *frame; !failed && (frame = reader_next(&reader));) {
+      double time = (double)frame_time(frame);
+      if (time < (double)from) continue;
+      if (!graph.graph) {
+         char chain[128];
+         rotation_filters(reader.stream, chain, sizeof chain);
+         av_strlcat(chain, "scale=32:32:flags=area,format=rgb24", sizeof chain);
+         if (!video_graph_open(&graph, request, reader.stream, reader.decoder, chain)) {
+            failed = true;
+            break;
+         }
+      }
+      if (av_buffersrc_add_frame(graph.source, frame) < 0) break;
+      while (av_buffersink_get_frame(graph.sink, output) >= 0) {
+         str_append(&frames, (const char *)&time, sizeof time);
+         for (int y = 0; y < output->height; y++) str_append(&frames, (const char *)output->data[0] + y * output->linesize[0], (size_t)output->width * 3);
+         av_frame_unref(output);
+      }
+   }
+   av_frame_free(&output);
+   video_graph_close(&graph);
+   reader_close(&reader);
+   if (request_cancelled(request)) send_error(request, "Cancelled");
+   else if (!failed) {
+      send_chunk(request, NULL, frames.data, frames.length);
+      send_result(request, NULL);
+   }
+   str_free(&frames);
+}
+
 void op_detect(Request *request) {
    const char *path = json_string(request->args, "path");
    const char *kind = json_string(request->args, "kind");
    if (!path || !kind) return send_error(request, "Invalid detection request");
    if (!strcmp(kind, "video")) scan_video(request, path);
    else if (!strcmp(kind, "silence")) scan_silence(request, path, (int)json_int(request->args, "track", -1));
+   else if (!strcmp(kind, "tail")) scan_tail(request, path, json_int(request->args, "from", 0));
    else send_error(request, "Unknown detection %s", kind);
 }
