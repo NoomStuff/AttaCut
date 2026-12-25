@@ -144,6 +144,6 @@ export async function attempt(value: Case, seed: number, setting: Setting, opene
       return { faults: [{ kind: `error: ${message.split("\n")[0]!.replace(/[\d.]+/g, "#")}`, message }], measured: [] };
    } finally {
       await own?.reference.close();
-      if (own && !setting.keep) await rm(own.path, { force: true });
+      if (own && "file" in value.source && !setting.keep) await rm(own.path, { force: true });
    }
 }
