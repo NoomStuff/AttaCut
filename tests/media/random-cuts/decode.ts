@@ -56,7 +56,7 @@ export async function packets(path: string): Promise<Packet[]> {
       ...["-of", "compact=p=0", path],
    ]);
    return text
-      .split("\n")
+      .split(/\r?\n/)
       .filter((line) => line.startsWith("stream_index"))
       .map((line) => {
          const fields = Object.fromEntries(line.split("|").map((field) => field.split("=") as [string, string]));
@@ -87,7 +87,7 @@ function ffmpeg(args: string[]) {
       return [
          ...new Set(
             text
-               .split("\n")
+               .split(/\r?\n/)
                .map((line) => line.replace(/ @ 0x[0-9a-f]+/g, "").trim())
                .filter(Boolean)
          ),
@@ -143,7 +143,7 @@ export async function decode(
    await file?.close();
    const warnings = await finish();
    if (length) throw new Error(`${path} decodes to pictures of another size.`);
-   const lines = (await times).split("\n").filter(Boolean);
+   const lines = (await times).split(/\r?\n/).filter(Boolean);
    if (lines.length !== hashes.length) throw new Error(`${lines.length} timestamps for ${hashes.length} pictures`);
    const shown = lines.map((line) => Number.parseFloat(line));
    // ffprobe knows no time for the last pictures of an AVI with reordered frames.
@@ -206,7 +206,7 @@ export async function sound(path: string, stream: Stream): Promise<Sound> {
    const frameBytes = 4 * Number(stream["channels"]);
    const runs: Sound["runs"] = [];
    let at = 0;
-   for (const line of text.split("\n").filter(Boolean)) {
+   for (const line of text.split(/\r?\n/).filter(Boolean)) {
       const fields = Object.fromEntries(line.split("|").map((field) => field.split("=") as [string, string]));
       const start = Number(fields["pts_time"]);
       const bytes = Number(fields["nb_samples"]) * frameBytes;
