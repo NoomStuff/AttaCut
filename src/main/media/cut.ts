@@ -203,11 +203,13 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const copyStart = nextKey ?? stop;
    // Copying up to the last clean point leaves only the few frames reordered across the cut to encode.
    const copyEnd = stop >= end ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
+   // FFmpeg drops the encoded frame right after an open HEVC keyframe, so a keyframe copied alone is encoded with the rest.
+   const lonely = video.codec === "hevc" && copyEnd < stop && lowerBound(frames, copyEnd) - lowerBound(frames, copyStart) === 1;
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);
    const decodeFrom = (time: number) => keyBefore(points, time)?.pts ?? points[0]!.pts;
    const spans: Span[] = [];
    if (allIntra || intent.lossless) spans.push({ start, end: stop, encode: false });
-   else if (copyEnd <= copyStart) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
+   else if (copyEnd <= copyStart || lonely) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
    else {
       if (copyStart > start) spans.push({ start, end: copyStart, encode: true, decodeFrom: decodeFrom(start) });
       spans.push({ start: copyStart, end: copyEnd, encode: false });

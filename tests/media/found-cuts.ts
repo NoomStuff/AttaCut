@@ -147,6 +147,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       },
       cut: { clips: [{ first: 20, last: 40, nudge: 0 }], container: ".mov" },
    },
+   {
+      name: "HEVC with one frame between an open keyframe and the cut",
+      source: { codec: "hevc", frames: 151, gop: 12, bframes: 8, openGop: true },
+      cut: { clips: [{ first: 12, last: 14, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
