@@ -221,7 +221,7 @@ export function registerIpc({
    });
    handle("project:peek", async (path) => {
       const { session } = await readProject(path);
-      return { path: session.path, clips: session.clips, selectedId: session.selectedId, duration: session.duration ?? null };
+      return { path: session.path, clips: session.clips, selectedId: session.selectedId, crop: session.crop, duration: session.duration ?? null };
    });
    handle("project:open", async (path) => {
       const sequence = openSequence;
@@ -277,7 +277,10 @@ export function registerIpc({
       forgetSourceWork();
       remember(path, source, "project");
       const view = recent.projectView(path) ?? saved.view;
-      return { source, session: { ...saved, ...(view ? { view } : {}), path: source.path, project: { path: resolve(path), savedClips: saved.clips } } };
+      return {
+         source,
+         session: { ...saved, ...(view ? { view } : {}), path: source.path, project: { path: resolve(path), savedClips: saved.clips, savedCrop: saved.crop } },
+      };
    });
    handle("project:save", async ({ session, saveAs }) => {
       const saved = await saveProject(session, saveAs);
@@ -383,8 +386,8 @@ export function registerIpc({
       frameOutputs.add(path);
       return path;
    });
-   handle("frame:copy", async ({ sourceId, time }) => {
-      const png = await frameImage(getSource(sourceId), time, sourceSession.signal);
+   handle("frame:copy", async ({ sourceId, time, crop }) => {
+      const png = await frameImage(getSource(sourceId), time, crop, sourceSession.signal);
       await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
    });
    handle("preferences:save", async (value) => {

@@ -35,7 +35,7 @@ function streamLabel(stream: MediaStream, index: number): string {
 }
 
 export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: (topic: HelpTab) => void }) {
-   const { source, windows, onClose, onHelp } = props;
+   const { source, crop, windows, onClose, onHelp } = props;
    const {
       sourceAudio,
       otherStreams,
@@ -95,6 +95,7 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
               clips: rows.filter((row) => row.included).map((row) => row.clip),
               reports: checked,
               lossless,
+              cropped: !!crop,
               leftOutAudio,
            })
          : null;

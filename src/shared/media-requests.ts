@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cropSchema } from "./editing";
 export const frameRequestSchema = z.object({
    sourceId: z.string(),
    time: z.number().finite().nonnegative(),
@@ -6,6 +7,7 @@ export const frameRequestSchema = z.object({
    name: z.string().min(1).max(240),
    format: z.enum(["png", "jpg"]),
    quality: z.number().min(1).max(100),
+   crop: cropSchema.optional(),
 });
 export type FrameRequest = z.infer<typeof frameRequestSchema>;
 export const scrubRequestSchema = z.object({

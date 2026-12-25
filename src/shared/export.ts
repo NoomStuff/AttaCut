@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clipSchema } from "./editing";
+import { clipSchema, cropSchema } from "./editing";
 import { clipLimit } from "./defaults";
 import type { Clip } from "./editing";
 import type { AppFailure } from "./failure";
@@ -25,6 +25,8 @@ export const planRequestSchema = z.object({
    clipChapters: z.boolean().default(false),
    /** Never encode: cuts move to keyframes and the output is checked packet for packet. */
    lossless: z.boolean().default(false),
+   /** The part of the picture every clip keeps. */
+   crop: cropSchema.optional(),
 });
 export type PlanRequest = z.input<typeof planRequestSchema>;
 export const exportApprovalSchema = z.object({
@@ -52,7 +54,7 @@ export interface ExportPlanItem {
    clip: Clip;
    outputPath: string;
    name: string;
-   method: "copy" | "boundary" | "unsupported";
+   method: "copy" | "boundary" | "crop" | "unsupported";
    encodedSeconds: number;
    message: string;
 }

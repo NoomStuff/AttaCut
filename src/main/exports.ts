@@ -1,4 +1,5 @@
 import { audioStreams } from "../shared/media";
+import type { Crop } from "../shared/editing";
 import type { ContainerChoice } from "../shared/export-format";
 import type { ChapterMark } from "./media/mux.ts";
 import { randomUUID } from "node:crypto";
@@ -37,6 +38,7 @@ interface OutputSettings {
    excludedStreams: number[];
    lossless: boolean;
    container: ContainerChoice;
+   crop: Crop | undefined;
 }
 interface StoredPlan {
    plan: ExportPlan;
@@ -94,14 +96,27 @@ export class ExportService {
       signal: AbortSignal
    ): Promise<CutAnalysis> {
       signal.throwIfAborted();
-      const { audioTracks, excludedStreams, lossless } = output;
-      const key = JSON.stringify([source.id, source.size, source.modified, clip.start, clip.end, audioTracks, excludedStreams, lossless, extension, mode]);
+      const { audioTracks, excludedStreams, lossless, crop } = output;
+      const key = JSON.stringify([
+         source.id,
+         source.size,
+         source.modified,
+         clip.start,
+         clip.end,
+         audioTracks,
+         excludedStreams,
+         lossless,
+         crop,
+         extension,
+         mode,
+      ]);
       let pending = this.analyses.get(key);
       if (!pending) {
          pending = analyzeCut(source, clip, signal, {
             audioTracks,
             excludedStreams,
             lossless,
+            crop,
             extension,
             combined: mode === "combined",
          }).catch((error: unknown) => {
@@ -233,7 +248,9 @@ export class ExportService {
             ...first,
             name,
             outputPath: join(directoryPath, name),
-            method: unsupported.length ? ("unsupported" as const) : cuts.some((cut) => cut.method === "boundary") ? ("boundary" as const) : ("copy" as const),
+            method: unsupported.length
+               ? ("unsupported" as const)
+               : (["crop", "boundary", "copy"] as const).find((method) => cuts.some((cut) => cut.method === method))!,
             message: [...new Set(cuts.map((cut) => cut.message))].join(" "),
             changes: [...new Set(cuts.flatMap((cut) => cut.changes ?? []))],
             streams: cuts
@@ -364,7 +381,7 @@ export class ExportService {
          item.outputPath === stored.plan.sourcePath ? 2 : stored.plan.existingPaths.includes(item.outputPath) ? 1 : 0;
       const queued = job.items.filter((item) => item.status === "queued").length;
       log(
-         `export: ${queued} of ${job.items.length} ${stored.plan.mode} output${job.items.length === 1 ? "" : "s"}, container ${stored.output.container}, ${stored.output.audioTracks.length} audio track${stored.output.audioTracks.length === 1 ? "" : "s"}${stored.output.lossless ? ", lossless" : ""}${stored.output.excludedStreams.length ? `, ${stored.output.excludedStreams.length} streams left out` : ""}`
+         `export: ${queued} of ${job.items.length} ${stored.plan.mode} output${job.items.length === 1 ? "" : "s"}, container ${stored.output.container}, ${stored.output.audioTracks.length} audio track${stored.output.audioTracks.length === 1 ? "" : "s"}${stored.output.lossless ? ", lossless" : ""}${stored.output.crop ? ", cropped" : ""}${stored.output.excludedStreams.length ? `, ${stored.output.excludedStreams.length} streams left out` : ""}`
       );
       for (const item of [...job.items].sort((a, b) => rank(a) - rank(b))) {
          const position = job.items.indexOf(item);
@@ -411,6 +428,7 @@ export class ExportService {
                audioTracks: stored.output.audioTracks,
                excludedStreams: stored.output.excludedStreams,
                lossless: stored.output.lossless,
+               crop: stored.output.crop,
                ...(stored.chapters ? { chapters: stored.chapters } : {}),
                overwrite: !!stored.approval?.overwrite && stored.plan.existingPaths.includes(item.outputPath),
                replaceSource: !!stored.approval?.replaceSource && item.outputPath === stored.plan.sourcePath,
@@ -472,10 +490,11 @@ function outputSettings(source: ProbedSource, settings: ReturnType<typeof analyz
       excludedStreams,
       lossless: settings.lossless,
       container: settings.container,
+      crop: settings.crop,
    };
 }
 function unchangedOutput(source: ProbedSource, output: OutputSettings): boolean {
-   return output.audioTracks.length === audioStreams(source).length && !output.excludedStreams.length;
+   return output.audioTracks.length === audioStreams(source).length && !output.excludedStreams.length && !output.crop;
 }
 /**
  * One chapter per selected clip on the joined timeline. Adjacent clips join into one cut, so

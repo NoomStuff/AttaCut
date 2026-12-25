@@ -1,4 +1,5 @@
 export * from "./editing";
+export * from "./crop";
 export * from "./media";
 export * from "./preferences";
 export * from "./export";

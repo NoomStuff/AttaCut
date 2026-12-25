@@ -1,4 +1,5 @@
 import type { SavedSession } from "./editing";
+import { sameCrop } from "./crop";
 
 export const projectExtension = "attacut";
 /** Three-letter fallback for systems that restrict extensions; spells out AttaCut's initials. */
@@ -9,6 +10,7 @@ export function projectHasChanges(session: SavedSession): boolean {
    if (!session.project) return false;
    const saved = session.project.savedClips;
    return (
+      !sameCrop(session.crop, session.project.savedCrop) ||
       session.clips.length !== saved.length ||
       session.clips.some((clip, index) => {
          const previous = saved[index]!;
@@ -19,6 +21,6 @@ export function projectHasChanges(session: SavedSession): boolean {
 
 export function discardProjectChanges(session: SavedSession): SavedSession {
    if (!session.project) return session;
-   const clips = session.project.savedClips;
-   return { ...session, clips, selectedId: clips[0]?.id ?? null, past: [], future: [] };
+   const { savedClips: clips, savedCrop: crop } = session.project;
+   return { ...session, clips, crop, selectedId: clips[0]?.id ?? null, past: [], future: [] };
 }

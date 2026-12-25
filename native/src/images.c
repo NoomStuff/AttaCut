@@ -2,6 +2,7 @@
 #include <string.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include "crop.h"
 #include "decode.h"
 
 /** Encodes one filtered picture as a JPEG (`quality` is the MJPEG qscale) or PNG. */
@@ -41,7 +42,7 @@ static AVPacket *encode_picture(Request *request, AVFrame *picture, enum AVCodec
    return packet;
 }
 
-/** Decodes the frame at `pts`, shows it upright, and runs `chain` over it. */
+/** Decodes the frame at `pts`, cuts it to the request's crop, shows it upright, and runs `chain` over it. */
 static AVFrame *filtered_picture(Request *request, FrameReader *reader, int64_t pts, const char *chain) {
    AVFrame *frame = reader_frame_at(reader, pts);
    if (!frame) {
@@ -49,9 +50,12 @@ static AVFrame *filtered_picture(Request *request, FrameReader *reader, int64_t 
       else send_error(request, "No frame is available at this time.");
       return NULL;
    }
-   char rotate[64], full[1024];
+   char rotate[64], cut[96] = "", full[1024];
    rotation_filters(reader->stream, rotate, sizeof rotate);
-   snprintf(full, sizeof full, "%s%s", rotate, chain);
+   Crop crop;
+   if (crop_read(json_get(request->args, "crop"), &crop))
+      snprintf(cut, sizeof cut, "crop=%d:%d:%d:%d:exact=1,", crop.width, crop.height, crop.x, crop.y);
+   snprintf(full, sizeof full, "%s%s%s", cut, rotate, chain);
    VideoGraph graph;
    AVFrame *picture = NULL;
    if (video_graph_open(&graph, request, reader->stream, reader->decoder, full)) {

@@ -4,6 +4,7 @@
 #include <libavutil/imgutils.h>
 #include <libavutil/md5.h>
 #include <libavutil/pixdesc.h>
+#include "crop.h"
 #include "decode.h"
 
 /* ---- Frame checks ---- */
@@ -75,13 +76,16 @@ static void *find_side(void *data) {
 
 /**
  * Compares output frames with the source frames they came from. Copied frames must match to the
- * bit; encoded frames must keep the picture (SSIM). Times are in each stream's own ticks.
+ * bit; encoded frames must keep the picture (SSIM). With a crop, the source frame is cut to it first.
+ * Times are in each stream's own ticks.
  */
 void op_verify(Request *request) {
    const Json *args = request->args;
    const char *source_path = json_string(args, "source"), *output_path = json_string(args, "output");
    const Json *checks = json_get(args, "checks");
    if (!source_path || !output_path || !checks) return send_error(request, "Missing source, output or checks");
+   Crop crop;
+   bool cropped = crop_read(json_get(args, "crop"), &crop);
    Side source, output;
    if (!reader_open(&source.reader, request, source_path, (int)json_int(args, "sourceStream", -1), 0)) return;
    if (!reader_open(&output.reader, request, output_path, (int)json_int(args, "outputStream", -1), 0)) {
@@ -102,6 +106,7 @@ void op_verify(Request *request) {
       if (threaded) pthread_join(thread, NULL);
       else find_side(&output);
       AVFrame *a = source.frame, *b = output.frame;
+      if (a && cropped && !crop_frame(a, &crop)) av_frame_free(&a);
       bool encoded = json_bool(check, "encoded", false);
       js_begin_object(&json);
       js_key(&json, "found");

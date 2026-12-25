@@ -47,6 +47,7 @@ export const commandDefinitions = {
    invert: { label: "Invert clips", bindings: [], group: "Clips" },
    undo: { label: "Undo", bindings: ["Mod+Z"], group: "Edit" },
    redo: { label: "Redo", bindings: ["Mod+Shift+Z", "Mod+Y"], group: "Edit" },
+   crop: { label: "Crop video", bindings: ["X"], group: "Edit" },
    fit: { label: "Fit timeline", bindings: ["F", "0"], group: "View" },
    zoomIn: { label: "Zoom in", bindings: ["="], group: "View" },
    zoomOut: { label: "Zoom out", bindings: ["-"], group: "View" },

@@ -3,7 +3,7 @@ import { publishOutput } from "./publish.ts";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { FrameRequest } from "../../shared/types.ts";
+import type { Crop, FrameRequest } from "../../shared/types.ts";
 import { assertSourceUnchanged, frameAt, readPath } from "./probe.ts";
 import type { ProbedSource } from "./probe.ts";
 import { mediaCore } from "./core.ts";
@@ -12,22 +12,26 @@ import { sanitizeName } from "../../shared/filename";
 
 async function renderStill(
    source: ProbedSource,
-   { time, format, quality }: Pick<FrameRequest, "time" | "format" | "quality">,
+   { time, format, quality, crop }: Pick<FrameRequest, "time" | "format" | "quality" | "crop">,
    output: string,
    signal?: AbortSignal
 ): Promise<void> {
    const pts = (await frameAt(source, Math.min(time, source.duration), signal)) + source.clock.origin;
-   await mediaCore.call("still", { path: readPath(source), stream: source.primaryVideoIndex, pts, format, quality, output }, { signal });
+   await mediaCore.call(
+      "still",
+      { path: readPath(source), stream: source.primaryVideoIndex, pts, format, quality, output, ...(crop ? { crop } : {}) },
+      { signal }
+   );
    signal?.throwIfAborted();
    await assertSourceUnchanged(source);
 }
 
 /** The exact frame shown at `time` as PNG data, for the clipboard. */
-export async function frameImage(source: ProbedSource, time: number, signal?: AbortSignal): Promise<Buffer> {
+export async function frameImage(source: ProbedSource, time: number, crop?: Crop, signal?: AbortSignal): Promise<Buffer> {
    await assertSourceUnchanged(source);
    return withTemporaryOutput(tmpdir(), ".attacut-frame-", async (temporary) => {
       const path = join(temporary, "frame.png");
-      await renderStill(source, { time, format: "png", quality: 100 }, path, signal);
+      await renderStill(source, { time, format: "png", quality: 100, crop }, path, signal);
       return readFile(path);
    });
 }

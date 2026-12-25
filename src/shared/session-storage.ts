@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clipSchema, savedSessionSchema, savedSessionSnapshotSchema } from "./editing";
+import { clipSchema, cropSchema, savedSessionSchema, savedSessionSnapshotSchema } from "./editing";
 import { clipLimit, undoLimit } from "./defaults";
 import { decodeSession } from "./session-codec";
 
@@ -7,6 +7,7 @@ const deltaSchema = z.object({
    remove: z.array(z.string().min(1)).max(clipLimit),
    set: z.array(clipSchema).max(clipLimit),
    selectedId: z.string().nullable(),
+   crop: cropSchema.optional(),
 });
 export const storedSessionSchema = savedSessionSnapshotSchema
    .safeExtend({

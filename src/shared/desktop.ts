@@ -1,6 +1,6 @@
 import type { FrameRequest, WaveformRequest } from "./media-requests";
 import type { Preferences } from "./preferences";
-import type { ProjectOutline, SavedSession } from "./editing";
+import type { Crop, ProjectOutline, SavedSession } from "./editing";
 import type { SessionInput } from "./session-codec";
 import type { DetectedRange, FolderNeighbors, MediaSource, RangeDetection, ScrubAudio, SourceFileStatus } from "./media";
 import type { RecentEntry } from "./recent";
@@ -89,7 +89,7 @@ export interface DesktopApi {
    onOpenFile(listener: (path: string) => void): () => void;
    exportFrame(request: FrameRequest): Promise<string>;
    /** Puts the frame at `time` on the clipboard as a picture. */
-   copyFrame(sourceId: string, time: number): Promise<void>;
+   copyFrame(sourceId: string, time: number, crop?: Crop): Promise<void>;
    planExport(request: PlanRequest): Promise<ExportPlan>;
    checkExportDestinations(request: PlanRequest): Promise<ExportDestinations>;
    analyzeExport(request: AnalyzeRequest): Promise<CutReport[]>;

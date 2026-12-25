@@ -102,6 +102,8 @@ AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error) {
    if (code >= 0) {
       context->pkt_timebase = stream->time_base;
       context->thread_count = threads;
+      /* Without it a picture cropped on the left in its own headers starts too early, on an aligned column. */
+      context->flags |= AV_CODEC_FLAG_UNALIGNED;
       code = avcodec_open2(context, codec, NULL);
    }
    if (code < 0) {

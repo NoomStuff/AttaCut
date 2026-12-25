@@ -10,9 +10,20 @@ export const clipSchema = z
    .refine((clip) => clip.end > clip.start, "A clip must have a positive duration.");
 export type Clip = z.infer<typeof clipSchema>;
 
+/** A rectangle of the stored picture in pixels, before the player turns it upright or stretches its pixels. */
+export const cropSchema = z.object({
+   x: z.number().int().nonnegative(),
+   y: z.number().int().nonnegative(),
+   width: z.number().int().positive(),
+   height: z.number().int().positive(),
+});
+export type Crop = z.infer<typeof cropSchema>;
+
 const savedDocumentShape = {
    clips: z.array(clipSchema).max(clipLimit),
    selectedId: z.string().nullable(),
+   /** The part of the picture that is kept, when that is not all of it. */
+   crop: cropSchema.optional(),
 };
 const savedDocumentInvariant = (document: { clips: Clip[]; selectedId: string | null }): boolean =>
    new Set(document.clips.map((clip) => clip.id)).size === document.clips.length &&
@@ -42,6 +53,7 @@ export const savedSessionSnapshotSchema = z
                .array(clipSchema)
                .max(clipLimit)
                .refine((clips) => savedDocumentInvariant({ clips, selectedId: null }), "Saved project clips are inconsistent."),
+            savedCrop: cropSchema.optional(),
          })
          .optional(),
    })
@@ -57,6 +69,7 @@ export interface ProjectOutline {
    path: string;
    clips: Clip[];
    selectedId: string | null;
+   crop?: Crop | undefined;
    /** Null for projects saved before the length was recorded. */
    duration: number | null;
 }

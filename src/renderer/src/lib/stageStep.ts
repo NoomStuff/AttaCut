@@ -27,17 +27,23 @@ function play(node: Element | null, keyframes: Keyframe[], duration: number, ste
    return animation;
 }
 
-export function captureFrame(element: HTMLImageElement | HTMLCanvasElement | null): HTMLCanvasElement | null {
+/** Copies a picture, or the part of it that `area` gives in fractions of its size. */
+export function captureFrame(
+   element: HTMLImageElement | HTMLCanvasElement | null,
+   area = { x: 0, y: 0, width: 1, height: 1 },
+   limit = { width: 1920, height: 1080 }
+): HTMLCanvasElement | null {
    if (!element) return null;
    const [width, height] =
       element instanceof HTMLImageElement ? (element.complete ? [element.naturalWidth, element.naturalHeight] : [0, 0]) : [element.width, element.height];
    if (!width || !height) return null;
-   const scale = Math.min(1, 1920 / width, 1080 / height);
+   const from = { x: area.x * width, y: area.y * height, width: area.width * width, height: area.height * height };
+   const scale = Math.min(1, limit.width / from.width, limit.height / from.height);
    const canvas = document.createElement("canvas");
-   canvas.width = Math.round(width * scale);
-   canvas.height = Math.round(height * scale);
+   canvas.width = Math.round(from.width * scale);
+   canvas.height = Math.round(from.height * scale);
    try {
-      canvas.getContext("2d")?.drawImage(element, 0, 0, canvas.width, canvas.height);
+      canvas.getContext("2d")?.drawImage(element, from.x, from.y, from.width, from.height, 0, 0, canvas.width, canvas.height);
       return canvas;
    } catch {
       return null;

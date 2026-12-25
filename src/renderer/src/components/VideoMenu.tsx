@@ -40,6 +40,7 @@ function videoSections(commands: Commands): CommandId[][] {
       ["play"],
       enabled(["split", "merge", commands.delete.enabled() ? "delete" : "add"]),
       enabled(["setStart", "setEnd"]),
+      enabled(["crop"]),
       ["copyFrame", "frame", "reveal"],
       ["fullscreen"],
    ];

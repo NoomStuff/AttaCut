@@ -16,6 +16,16 @@ import {
 import type { EditDocument } from "./model";
 const source: EditDocument = { clips: [{ id: "a", start: 0, end: 120, color: 0 }], selectedId: "a" };
 describe("source-time editing", () => {
+   it("keeps the crop through clip edits, and undoes it on its own", () => {
+      const crop = { x: 0, y: 140, width: 1920, height: 800 };
+      const cropped = editorReducer({ ...emptyEditor, document: source }, { type: "crop", crop });
+      expect(editorReducer(cropped, { type: "crop", crop: { ...crop } })).toBe(cropped);
+      const trimmed = editorReducer(cropped, { type: "commit", document: trimClip(cropped.document, "a", "start", 2, 120) });
+      expect(trimmed.document.crop).toEqual(crop);
+      expect(trimmed.past.map((document) => document.crop)).toEqual([undefined, crop]);
+      expect(editorReducer(cropped, { type: "undo" }).document).toBe(source);
+      expect(editorReducer(trimmed, { type: "crop", crop: undefined }).document).toEqual({ clips: trimmed.document.clips, selectedId: "a" });
+   });
    it("resolves committed timestamps without adding undo steps or accepting a late reply", () => {
       const requested = trimClip(source, "a", "start", 1.25, 120);
       const committed = editorReducer({ ...emptyEditor, document: source }, { type: "commit", document: requested });

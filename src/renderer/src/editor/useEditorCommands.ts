@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { ExportJob } from "../../../shared/types";
 import { clipLimit } from "../../../shared/defaults";
+import { primaryVideo } from "../../../shared/media";
 import { adjacentBoundary, neighboringKeyframe, splitTargetAt } from "./navigation";
 import { canZoom, frameLevelActive } from "./timelineView";
 import { playbackSpeeds } from "../playback/speed";
@@ -31,6 +32,14 @@ interface EditorViewActions {
    openHelp: () => void;
    openPalette: () => void;
    checkForUpdates: () => void;
+   crop: CropMode;
+}
+/** The rectangle being drawn on the video, which counts once it is applied. */
+export interface CropMode {
+   active: boolean;
+   open: () => void;
+   apply: () => void;
+   cancel: () => void;
 }
 
 export function useEditorCommands({
@@ -235,12 +244,14 @@ export function useEditorCommands({
       saveProject: {
          enabled: () => !!source && !loading && !savingProject && !trimming,
          run: () => {
+            view.crop.apply();
             void saveProject();
          },
       },
       saveProjectAs: {
          enabled: () => !!source && !loading && !savingProject && !trimming,
          run: () => {
+            view.crop.apply();
             void saveProject(true);
          },
       },
@@ -248,16 +259,32 @@ export function useEditorCommands({
          enabled: () => available() && !!editor.document.clips.length && !job?.running,
          run: () => {
             pause();
+            view.crop.apply();
             view.openPanel("export");
          },
       },
       play: { enabled: available, label: () => (playback.get().intent === "paused" ? "Play" : "Pause"), run: togglePlay, press: pressPlay },
       // Fullscreen stays usable while a handle is held. Only a load disables it.
-      fullscreen: { enabled: () => !!source && !loading, run: view.toggleFullscreen },
+      fullscreen: {
+         enabled: () => !!source && !loading,
+         run: () => {
+            view.crop.apply();
+            view.toggleFullscreen();
+         },
+      },
+      crop: {
+         enabled: () => available() && !!primaryVideo(source!),
+         run: () => {
+            if (view.crop.active) return view.crop.apply();
+            pause();
+            view.crop.open();
+         },
+      },
       frame: {
          enabled: available,
          run: () => {
             pause();
+            view.crop.apply();
             view.openPanel("frame");
          },
       },
@@ -265,9 +292,11 @@ export function useEditorCommands({
          enabled: available,
          run: () => {
             pause();
+            view.crop.apply();
+            const { crop } = session.store.get().document;
             void seeker
                .captureTime()
-               .then((time) => window.desktop.copyFrame(source!.id, time).then(() => onInfo(`Copied the frame at ${formatTime(time)}.`)))
+               .then((time) => window.desktop.copyFrame(source!.id, time, crop).then(() => onInfo(`Copied the frame at ${formatTime(time)}.`)))
                .catch((value: unknown) => showError(errorText(value)));
          },
       },
@@ -367,8 +396,9 @@ export function useEditorCommands({
       }),
       undo: {
          enabled: () => available() && !!editor.past.length,
-         label: () => (editor.past.length ? `Undo ${changeName(editor.past.at(-1)!.clips, editor.document.clips)}` : commandDefinitions.undo.label),
+         label: () => (editor.past.length ? `Undo ${changeName(editor.past.at(-1)!, editor.document)}` : commandDefinitions.undo.label),
          run: () => {
+            view.crop.cancel();
             const previous = editor.past.at(-1)!;
             if (sameClipIds(editor.document, previous)) animateTrim();
             remember(selectedClip(previous));
@@ -378,8 +408,9 @@ export function useEditorCommands({
       },
       redo: {
          enabled: () => available() && !!editor.future.length,
-         label: () => (editor.future.length ? `Redo ${changeName(editor.document.clips, editor.future[0]!.clips)}` : commandDefinitions.redo.label),
+         label: () => (editor.future.length ? `Redo ${changeName(editor.document, editor.future[0]!)}` : commandDefinitions.redo.label),
          run: () => {
+            view.crop.cancel();
             const next = editor.future[0]!;
             if (sameClipIds(editor.document, next)) animateTrim();
             remember(selectedClip(editor.future[0]!));

@@ -1,4 +1,4 @@
-import { audioStreams } from "../../../shared/media";
+import { audioStreams, primaryVideo } from "../../../shared/media";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { MediaSource, ExportJob, Preferences, SavedSession, SessionView, SourceFileStatus } from "../../../shared/types";
@@ -8,7 +8,10 @@ import type { Clip } from "../../../shared/editing";
 import { defaultPreferences } from "../../../shared/defaults";
 import { encodeSession } from "../../../shared/session-codec";
 import { isProjectPath, projectHasChanges, discardProjectChanges } from "../../../shared/project";
+import { fitCrop } from "../../../shared/crop";
+import { stageCrop } from "./cropping";
 import { newDocument } from "./model";
+import type { EditDocument } from "./model";
 import { EditorStore } from "./store";
 import { sessionFor } from "./session";
 import { usePersistence } from "./persistence";
@@ -118,7 +121,7 @@ export function useEditorSession({
       if (current && view && view.time >= 0.001) void window.desktop.keepStill(current.id, view.time).catch(() => undefined);
    };
    const saveProjectSnapshot = async (saveAs = false): Promise<boolean> => {
-      const snapshot = sessionFor(source, editor, null, project, currentView());
+      const snapshot = sessionFor(source, store.get(), null, project, currentView());
       if (!snapshot || savingRef.current) return false;
       savingRef.current = true;
       setSavingProject(true);
@@ -178,11 +181,12 @@ export function useEditorSession({
       const name = path.replaceAll("\\", "/").split("/").at(-1) ?? path;
       const project = !saved && isProjectPath(path);
       // The frame the stage pushes out: the loading stand-in if a step is already opening, else the player's frame or its still.
+      const shown = stageCrop(sourceRef.current, store.get().document.crop);
       const outgoing = direction
          ? loadingRef.current
             ? captureFrame(document.querySelector<HTMLImageElement>(".loading-overlay [data-stage-poster]"))
-            : ((video.readyState >= 2 ? captureFrame(video.canvas) : null) ??
-              captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]")))
+            : ((video.readyState >= 2 ? captureFrame(video.canvas, shown) : null) ??
+              captureFrame(document.querySelector<HTMLImageElement>(".player-stage [data-stage-poster]"), shown))
          : null;
       // Save the outgoing video first, so reopening the same file sees its latest edit.
       const leavingView = currentView();
@@ -201,7 +205,8 @@ export function useEditorSession({
       setOpening({
          path,
          name,
-         poster: stored,
+         // The stand-in can't place a crop before the probe tells how the picture is turned.
+         poster: saved?.crop ? null : stored,
          duration: saved?.duration ?? null,
          cuts: saved ? { clips: saved.clips, selectedId: saved.selectedId } : project ? null : "whole",
       });
@@ -263,11 +268,14 @@ export function useEditorSession({
          const sourceAudio = audioStreams(media);
          const selectedAudio = resolveAudioSelection(sourceAudio, playbackAudio);
          setAudioIndices(selectedAudio);
+         const picture = primaryVideo(media);
+         const fitted = (document: EditDocument): EditDocument =>
+            document.crop && picture ? { ...document, crop: fitCrop(picture, document.crop) } : document;
          dispatch({
             type: "load",
-            document: validSaved ? { clips: validSaved.clips, selectedId: validSaved.selectedId } : newDocument(media.duration),
-            past: validSaved ? validSaved.past : [],
-            future: validSaved ? validSaved.future : [],
+            document: validSaved ? fitted({ clips: validSaved.clips, selectedId: validSaved.selectedId, crop: validSaved.crop }) : newDocument(media.duration),
+            past: validSaved ? validSaved.past.map(fitted) : [],
+            future: validSaved ? validSaved.future.map(fitted) : [],
          });
          onSourceOpened();
          setRestore(null);

@@ -22,6 +22,17 @@ it("calls a full copy unchanged", () => {
    expect(describe([report({ clip: { ...clip, start: 0, end: 60 } })]).text).toBe("Exporting the video unchanged.");
 });
 
+it("says what a crop does to the video", () => {
+   const whole = { ...clip, start: 0, end: 60 };
+   const cropped = (report: CutReport, lossless: boolean) =>
+      describeExport({ source, clips: [whole], reports: [report], lossless, cropped: true, leftOutAudio: null });
+   expect(cropped(report({ clip: whole, method: "crop", encodedSeconds: 60 }), false)).toMatchObject({ tone: "info", text: "Cropping re-encodes the video." });
+   expect(cropped(report({ clip: whole }), true)).toMatchObject({
+      text: "Exporting losslessly.",
+      changes: "The cropped-out parts stay hidden in the file.",
+   });
+});
+
 it("says which audio is left out", () => {
    expect(describeLeftOutAudio(3, 3)).toBeNull();
    expect(describeLeftOutAudio(0, 0)).toBeNull();

@@ -16,6 +16,7 @@ export function sessionFor(
       duration: source.duration,
       clips: editor.document.clips,
       selectedId: editor.document.selectedId,
+      ...(editor.document.crop ? { crop: editor.document.crop } : {}),
       past: editor.past,
       future: editor.future,
       ...(view ? { view } : {}),

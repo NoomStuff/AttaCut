@@ -15,7 +15,8 @@ const projectShape = {
 };
 const projectFileSchema = z.union([
    z.object({ ...projectShape, version: z.literal(1), session: legacySessionSchema }),
-   z.object({ ...projectShape, version: z.literal(2), session: storedSessionSchema }),
+   // Version 3 is a cropped project. Versions of AttaCut without cropping refuse it, where they would otherwise drop the crop.
+   z.object({ ...projectShape, version: z.literal([2, 3]), session: storedSessionSchema }),
 ]);
 export type ProjectFile = z.infer<typeof projectFileSchema>;
 
@@ -37,8 +38,7 @@ export async function readProject(path: string): Promise<ProjectFile> {
       "format" in value &&
       value.format === "AttaCut" &&
       "version" in value &&
-      value.version !== 1 &&
-      value.version !== 2
+      ![1, 2, 3].includes(value.version as number)
    )
       throw new Error("This project was saved with a different project format. Update AttaCut to open it.");
    const result = projectFileSchema.safeParse(value);
@@ -68,7 +68,7 @@ export async function writeProject(path: string, session: SavedSession): Promise
    delete saved.project;
    const document = {
       format: "AttaCut",
-      version: 2,
+      version: [session, ...session.past, ...session.future].some((document) => document.crop) ? 3 : 2,
       relativeSource: relativeSource(path, session.path),
       session: encodeSession(saved),
    };
@@ -82,7 +82,7 @@ export async function writeProject(path: string, session: SavedSession): Promise
       await writeFile(temporary, text);
       await publishOutput(temporary, path, true, session.path);
    });
-   return { ...session, project: { path: resolve(path), savedClips: session.clips } };
+   return { ...session, project: { path: resolve(path), savedClips: session.clips, savedCrop: session.crop } };
 }
 
 export async function updateProjectSource(path: string, project: ProjectFile, sourcePath: string): Promise<void> {

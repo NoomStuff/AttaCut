@@ -14,6 +14,12 @@ function ratio(value: string): number {
    const [a, b] = value.split("/").map(Number);
    return a && b ? a / b : 0;
 }
+/** Matroska stores the shown width in whole pixels, so an uneven crop gets the ratio of that width. */
+const isMatroska = (extension: string) => [".mkv", ".webm"].includes(extension);
+const displayWidth = (stream: MediaStream) => {
+   const [num = 1, den = 1] = (stream.sampleAspectRatio ?? "1:1").split(":").map(Number);
+   return Math.round((stream.width * num) / den);
+};
 function audioPacketDuration(stream: MediaStream, copied = false): number {
    // Copied lossless packets end on their own block boundaries, up to about a tenth of a second.
    if (isLosslessAudio(stream.codec)) return copied ? 0.1 : 1 / (stream.sampleRate || 48000);
@@ -43,6 +49,7 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const expected = source.streams.filter((stream) => keepsStream(stream, options) && !ignored.includes(stream.type) && !stream.chapterTrack);
    // A timecode kept as a tag becomes a track in MP4-family outputs.
    const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
+   const { crop } = options;
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
       const before = expected.filter((stream) => stream.type === type);
       const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
@@ -61,19 +68,18 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
          }
          if ((type === "video" || type === "audio") && stream.codec !== result.codec)
             throw new Error(`The export changed a ${type} codec. No output was published.`);
+         const size = crop && stream.index === source.primaryVideoIndex ? crop : stream;
          if (
             type === "video" &&
-            (stream.width !== result.width ||
-               stream.height !== result.height ||
-               stream.pixelFormat !== result.pixelFormat ||
-               stream.rotation !== result.rotation)
+            (size.width !== result.width || size.height !== result.height || stream.pixelFormat !== result.pixelFormat || stream.rotation !== result.rotation)
          )
             throw new Error("The export changed the video format. No output was published.");
          if (
             type === "video" &&
             stream.sampleAspectRatio &&
             !["N/A", "0:1"].includes(stream.sampleAspectRatio) &&
-            stream.sampleAspectRatio !== result.sampleAspectRatio
+            stream.sampleAspectRatio !== result.sampleAspectRatio &&
+            !(crop && isMatroska(extension) && displayWidth(result) === displayWidth({ ...result, sampleAspectRatio: stream.sampleAspectRatio }))
          )
             throw new Error("The export changed video pixel proportions. No output was published.");
          if (
@@ -142,7 +148,7 @@ interface FrameCheck {
    output: number;
    encoded: boolean;
 }
-/** Copied frames must match the source bit for bit; encoded frames must keep the picture. */
+/** Copied frames must match the source bit for bit; encoded frames must keep the picture. A crop applies to the source's side first. */
 async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], actual: ProbedSource, options: CutOptions): Promise<void> {
    const checks: FrameCheck[] = [];
    const clock = source.clock;
@@ -167,6 +173,7 @@ async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnal
          output: actual.path,
          sourceStream: source.primaryVideoIndex,
          outputStream: actual.primaryVideoIndex,
+         ...(options.crop ? { crop: options.crop } : {}),
          checks: checks.map((check) => ({ ...check, outputTolerance })),
       },
       { signal: options.signal }

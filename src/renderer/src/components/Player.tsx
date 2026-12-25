@@ -2,10 +2,11 @@ import { audioStreams } from "../../../shared/media";
 import type { FolderNeighbors } from "../../../shared/media";
 import { useStagePush } from "../lib/stageStep";
 import type { StageStep } from "../lib/stageStep";
+import { cropStyle } from "../editor/cropping";
 import { FolderSteps } from "./FolderSteps";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties, WheelEvent as ReactWheelEvent } from "react";
-import type { Clip, MediaSource } from "../../../shared/types";
+import type { CSSProperties, ReactNode, WheelEvent as ReactWheelEvent } from "react";
+import type { Clip, Crop, MediaSource } from "../../../shared/types";
 import type { PlaybackClock } from "../playback/clock";
 import { useClock } from "../playback/clock";
 import { clipColor } from "../editor/colors";
@@ -79,6 +80,8 @@ export function Player({
    folder,
    onContextMenu,
    skimmer,
+   crop,
+   cropEditor,
 }: {
    skimmer: Skimmer | null;
    source: MediaSource;
@@ -113,6 +116,9 @@ export function Player({
    step: StageStep | null;
    folder: FolderNeighbors | null;
    onContextMenu: (at: { x: number; y: number }) => void;
+   crop: Crop | undefined;
+   /** Covers the stage while the crop is being changed, which shows the whole picture. */
+   cropEditor: ReactNode;
 }) {
    const { intent, failed, showWait: waitForPlay } = state;
    const playing = intent === "playing";
@@ -349,6 +355,7 @@ export function Player({
       inFullscreen ? "fullscreen" : "",
       returningFromFullscreen ? "fullscreen-returning" : "",
       inFullscreen && !controlsShown ? "no-controls" : "",
+      cropEditor ? "cropping" : crop ? "cropped" : "",
    ]
       .filter(Boolean)
       .join(" ");
@@ -356,6 +363,7 @@ export function Player({
    return (
       <div
          className={stageClass}
+         style={cropEditor ? undefined : cropStyle(source, crop)}
          onAnimationEnd={(event) => {
             if (event.target === event.currentTarget && event.animationName === "fullscreen-return") onFullscreenReturnEnd();
          }}
@@ -415,7 +423,7 @@ export function Player({
             <PlayerSurface video={video} ready={frameReady} label={source.name} />
          </div>
          {skimmer && <SkimFrame skimmer={skimmer} />}
-         <FolderSteps folder={folder} />
+         {cropEditor || <FolderSteps folder={folder} />}
          {blockedPresence.mounted && (
             <div className={`preview-loading delayed${blockedPresence.closing ? " closing" : ""}`} role="status" aria-hidden={blockedPresence.closing}>
                <span className="spinner" aria-hidden="true" />

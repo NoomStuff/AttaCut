@@ -1,6 +1,8 @@
 import { dirname, extname, join, resolve } from "node:path";
 import type { Clip, ExportPlanItem, StreamAssessment, ExportStage, MediaStream } from "../../shared/types.ts";
 import { primaryVideo, secondsAt } from "../../shared/types.ts";
+import { fitCrop, sameCrop } from "../../shared/crop.ts";
+import type { Crop } from "../../shared/editing.ts";
 import { containerFamily, containerRejects, subtitleCodecFor } from "../../shared/export-format.ts";
 import { lowerBound } from "../../shared/sorted";
 import { copyLargeFile } from "../files.ts";
@@ -10,7 +12,16 @@ import type { ProbedSource, PacketPoint } from "./probe.ts";
 import { assertSourceUnchanged, frameAt, frameIndex, packetWindow, readPath, sourceEnd } from "./probe.ts";
 import { MediaCore } from "./core.ts";
 import { verifyCut } from "./verify.ts";
-import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, supportsInterlacedEncoding, videoTag } from "./formats.ts";
+import {
+   cropEncoderConfig,
+   encoderConfig,
+   isIntraCodec,
+   containerKeepsData,
+   isMp4Container,
+   movFlags,
+   supportsInterlacedEncoding,
+   videoTag,
+} from "./formats.ts";
 import { isLosslessAudio, textSubtitleCodecs } from "./mux.ts";
 import type { ChapterMark } from "./mux.ts";
 
@@ -47,11 +58,19 @@ export interface CutIntent {
    excludedStreams?: number[];
    /** Never encode anything. Cuts widen to the nearest points that copy cleanly. */
    lossless?: boolean;
+   /** The part of the picture to keep. Encodes every frame, or with `lossless` only narrows the window in the stream's headers. */
+   crop?: Crop | undefined;
 }
 export function keepsStream(stream: Pick<MediaStream, "index" | "type">, intent: Pick<CutIntent, "audioTracks" | "excludedStreams">): boolean {
    if (intent.excludedStreams?.includes(stream.index)) return false;
    return stream.type !== "audio" || intent.audioTracks === undefined || intent.audioTracks.includes(stream.index);
 }
+/** Their encoders count frames, so a source with irregular frame timing cannot be matched. */
+const countsFrames = new Set(["mpeg4", "mpeg2video", "mpeg1video", "wmv1", "wmv2"]);
+const isSteady = (times: ArrayLike<number>) => {
+   for (let index = 2; index < times.length; index++) if (Math.abs(times[index]! - times[index - 1]! - (times[1]! - times[0]!)) > 1) return false;
+   return true;
+};
 /**
  * Display times where a copy can stop: every frame shown before the point is also decoded
  * before every frame shown after it, so nothing kept depends on a dropped frame. These fall
@@ -73,6 +92,24 @@ export function cleanEnds(packets: readonly Pick<PacketPoint, "pts" | "dts" | "k
    return ends;
 }
 
+/** Codecs whose headers can show a part of the coded picture, so a crop leaves the frames as they are. */
+const headerCropCodecs = new Set(["h264", "hevc"]);
+
+/** Why the video cannot be cropped this way, or null. */
+function cropProblem(video: MediaStream, crop: Crop, lossless: boolean): string | null {
+   const codec = video.codec.toUpperCase();
+   if (!sameCrop(fitCrop(video, crop), crop)) return "The crop does not fit this video. Crop it again.";
+   const headers = headerCropCodecs.has(video.codec);
+   if (lossless) return headers ? null : `${codec} video can't be cropped without re-encoding. Turn off Force lossless export or remove the crop.`;
+   const otherwise = headers ? " Turn on Force lossless export to crop it." : "";
+   if (!cropEncoderConfig(video)) return `AttaCut can't crop this ${codec} video yet.${otherwise}`;
+   if (video.dynamicHdr) return `This file uses dynamic HDR metadata, which re-encoding the crop would change.${otherwise}`;
+   if (video.codec !== "hevc" && (video.masterDisplay || video.maxCll)) return `Cropping would lose this video's HDR brightness information.${otherwise}`;
+   if (video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder) && !supportsInterlacedEncoding(video.codec))
+      return "AttaCut can't crop this interlaced video yet.";
+   return null;
+}
+
 export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
    const analysis = await analyzeRange(source, clip, signal, intent);
    const extension = (intent.extension ?? source.exportExtension).toLowerCase();
@@ -91,6 +128,7 @@ export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: Abor
          changes.push("Subtitles change format. Some styling may not survive.");
          return result("convert", `${analysis.execution === "remux" ? "Convert" : "Trim captions and convert"} ${stream.codec} to ${codec}`);
       }
+      if (intent.crop && stream.index === source.primaryVideoIndex && analysis.encodedSeconds) return result("encode", "Encode the cropped picture");
       if (analysis.execution === "remux" || stream.attachedPicture || stream.type === "attachment") return result("copy", "Original stream retained");
       if (stream.type === "video")
          return result(
@@ -147,6 +185,36 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          : "";
    const { frames } = await frameIndex(source, signal);
    if (!frames.length) return unsupported("This file has no usable frame timestamps.");
+   const { crop } = intent;
+   const video = primaryVideo(source);
+   if (crop) {
+      const problem = video ? cropProblem(video, crop, !!intent.lossless) : "No video track.";
+      if (problem) return unsupported(problem);
+   }
+   if (crop && !intent.lossless && countsFrames.has(video!.codec) && !isSteady(frames))
+      return unsupported(`AttaCut can't crop this ${video!.codec.toUpperCase()} video because its frame timing varies.`);
+   /** Frames across a cropped cut to compare with the source. Cropping changes all of them, not just those near the cuts. */
+   const samples = (from: number, to: number) => {
+      const first = lowerBound(frames, from);
+      const last = lowerBound(frames, to) - 1;
+      return [...new Set([0, 1, 2, 3, 4].map((part) => frames[first + Math.floor(((last - first) * part) / 4)]!))];
+   };
+   if (crop && clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
+      const encode = !intent.lossless;
+      const decodeFrom = encode ? (await packetWindow(source, frames[0]!, frames[0]!, signal)).findLast((packet) => packet.key)?.pts : undefined;
+      return {
+         execution: "remux",
+         clip,
+         range: { start: 0, end },
+         spans: [encode ? { start: 0, end: end + 1, encode, decodeFrom: decodeFrom ?? frames[0]! } : { start: -(2 ** 50), end: end + 1, encode }],
+         method: encode ? "crop" : "copy",
+         encodedSeconds: encode ? source.duration : 0,
+         frameCount: frames.length,
+         message: (encode ? "Cropped and re-encoded" : "Original streams copied") + dataNote,
+         changes: dataNote ? [dataNote.trim()] : [],
+         checks: encode ? { copied: [], encoded: samples(0, end + 1) } : { copied: samples(0, end + 1), encoded: [] },
+      };
+   }
    if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;
@@ -162,7 +230,6 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          changes: fullCopy || !dataNote ? [] : [dataNote.trim()],
       };
    }
-   const video = primaryVideo(source);
    if (!video) return unsupported("No video track.");
    if (source.streams.some((stream) => !["audio", "video", "subtitle", "attachment", "data"].includes(stream.type)))
       return unsupported("This file contains stream types that cannot yet be preserved during trimming.");
@@ -204,7 +271,8 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);
    const decodeFrom = (time: number) => keyBefore(points, time)?.pts ?? points[0]!.pts;
    const spans: Span[] = [];
-   if (allIntra || intent.lossless) spans.push({ start, end: stop, encode: false });
+   if (crop && !intent.lossless) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
+   else if (allIntra || intent.lossless) spans.push({ start, end: stop, encode: false });
    else if (copyEnd <= copyStart) spans.push({ start, end: stop, encode: true, decodeFrom: decodeFrom(start) });
    else {
       if (copyStart > start) spans.push({ start, end: copyStart, encode: true, decodeFrom: decodeFrom(start) });
@@ -222,33 +290,35 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
             })
       ),
    ];
+   const encoding = !!crop && !intent.lossless;
    const encoded = [
       ...new Set(
-         spans
-            .filter((span) => span.encode)
-            .flatMap((span) => {
-               const times = inSpan(span);
-               return times.length ? [times[0]!, times.at(-1)!] : [];
-            })
+         encoding
+            ? samples(start, stop)
+            : spans
+                 .filter((span) => span.encode)
+                 .flatMap((span) => {
+                    const times = inSpan(span);
+                    return times.length ? [times[0]!, times.at(-1)!] : [];
+                 })
       ),
    ];
    const encodedTicks = spans.filter((span) => span.encode).reduce((sum, span) => sum + span.end - span.start, 0);
    const encodedSeconds = seconds(encodedTicks);
-   if (encodedTicks && !encoderConfig(video))
+   if (encodedTicks && !encoding && !encoderConfig(video))
       return unsupported(`AttaCut cannot re-encode ${video.codec.toUpperCase()} video at the cuts yet. Turn on Force lossless export or Snap to keyframes.`);
-   if (encodedTicks && ["mpeg4", "mpeg2video", "mpeg1video", "wmv1", "wmv2"].includes(video.codec)) {
-      // These encoders count frames, so a source with irregular frame timing cannot be matched.
+   if (encodedTicks && !encoding && countsFrames.has(video.codec)) {
       const intervals = [startPackets, endPackets].flatMap((packets) => packets.slice(1).map((point, index) => point.pts - packets[index]!.pts));
       if (intervals.some((interval) => Math.abs(interval - intervals[0]!) > 1))
          return unsupported(
             `AttaCut cannot re-encode the cuts of this ${video.codec.toUpperCase()} video because its frame timing varies. Turn on Force lossless export or Snap to keyframes.`
          );
    }
-   if (encodedTicks && video.dynamicHdr)
+   if (encodedTicks && !encoding && video.dynamicHdr)
       return unsupported("This file uses dynamic HDR metadata. Re-encoding the cuts would change it. Turn on Force lossless export or Snap to keyframes.");
-   if (encodedTicks && video.codec !== "hevc" && (video.masterDisplay || video.maxCll))
+   if (encodedTicks && !encoding && video.codec !== "hevc" && (video.masterDisplay || video.maxCll))
       return unsupported("Re-encoding the cuts would lose this video's HDR brightness information. Turn on Force lossless export or Snap to keyframes.");
-   if (encodedTicks && video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder) && !supportsInterlacedEncoding(video.codec))
+   if (encodedTicks && !encoding && video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder) && !supportsInterlacedEncoding(video.codec))
       return unsupported("AttaCut cannot re-encode the cuts of interlaced video yet. Turn on Force lossless export or Snap to keyframes.");
    const frameDuration = Math.max(
       0,
@@ -261,10 +331,15 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       clip: { ...clip, start: seconds(start), end: seconds(stop) },
       range: { start, end: stop },
       spans,
-      method: encodedTicks ? "boundary" : "copy",
+      method: encoding ? "crop" : encodedTicks ? "boundary" : "copy",
       changes: dataNote ? [dataNote.trim()] : [],
       encodedSeconds,
-      message: (encodedTicks ? `${encodedSeconds.toFixed(2)}s near the cuts re-encoded; remaining video copied` : "Original streams copied") + dataNote,
+      message:
+         (encoding
+            ? "Cropped and re-encoded"
+            : encodedTicks
+              ? `${encodedSeconds.toFixed(2)}s near the cuts re-encoded; remaining video copied`
+              : "Original streams copied") + dataNote,
       frameCount: lowerBound(frames, stop) - lowerBound(frames, start),
       ...(frameDuration > 0 ? { frameDuration } : {}),
       checks: { copied, encoded },
@@ -277,6 +352,7 @@ export interface CutOptions {
    audioTracks?: number[];
    excludedStreams?: number[];
    lossless?: boolean;
+   crop?: Crop | undefined;
    chapters?: ChapterMark[];
    overwrite?: boolean;
    replaceSource?: boolean;
@@ -307,7 +383,8 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
    const kept = (stream: MediaStream) => keepsStream(stream, options) && !stream.chapterTrack;
    const of = (type: string) => source.streams.filter((stream) => stream.type === type && kept(stream));
    const whole = cuts.length === 1 && cuts[0]!.execution !== "trim";
-   const converting = whole ? extension !== source.extension.toLowerCase() : true;
+   const { crop } = options;
+   const converting = whole && !crop ? extension !== source.extension.toLowerCase() : true;
    const flags = isMp4Container(extension) ? movFlags(source.formatTags, converting) : "";
    const origin = source.clock.origin;
    const tag = videoTag(video, extension, converting);
@@ -318,7 +395,8 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
       videos: of("video")
          .filter((stream) => stream.index !== video.index && !stream.attachedPicture)
          .map((stream) => stream.index),
-      videoOptions: { encoder: encoderConfig(video), ...(tag ? { tag } : {}) },
+      ...(crop ? { crop } : {}),
+      videoOptions: { encoder: crop ? cropEncoderConfig(video) : encoderConfig(video), ...(tag ? { tag } : {}) },
       audio: of("audio").map((stream) => ({ index: stream.index, encode: isLosslessAudio(stream.codec) && !options.lossless && !whole })),
       subtitles: of("subtitle").map((stream) => ({
          index: stream.index,
@@ -357,7 +435,7 @@ export async function exportCuts(source: ProbedSource, cuts: CutAnalysis[], dest
    try {
       await withTemporaryOutput(dirname(destination), ".attacut-", async (temporary) => {
          const output = join(temporary, `output${extension}`);
-         options.onStage?.(cuts.some((cut) => cut.method === "boundary") ? "encoding" : "copying");
+         options.onStage?.(cuts.some((cut) => cut.method !== "copy") ? "encoding" : "copying");
          if (copiedFile)
             await copyLargeFile(readPath(source), output, { signal: options.signal, onProgress: (fraction) => options.onProgress?.(0.9 * fraction) });
          else
