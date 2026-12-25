@@ -270,6 +270,7 @@ static void retimer_flush(Export *e) {
    if (last) {
       /* The last frame stays up until the cut, however long that is with an uneven frame rate. At the end of the file it keeps its own length. */
       if (e->ends_on_frame) last->duration = e->total - last->pts;
+      else if (last->duration <= 0) last->duration = FFMAX(e->total - last->pts, e->retimer.step);
       if (last->duration > 0) e->retimer.end = last->pts + last->duration;
    }
    while (e->retimer.pending.count) retimer_emit(e);
