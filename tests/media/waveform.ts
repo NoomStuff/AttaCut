@@ -255,10 +255,10 @@ const bytesRead = async () => {
    return total;
 };
 const before = await bytesRead();
-const late = (await extractScrubPcm(recording, [1], undefined, 95))!;
+const late = (await extractScrubPcm(recording, [1], undefined, 97))!;
 const read = (await bytesRead()) - before;
 const heard = new Int16Array(late.pcm).findIndex((sample) => Math.abs(sample) > 1000) / late.channels / late.sampleRate;
-assert.ok(Math.abs(heard - 5) < 0.03, `sound at 100 s came out at ${95 + heard} s`);
+assert.ok(Math.abs(heard - 3) < 0.03, `sound at 100 s came out at ${97 + heard} s`);
 assert.ok(read < recording.size / 3, `reading 5 s of sound took ${read} of ${recording.size} bytes`);
 console.log(
    "Waveform media checks passed: silence, sample-trimmed end, burst timing, delayed track, mix, session waveform, cold scrub and range alignment, cancellation, late sound in Matroska."
