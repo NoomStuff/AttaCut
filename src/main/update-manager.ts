@@ -1,9 +1,9 @@
 // Shared with AcroClip and Deduup. Only the imports and the app block differ, so copy every change to all three.
 import { app, net } from "electron";
 import { createHash } from "node:crypto";
-import { constants, existsSync } from "node:fs";
+import { constants, copyFileSync, existsSync, linkSync, mkdtempSync, rmSync } from "node:fs";
 import { copyFile, link, open, rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { AppUpdater } from "electron-updater";
 import type { AvailableUpdate, UpdateStatus } from "../shared/types.ts";
@@ -118,6 +118,32 @@ export function skipInstallerCrc(updater: unknown): void {
       );
 }
 
+/**
+ * electron-updater deletes the running AppImage before it moves the new one over, so a full drive would leave no app at all.
+ * This puts the new one in a folder beside it first, which turns that move into a rename. Returns the cleanup for afterwards.
+ */
+export function stageAppImage(updater: unknown, download: string, appImage: string): (installed: boolean) => void {
+   const folder = mkdtempSync(join(dirname(appImage), `.${product}-update-`));
+   const removeFolder = () => rmSync(folder, { recursive: true, force: true });
+   const staged = join(folder, basename(download));
+   try {
+      try {
+         linkSync(download, staged);
+      } catch {
+         copyFileSync(download, staged);
+      }
+   } catch (error) {
+      removeFolder();
+      throw error;
+   }
+   Object.defineProperty(updater, "installerPath", { value: staged, configurable: true });
+   return (installed) => {
+      Reflect.deleteProperty(updater as object, "installerPath");
+      removeFolder();
+      if (installed) rmSync(download, { force: true });
+   };
+}
+
 export class UpdateManager {
    private readonly changed: (status: UpdateStatus) => void;
    private readonly log: (message: string) => void;
@@ -145,6 +171,10 @@ export class UpdateManager {
 
    get isReady(): boolean {
       return this.readyVersion !== null && this.readyVersion === this.current?.version && this.updater !== null;
+   }
+
+   private get awaitingInstall(): boolean {
+      return this.installFailed !== null;
    }
 
    offer(update: AvailableUpdate): AvailableUpdate {
@@ -233,12 +263,20 @@ export class UpdateManager {
       const updater = this.updater;
       const version = this.readyVersion;
       if (!this.isReady || updater === null || version === null) throw new Error("The update isn't ready yet.");
-      // A missing package makes electron-updater open the installer interactively
-      // (its ENOENT fallback). Refuse instead, so the update never asks for clicks.
+      // Without the package, electron-updater opens the Windows installer interactively
+      // (its ENOENT fallback), and on Linux it deletes the app with nothing to replace it.
       const installer = (updater as unknown as { installerPath?: string | null }).installerPath;
-      if (process.platform === "win32" && installer !== undefined && (!installer || !existsSync(installer))) {
+      if (installer !== undefined && (!installer || !existsSync(installer))) {
          this.readyVersion = null;
          throw new Error("The downloaded update is missing. Check for updates to download it again.");
+      }
+      const appImage = process.platform === "linux" ? process.env["APPIMAGE"] : undefined;
+      let finish: ReturnType<typeof stageAppImage> | undefined;
+      try {
+         if (installer && appImage) finish = stageAppImage(updater, installer, appImage);
+      } catch (error) {
+         this.log(`updater error: ${error instanceof Error ? error.message : String(error)}`);
+         throw new Error("Couldn't install the update. Download it from the release page.", { cause: error });
       }
       this.installFailed = failed;
       this.log(`updater: restarting from ${app.getVersion()} to install ${version}`);
@@ -246,6 +284,8 @@ export class UpdateManager {
       showUpdateSplash(installer ?? null);
       // Installs silently and relaunches. The NSIS installer gets --updated /S --force-run.
       updater.quitAndInstall(true, true);
+      // electron-updater replaces the AppImage before it returns, and has reported a failure by then.
+      finish?.(this.awaitingInstall);
    }
 
    async downloadPortable(version: string): Promise<void> {
