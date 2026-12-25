@@ -7,7 +7,7 @@ import { copyLargeFile } from "../files.ts";
 import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
-import { assertSourceUnchanged, frameAt, frameIndex, packetWindow, readPath, sourceEnd } from "./probe.ts";
+import { assertSourceUnchanged, frameAt, frameIndex, framesEnd, packetWindow, readPath } from "./probe.ts";
 import { MediaCore } from "./core.ts";
 import { verifyCut } from "./verify.ts";
 import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, supportsInterlacedEncoding, videoTag } from "./formats.ts";
@@ -112,7 +112,6 @@ export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: Abor
 }
 
 async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
-   const end = sourceEnd(source);
    const seconds = (ticks: number) => secondsAt(source.clock, ticks);
    const unsupported = (message: string): CutAnalysis => ({
       execution: "trim",
@@ -147,6 +146,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          : "";
    const { frames } = await frameIndex(source, signal);
    if (!frames.length) return unsupported("This file has no usable frame timestamps.");
+   const end = framesEnd(source, frames);
    if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;

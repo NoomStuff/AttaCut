@@ -68,6 +68,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "hevc", container: ".ts", bframes: 3, audio: [{ codec: "aac", late: 0, early: 0 }] },
       cut: { clips: [{ first: 10, last: 70, nudge: 0 }], container: ".mp4" },
    },
+   {
+      name: "an MP4 whose stated length ends where its last frame starts",
+      source: { rate: "60", frames: 240, gop: 60, bframes: 3, timing: "dropped" },
+      cut: { clips: [{ first: 180, last: 239, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {

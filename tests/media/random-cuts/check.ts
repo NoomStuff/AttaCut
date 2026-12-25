@@ -104,7 +104,7 @@ export function pictureAt(reference: Pick<Reference, "decoded" | "duration">, ti
    const { pictures } = reference.decoded;
    if (time >= reference.duration - 0.0001) return pictures.length;
    const after = pictures.findIndex((picture) => picture.time >= time - 1e-7);
-   if (after < 0) return pictures.length - 1;
+   if (after < 0) return time - pictures.at(-1)!.time < (reference.duration - pictures.at(-1)!.time) / 2 ? pictures.length - 1 : pictures.length;
    return after > 0 && time - pictures[after - 1]!.time <= pictures[after]!.time - time ? after - 1 : after;
 }
 

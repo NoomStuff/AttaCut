@@ -281,8 +281,7 @@ export async function frameAt(source: ProbedSource, seconds: number, signal?: Ab
    const { frames } = await frameIndex(source, signal);
    const target = Math.round((seconds * source.clock.den) / source.clock.num);
    if (!frames.length) return target;
-   const end = sourceEnd(source);
-   if (target >= end) return end;
+   if (target >= sourceEnd(source)) return framesEnd(source, frames);
    const low = lowerBound(frames, target);
    const after = frames[low];
    const before = low > 0 ? frames[low - 1]! : undefined;
@@ -294,4 +293,8 @@ export async function frameAt(source: ProbedSource, seconds: number, signal?: Ab
 /** The end of the source in ticks: the container's extent, which can run past the last frame. */
 export function sourceEnd(source: Pick<MediaSource, "clock" | "duration">): number {
    return Math.round((source.duration * source.clock.den) / source.clock.num);
+}
+/** The end in ticks with every frame before it. MP4 files with uneven frames can state a length that stops where the last one starts. */
+export function framesEnd(source: Pick<MediaSource, "clock" | "duration">, frames: ArrayLike<number>): number {
+   return Math.max(sourceEnd(source), (frames[frames.length - 1] ?? 0) + 1);
 }
