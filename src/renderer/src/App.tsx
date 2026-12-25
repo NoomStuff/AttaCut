@@ -5,7 +5,8 @@ import { useEditorSession } from "./editor/useEditorSession";
 import { useNotices } from "./lib/notices";
 import { useAppearance } from "./lib/appearance";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { ExportJob } from "../../shared/types";
+import type { Crop, ExportJob } from "../../shared/types";
+import { fitCrop } from "../../shared/crop";
 import { audioStreams, primaryVideo } from "../../shared/media";
 import { minClipLength } from "./editor/model";
 import { analysisAudioTrack, resolveAudioSelection } from "./playback/audioSelection";
@@ -13,6 +14,7 @@ import { CommandContext, useCommands } from "./editor/commands";
 import { createDraftStore } from "./editor/draftStore";
 import { Button, Modal } from "./components/Controls";
 import { Player } from "./components/Player";
+import { CropEditor } from "./components/CropEditor";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
 import { LoadingEditor } from "./components/LoadingEditor";
@@ -87,6 +89,8 @@ export default function App() {
    const [zoom, setZoom] = useState(100);
    const [viewRequest, setViewRequest] = useState({ id: 0, start: 0, end: 0, zoom: false });
    const [dragStore] = useState(createDraftStore);
+   const [cropping, setCropping] = useState(false);
+   const cropDraft = useRef<Crop | undefined>(undefined);
    const session = useEditorSession({
       notices,
       onJob: receiveJob,
@@ -94,6 +98,7 @@ export default function App() {
          setMenu(null);
          setPanel(null);
          setExportHelp(false);
+         setCropping(false);
          if (reason === "close") setFullscreen(false);
          dragStore.set(null);
       },
@@ -190,6 +195,20 @@ export default function App() {
       openPanel("settings");
    };
    const onZoomReport = useCallback((percent: number) => setZoom(percent), []);
+   const crop = {
+      active: cropping,
+      open: () => {
+         setFullscreen(false);
+         cropDraft.current = editor.document.crop;
+         setCropping(true);
+      },
+      apply: () => {
+         if (!cropping) return;
+         setCropping(false);
+         session.dispatch({ type: "crop", crop: cropDraft.current && fitCrop(primaryVideo(source!)!, cropDraft.current) });
+      },
+      cancel: () => setCropping(false),
+   };
    const { commands, togglePlay } = useEditorCommands({
       session,
       editing,
@@ -219,6 +238,7 @@ export default function App() {
             setPanel("palette");
          },
          checkForUpdates: updates.check,
+         crop,
       },
    });
    // The command handler checks live dialog state, so a panel's exit fade never blocks shortcuts. Only the menu needs the React-side flag.
@@ -330,6 +350,19 @@ export default function App() {
                         poster={session.poster}
                         step={session.step}
                         folder={session.folder}
+                        crop={editor.document.crop}
+                        cropEditor={
+                           cropping && (
+                              <CropEditor
+                                 video={primaryVideo(source)!}
+                                 crop={editor.document.crop}
+                                 blocked={!!menu}
+                                 onChange={(next) => (cropDraft.current = next)}
+                                 onApply={crop.apply}
+                                 onCancel={crop.cancel}
+                              />
+                           )
+                        }
                         onContextMenu={(at) => {
                            setVideoMenuAt({ ...at, from: "video" });
                            setMenu("video");
@@ -470,6 +503,7 @@ export default function App() {
                      onDraft={setExportDraft}
                      source={source}
                      clips={editor.document.clips}
+                     crop={editor.document.crop}
                      windows={platform === "win32"}
                      preferences={preferences}
                      onPreferences={setPreferences}
@@ -486,6 +520,7 @@ export default function App() {
                {panel === "frame" && source && (
                   <FramePanel
                      source={source}
+                     crop={editor.document.crop}
                      video={video}
                      clock={clock}
                      seeker={seeker}

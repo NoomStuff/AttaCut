@@ -1,143 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "h264.h"
-#include "media.h"
-
-/* ---- NAL units ---- */
-
-bool framed_nal(NalFraming framing, const uint8_t *data, size_t size, size_t *at, const uint8_t **nal, size_t *length) {
-   if (!framing.length_size) return next_nal(data, size, at, nal, length);
-   if (*at + (size_t)framing.length_size > size) return false;
-   size_t value = 0;
-   for (int i = 0; i < framing.length_size; i++) value = value << 8 | data[(*at)++];
-   if (value > size - *at) return false;
-   *nal = data + *at;
-   *length = value;
-   *at += value;
-   return true;
-}
-
-void put_framed_nal(NalFraming framing, Str *out, const uint8_t *nal, size_t size) {
-   if (framing.length_size) {
-      uint8_t length[4];
-      for (int i = 0; i < framing.length_size; i++) length[i] = (uint8_t)(size >> (8 * (framing.length_size - 1 - i)));
-      str_append(out, (const char *)length, (size_t)framing.length_size);
-   } else str_append(out, "\0\0\0\1", 4);
-   str_append(out, (const char *)nal, size);
-}
-
-bool set_payload(AVPacket *packet, const uint8_t *prefix, size_t prefix_size, const uint8_t *body, size_t body_size) {
-   AVBufferRef *buffer = av_buffer_allocz(prefix_size + body_size + AV_INPUT_BUFFER_PADDING_SIZE);
-   if (!buffer) return false;
-   if (prefix_size) memcpy(buffer->data, prefix, prefix_size);
-   memcpy(buffer->data + prefix_size, body, body_size);
-   av_buffer_unref(&packet->buf);
-   packet->buf = buffer;
-   packet->data = buffer->data;
-   packet->size = (int)(prefix_size + body_size);
-   return true;
-}
-
-/* ---- Bits ---- */
-
-/** Bits of a NAL unit without its emulation prevention bytes. Reads past the end give zeros and set `overrun`. */
-typedef struct {
-   uint8_t *data;
-   size_t size;
-   size_t at;
-   bool overrun;
-} Bits;
-
-static bool bits_open(Bits *bits, const uint8_t *nal, size_t size) {
-   memset(bits, 0, sizeof *bits);
-   bits->data = malloc(size + 1);
-   if (!bits->data) return false;
-   int zeros = 0;
-   for (size_t i = 0; i < size; i++) {
-      if (zeros >= 2 && nal[i] == 3) {
-         zeros = 0;
-         continue;
-      }
-      zeros = nal[i] ? 0 : zeros + 1;
-      bits->data[bits->size++] = nal[i];
-   }
-   return true;
-}
-
-static uint32_t read_bits(Bits *bits, int count) {
-   uint32_t value = 0;
-   while (count--) {
-      size_t byte = bits->at / 8;
-      if (byte >= bits->size) bits->overrun = true;
-      value = value << 1 | (byte < bits->size ? bits->data[byte] >> (7 - bits->at % 8) & 1 : 0);
-      bits->at++;
-   }
-   return value;
-}
-
-static uint32_t read_ue(Bits *bits) {
-   int zeros = 0;
-   while (!bits->overrun && zeros < 32 && !read_bits(bits, 1)) zeros++;
-   return zeros < 32 ? ((uint32_t)1 << zeros) - 1 + read_bits(bits, zeros) : 0;
-}
-
-static int32_t read_se(Bits *bits) {
-   uint32_t value = read_ue(bits);
-   return value & 1 ? (int32_t)(value / 2 + 1) : -(int32_t)(value / 2);
-}
-
-typedef struct {
-   Str bytes;
-   uint8_t partial;
-   int filled;
-} BitWriter;
-
-static void write_bits(BitWriter *writer, uint32_t value, int count) {
-   while (count--) {
-      writer->partial = (uint8_t)(writer->partial << 1 | (value >> count & 1));
-      if (++writer->filled < 8) continue;
-      str_append(&writer->bytes, (const char *)&writer->partial, 1);
-      writer->filled = 0;
-   }
-}
-
-static void write_ue(BitWriter *writer, uint32_t value) {
-   int width = av_log2(value + 1);
-   write_bits(writer, 0, width);
-   write_bits(writer, value + 1, width + 1);
-}
-
-static void copy_bits(BitWriter *writer, Bits *from, size_t until) {
-   while (from->at < until) {
-      if (!writer->filled && !(from->at % 8) && until - from->at >= 8) {
-         size_t bytes = (until - from->at) / 8;
-         str_append(&writer->bytes, (const char *)from->data + from->at / 8, bytes);
-         from->at += bytes * 8;
-      } else write_bits(writer, read_bits(from, 1), 1);
-   }
-}
-
-/** Finishes a rewritten NAL unit: zero bits up to a whole byte, then emulation prevention. */
-static void put_bits(NalFraming framing, Str *out, BitWriter *writer) {
-   if (writer->filled) write_bits(writer, 0, 8 - writer->filled);
-   Str escaped;
-   str_init(&escaped);
-   const char *data = writer->bytes.data;
-   size_t from = 0;
-   int zeros = 0;
-   for (size_t i = 0; i < writer->bytes.length; i++) {
-      if (zeros >= 2 && (uint8_t)data[i] <= 3) {
-         str_append(&escaped, data + from, i - from);
-         str_append(&escaped, "\3", 1);
-         from = i;
-         zeros = 0;
-      }
-      zeros = data[i] ? 0 : zeros + 1;
-   }
-   str_append(&escaped, data + from, writer->bytes.length - from);
-   put_framed_nal(framing, out, (const uint8_t *)escaped.data, escaped.length);
-   str_free(&escaped);
-}
 
 /* ---- Headers ---- */
 
@@ -153,6 +16,7 @@ typedef struct {
    int references;
    /** Where the fields for frame numbers and picture order start and end. */
    size_t counts_start, counts_end;
+   PictureWindow window;
 } Sps;
 
 typedef struct {
@@ -187,10 +51,10 @@ static void read_sps(ParameterSets *sets, Bits *bits) {
    bits->at = 8;
    uint32_t profile = read_bits(bits, 8);
    read_bits(bits, 16);
-   uint32_t id = read_ue(bits);
+   uint32_t id = read_ue(bits), chroma = 1;
    static const uint8_t high[] = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135};
    if (memchr(high, (int)profile, sizeof high)) {
-      uint32_t chroma = read_ue(bits);
+      chroma = read_ue(bits);
       if (chroma == 3) sps.separate_planes = read_bits(bits, 1);
       read_ue(bits);
       read_ue(bits);
@@ -212,11 +76,29 @@ static void read_sps(ParameterSets *sets, Bits *bits) {
    sps.counts_end = bits->at;
    sps.references = (int)read_ue(bits);
    read_bits(bits, 1);
-   read_ue(bits);
-   read_ue(bits);
+   sps.window.width = 16 * ((int)read_ue(bits) + 1);
+   sps.window.height = 16 * ((int)read_ue(bits) + 1);
    sps.frames_only = read_bits(bits, 1);
    sps.known = !bits->overrun && sps.frame_num_bits <= 16 && sps.order_bits <= 16;
+   if (!sps.frames_only) read_bits(bits, 1);
+   read_bits(bits, 1);
+   int fields = sps.frames_only ? 1 : 2;
+   sps.window.height *= fields;
+   sps.window.unit_x = !sps.separate_planes && (chroma == 1 || chroma == 2) ? 2 : 1;
+   sps.window.unit_y = (!sps.separate_planes && chroma == 1 ? 2 : 1) * fields;
+   read_offsets(bits, &sps.window);
    if (id < 32) sets->sps[id] = sps;
+}
+
+bool h264_window(Bits *bits, PictureWindow *window) {
+   ParameterSets *sets = calloc(1, sizeof *sets);
+   if (!sets) return false;
+   read_sps(sets, bits);
+   bool known = false;
+   for (int i = 0; i < 32 && !known; i++)
+      if ((known = sets->sps[i].known)) *window = sets->sps[i].window;
+   free(sets);
+   return known && !bits->overrun;
 }
 
 static void read_pps(ParameterSets *sets, Bits *bits) {
@@ -313,13 +195,6 @@ static bool lay_out(Renumber *r) {
       /* Interlaced pictures already have the offset, so an odd bit has to come from the counter. */
       if (!(missing % 2 && pps->bottom_order)) return true;
    }
-}
-
-static void copy_until_stop(BitWriter *writer, Bits *bits) {
-   /* The stop bit is the last one set; only padding follows it. */
-   size_t end = bits->size * 8;
-   while (end > bits->at && !(bits->data[(end - 1) / 8] >> (7 - (end - 1) % 8) & 1)) end--;
-   copy_bits(writer, bits, end);
 }
 
 static void rewrite_sps(const Renumber *r, BitWriter *writer, Bits *bits) {

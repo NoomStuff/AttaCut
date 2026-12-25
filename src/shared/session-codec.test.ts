@@ -14,7 +14,7 @@ const session = savedSessionSchema.parse({
    selectedId: "c",
    past: [
       { clips: [], selectedId: null },
-      { clips: [clip("a", 0, 10)], selectedId: "a" },
+      { clips: [clip("a", 0, 10)], selectedId: "a", crop: { x: 0, y: 140, width: 1920, height: 800 } },
       { clips: [clip("a", 0, 5), clip("b", 5, 10, 1)], selectedId: "b" },
       { clips: [clip("a", 0.25, 5), clip("b", 6, 10, 1)], selectedId: "b" },
       { clips: [clip("a", 0.25, 5)], selectedId: "a" },

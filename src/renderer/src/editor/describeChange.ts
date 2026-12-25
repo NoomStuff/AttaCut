@@ -1,5 +1,7 @@
+import { sameCrop } from "../../../shared/crop";
 import type { Clip } from "../../../shared/types";
 import { timeEpsilon } from "./model";
+import type { EditDocument } from "./model";
 
 type Change = "trim" | "split" | "detected cuts" | "merge" | "delete" | "add" | "invert";
 
@@ -9,8 +11,12 @@ const missing = (from: readonly Clip[], to: readonly Clip[]) => {
    return from.filter((clip) => !ids.has(clip.id));
 };
 
+/** Names the edit that turned one document into the next. */
+export function changeName(from: EditDocument, to: EditDocument): Change | "crop" {
+   return sameCrop(from.crop, to.crop) ? clipChange(from.clips, to.clips) : "crop";
+}
 /** Names the edit that turned one timeline into the next. */
-export function changeName(from: readonly Clip[], to: readonly Clip[]): Change {
+export function clipChange(from: readonly Clip[], to: readonly Clip[]): Change {
    const inside = (clip: Clip, clips: readonly Clip[]) => clips.some((item) => item.start <= clip.start && item.end >= clip.end);
    const added = missing(to, from);
    const removed = missing(from, to);

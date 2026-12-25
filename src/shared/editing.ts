@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { cropSchema } from "./crop";
+import type { Crop } from "./crop";
 import { clipLimit, undoLimit } from "./defaults";
 export const clipSchema = z
    .object({
@@ -13,6 +15,8 @@ export type Clip = z.infer<typeof clipSchema>;
 const savedDocumentShape = {
    clips: z.array(clipSchema).max(clipLimit),
    selectedId: z.string().nullable(),
+   /** The part of the picture that is kept, when that is not all of it. */
+   crop: cropSchema.optional(),
 };
 const savedDocumentInvariant = (document: { clips: Clip[]; selectedId: string | null }): boolean =>
    new Set(document.clips.map((clip) => clip.id)).size === document.clips.length &&
@@ -42,6 +46,7 @@ export const savedSessionSnapshotSchema = z
                .array(clipSchema)
                .max(clipLimit)
                .refine((clips) => savedDocumentInvariant({ clips, selectedId: null }), "Saved project clips are inconsistent."),
+            savedCrop: cropSchema.optional(),
          })
          .optional(),
    })
@@ -57,6 +62,7 @@ export interface ProjectOutline {
    path: string;
    clips: Clip[];
    selectedId: string | null;
+   crop?: Crop | undefined;
    /** Null for projects saved before the length was recorded. */
    duration: number | null;
 }

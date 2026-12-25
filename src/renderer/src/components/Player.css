@@ -26,6 +26,25 @@
    object-fit: contain;
    pointer-events: none;
 }
+.stage-poster,
+.player-stage .player-surface,
+.player-stage .skim-frame {
+   object-view-box: var(--crop, inset(0));
+   transition:
+      object-view-box 220ms var(--ease-out),
+      clip-path 220ms var(--ease-out),
+      opacity 130ms ease-out;
+}
+/* A view box alone still paints the cropped-out parts beside the picture, where the stage has room left. */
+.player-stage.cropped {
+   container-type: size;
+}
+.player-stage.cropped :is(.stage-poster, .player-surface, .skim-frame) {
+   clip-path: inset(max(0px, (100cqh - 100cqw / var(--crop-ratio)) / 2) max(0px, (100cqw - 100cqh * var(--crop-ratio)) / 2));
+}
+.stage-frame {
+   transition: inset 220ms var(--ease-out);
+}
 .folder-steps {
    position: absolute;
    inset: 0;
@@ -99,7 +118,6 @@
    height: 100%;
    object-fit: contain;
    opacity: 0;
-   transition: opacity 130ms ease-out;
 }
 .player-stage .player-surface.frame-ready {
    opacity: 1;

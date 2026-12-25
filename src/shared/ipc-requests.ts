@@ -60,7 +60,7 @@ export const ipcRequestSchemas = {
    "waveform:start": waveformRequestSchema,
    "waveform:cancel": waveformCancelSchema,
    "frame:export": frameRequestSchema,
-   "frame:copy": frameRequestSchema.pick({ sourceId: true, time: true }),
+   "frame:copy": frameRequestSchema.pick({ sourceId: true, time: true, crop: true }),
    "export:plan": planRequestSchema,
    "export:check-destinations": planRequestSchema,
    "export:analyze": analyzeRequestSchema,

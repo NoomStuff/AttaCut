@@ -115,6 +115,8 @@ export interface EncoderConfig {
    options?: Record<string, string>;
    qscale?: number;
    maxBFrames?: number;
+   /** Longest distance between keyframes, in frames. */
+   keyframes?: number;
    interlacedDct?: boolean;
    /** Encoder clock, for codecs that cannot count in the source's ticks. */
    timeBase?: [number, number];
@@ -220,6 +222,25 @@ export function encoderConfig(video: MediaStream): EncoderConfig | null {
          return { name: "ffv1", pixelFormat, options: { level: "3" } };
       default:
          return null;
+   }
+}
+/** How a cropped video is encoded: every frame of it, so for size and speed rather than for joining a few frames to a copy. */
+export function cropEncoderConfig(video: MediaStream): EncoderConfig | null {
+   const base = encoderConfig(video);
+   if (!base) return null;
+   const params = (key: string, extra: string) =>
+      [...base.options![key]!.split(":").filter((item) => !/^(repeat-headers|bframes|pools)=/.test(item)), extra].join(":");
+   switch (video.codec) {
+      case "h264":
+         return { ...base, maxBFrames: 3, options: { preset: "veryfast", crf: "18", "x264-params": params("x264-params", "bframes=3") } };
+      case "hevc":
+         return { ...base, maxBFrames: 3, options: { preset: "superfast", crf: "18", "x265-params": params("x265-params", "bframes=3") } };
+      case "vp9":
+         return { ...base, options: { ...base.options, deadline: "good", "cpu-used": "4", crf: "24" } };
+      case "av1":
+         return { ...base, keyframes: 240, options: { ...base.options, crf: "22", "cpu-used": "7" } };
+      default:
+         return base;
    }
 }
 /** A frame-rate clock MPEG-4 Part 2 accepts: its time increments must fit 16 bits. */

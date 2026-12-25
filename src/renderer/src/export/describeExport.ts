@@ -27,12 +27,14 @@ export function describeExport({
    clips,
    reports,
    lossless,
+   cropped = false,
    leftOutAudio,
 }: {
    source: MediaSource;
    clips: Clip[];
    reports: CutReport[];
    lossless: boolean;
+   cropped?: boolean;
    leftOutAudio: string | null;
 }): ExportNote {
    const problem = reports.find((report) => report.method === "unsupported");
@@ -47,18 +49,21 @@ export function describeExport({
       only?.method === "copy" &&
       Math.abs(only.clip.start) < 0.001 &&
       Math.abs(only.clip.end - source.duration) < 0.001 &&
-      !leftOutAudio;
+      !leftOutAudio &&
+      !cropped;
    const text = unchanged
       ? "Exporting the video unchanged."
-      : widened
-        ? ""
-        : encoded > 0
-          ? `${capitalized(roughly(encoded))} near your cuts may be re-encoded.`
-          : "Exporting losslessly.";
+      : only?.method === "crop"
+        ? "Cropping re-encodes the video."
+        : widened
+          ? ""
+          : encoded > 0
+            ? `${capitalized(roughly(encoded))} near your cuts may be re-encoded.`
+            : "Exporting losslessly.";
    return {
       tone: substantial ? "warning" : "info",
       text,
-      changes: [widened, ...mediaChanges, leftOutAudio].filter(Boolean).join(" "),
+      changes: [widened, cropped && lossless && "The cropped-out parts stay hidden in the file.", ...mediaChanges, leftOutAudio].filter(Boolean).join(" "),
       topic: substantial || mediaChanges.length || leftOutAudio ? "export" : "lossless",
    };
 }

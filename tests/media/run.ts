@@ -21,6 +21,7 @@ const suites = [
    "cancellation",
    "exports",
    "joins",
+   "crop",
    "output-options",
 ] as const;
 type Suite = (typeof suites)[number];
@@ -37,7 +38,7 @@ const outputs: Partial<Record<Suite, string>> = { formats: "work/formats/results
 
 /** Suites that share no files run side by side, each lane in its own process. */
 const lanes: Suite[][] = [
-   ["cut-accuracy", "open-keyframes", "aspect", "dynamic-hdr", "cancellation", "joins"],
+   ["cut-accuracy", "open-keyframes", "aspect", "dynamic-hdr", "cancellation", "joins", "crop"],
    ["formats", "metadata", "keyframes", "exports", "output-options"],
    ["architecture", "verification", "waveform", "skim", "scenes"],
 ];

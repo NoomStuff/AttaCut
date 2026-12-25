@@ -1,10 +1,13 @@
 import type { Clip, SavedDocument, SavedSession } from "./editing";
+import type { Crop } from "./crop";
+import { sameCrop } from "./crop";
 import { clipLimit } from "./defaults";
 
 interface ClipDelta {
    remove: string[];
    set: Clip[];
    selectedId: string | null;
+   crop?: Crop | undefined;
 }
 export type StoredSession = Omit<SavedSession, "past" | "future"> & {
    history: { version: 1; past: ClipDelta[]; future: ClipDelta[] };
@@ -33,7 +36,7 @@ function remember(from: SavedDocument, to: SavedDocument, delta: ClipDelta): Cli
 
 function difference(from: SavedDocument, to: SavedDocument): ClipDelta {
    const known = deltas.get(from.clips)?.get(to.clips);
-   if (known?.selectedId === to.selectedId) return known;
+   if (known?.selectedId === to.selectedId && sameCrop(known.crop, to.crop)) return known;
    checkDocument(to);
    const before = new Map(from.clips.map((clip) => [clip.id, clip]));
    const after = new Set(to.clips.map((clip) => clip.id));
@@ -45,6 +48,7 @@ function difference(from: SavedDocument, to: SavedDocument): ClipDelta {
          return !previous || previous.start !== clip.start || previous.end !== clip.end || previous.color !== clip.color;
       }),
       selectedId: to.selectedId,
+      ...(to.crop ? { crop: to.crop } : {}),
    });
 }
 
@@ -77,7 +81,11 @@ export function decodeSession(session: StoredSession): SavedSession {
             if (removed.has(clip.id)) throw new Error("Saved history both removes and changes a clip.");
             clips.set(clip.id, clip);
          }
-         const document = { clips: [...clips.values()].sort((a, b) => a.start - b.start), selectedId: delta.selectedId };
+         const document = {
+            clips: [...clips.values()].sort((a, b) => a.start - b.start),
+            selectedId: delta.selectedId,
+            ...(delta.crop ? { crop: delta.crop } : {}),
+         };
          checkDocument(document);
          remember(previous, document, delta);
          previous = document;

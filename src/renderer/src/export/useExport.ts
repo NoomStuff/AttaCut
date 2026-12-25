@@ -4,7 +4,7 @@ import { substantialEncoding } from "../../../shared/export-policy";
 import { applyNamePattern, duplicateNames, filenameError, filenameWarning, normalizeFilename } from "../../../shared/filename";
 import { containerChoices, exportExtensionFor } from "../../../shared/export-format";
 import type { ContainerChoice } from "../../../shared/export-format";
-import type { Clip, ExportJob, ExportPlan, CutReport, MediaSource, MediaStream, Preferences } from "../../../shared/types";
+import type { Clip, Crop, ExportJob, ExportPlan, CutReport, MediaSource, MediaStream, Preferences } from "../../../shared/types";
 import { rememberDirectory } from "./directories";
 import { errorText, isCancellation } from "../lib/errors";
 import { rememberAudioSelection, resolveAudioSelection } from "../playback/audioSelection";
@@ -25,6 +25,7 @@ export interface ExportOptions {
    draft: ExportDraft | null;
    onDraft: (draft: ExportDraft) => void;
    clips: Clip[];
+   crop: Crop | undefined;
    preferences: Preferences;
    onPreferences: (value: Preferences | ((current: Preferences) => Preferences)) => void;
    onClose: () => void;
@@ -53,6 +54,7 @@ export function useExport({
    draft,
    onDraft,
    clips,
+   crop,
    preferences,
    onPreferences,
    onClose,
@@ -217,9 +219,10 @@ export function useExport({
          excludedStreams,
          container,
          lossless,
+         ...(crop ? { crop } : {}),
          clipChapters: effectiveMode === "combined" && clipChapters,
       }),
-      [audioTracks, excludedStreams, container, lossless, effectiveMode, clipChapters]
+      [audioTracks, excludedStreams, container, lossless, crop, effectiveMode, clipChapters]
    );
    const request = useMemo(
       () => ({

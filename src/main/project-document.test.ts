@@ -66,3 +66,15 @@ it("protects the source and its hard links, and keeps existing files on a failed
    await expect(writeProject(path, { ...session, path: resolve(directory, "missing.mp4") })).rejects.toThrow();
    expect(await readFile(path)).toEqual(original);
 });
+
+it("marks a cropped project so versions without cropping refuse it instead of dropping the crop", async () => {
+   const { session, path } = await fixture();
+   const crop = { x: 0, y: 140, width: 1920, height: 800 };
+   const saved = await writeProject(path, { ...session, crop });
+   expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ version: 3 });
+   expect((await readProject(path)).session).toEqual({ ...session, crop });
+   expect(projectHasChanges(saved)).toBe(false);
+   expect(projectHasChanges({ ...saved, crop: undefined })).toBe(true);
+   await writeProject(path, session);
+   expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ version: 2 });
+});

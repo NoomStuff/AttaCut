@@ -1,10 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { VideoPlayer } from "../playback/player";
-import type { MediaSource, Preferences } from "../../../shared/types";
+import type { Crop, MediaSource, Preferences } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
 import { frameTime } from "../lib/frames";
 import { Button, IconButton, Modal } from "./Controls";
 import { errorText } from "../lib/errors";
+import { captureFrame } from "../lib/stageStep";
+import { stageCrop } from "../editor/cropping";
 import { faCamera, faCheck, faChevronLeft, faChevronRight, faClone } from "@fortawesome/free-solid-svg-icons";
 import { OutputDirectoryField } from "./OutputDirectoryField";
 import { rememberDirectory } from "../export/directories";
@@ -14,6 +16,7 @@ import type { PlaybackSeeker } from "../playback/seeker";
 
 export function FramePanel({
    source,
+   crop,
    clock,
    seeker,
    video,
@@ -23,6 +26,7 @@ export function FramePanel({
    onClose,
 }: {
    source: MediaSource;
+   crop: Crop | undefined;
    clock: PlaybackClock;
    seeker: PlaybackSeeker;
    video: VideoPlayer;
@@ -58,17 +62,13 @@ export function FramePanel({
          captured = true;
          const canvas = thumbnailRef.current;
          if (!canvas) return;
-         const scale = Math.min(1, 1200 / video.videoWidth, 675 / video.videoHeight);
-         canvas.width = Math.round(video.videoWidth * scale);
-         canvas.height = Math.round(video.videoHeight * scale);
-         try {
-            const context = canvas.getContext("2d");
-            if (!context) return;
-            context.drawImage(video.canvas, 0, 0, canvas.width, canvas.height);
-            setThumbnail(true);
-         } catch {
-            // Export remains available when a preview cannot be captured.
-         }
+         // Export remains available when a preview cannot be captured.
+         const frame = captureFrame(video.canvas, stageCrop(source, crop), { width: 1200, height: 675 });
+         if (!frame) return;
+         canvas.width = frame.width;
+         canvas.height = frame.height;
+         canvas.getContext("2d")?.drawImage(frame, 0, 0);
+         setThumbnail(true);
       };
       void seeker
          .captureTime()
@@ -90,7 +90,7 @@ export function FramePanel({
          video.removeEventListener("seeked", capture);
          video.removeEventListener("loadeddata", capture);
       };
-   }, [video, clock, seeker, source, round]);
+   }, [video, clock, seeker, source, crop, round]);
    const [directory, setDirectory] = useState(preferences.outputDirectory || source.directory);
    const [format, setFormat] = useState(preferences.frameFormat);
    const [quality, setQuality] = useState(preferences.frameQuality);
@@ -120,7 +120,7 @@ export function FramePanel({
       if (capturedTime === null) return;
       setError(null);
       try {
-         await window.desktop.copyFrame(source.id, capturedTime);
+         await window.desktop.copyFrame(source.id, capturedTime, crop);
          setCopied(capturedTime);
       } catch (value) {
          setError(errorText(value));
@@ -131,7 +131,7 @@ export function FramePanel({
       setBusy(true);
       setError(null);
       try {
-         const path = await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality });
+         const path = await window.desktop.exportFrame({ sourceId: source.id, time: capturedTime, directory, name, format, quality, crop });
          onPreferences({
             ...preferences,
             outputDirectory: directory,

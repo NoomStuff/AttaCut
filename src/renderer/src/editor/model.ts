@@ -1,4 +1,5 @@
-import type { Clip } from "../../../shared/types";
+import { sameCrop } from "../../../shared/crop";
+import type { Clip, Crop } from "../../../shared/types";
 import { clipLimit, undoLimit } from "../../../shared/defaults";
 import { clamp } from "../../../shared/time";
 import { clipColors } from "./colors";
@@ -6,6 +7,8 @@ import { clipColors } from "./colors";
 export interface EditDocument {
    clips: Clip[];
    selectedId: string | null;
+   /** The part of the picture that is kept, when that is not all of it. */
+   crop?: Crop | undefined;
 }
 export interface EditorState {
    group?: string;
@@ -16,6 +19,7 @@ export interface EditorState {
 export type EditAction =
    | { type: "load"; document: EditDocument; past?: EditDocument[]; future?: EditDocument[] }
    | { type: "commit"; document: EditDocument; group?: string }
+   | { type: "crop"; crop: Crop | undefined }
    | { type: "resolve"; document: EditDocument; times: Map<number, number> }
    | { type: "undo" }
    | { type: "redo" };
@@ -77,10 +81,20 @@ export function editorReducer(state: EditorState, action: EditAction): EditorSta
          )
             return state;
          return {
-            document: action.document,
+            // Clip edits build a new document from the clips alone.
+            document: state.document.crop ? { ...action.document, crop: state.document.crop } : action.document,
             past: action.group && action.group === state.group ? state.past : [...state.past, state.document].slice(-undoLimit),
             future: [],
             ...(action.group ? { group: action.group } : {}),
+         };
+      }
+      case "crop": {
+         if (sameCrop(state.document.crop, action.crop)) return state;
+         const { clips, selectedId } = state.document;
+         return {
+            document: { clips, selectedId, ...(action.crop ? { crop: action.crop } : {}) },
+            past: [...state.past, state.document].slice(-undoLimit),
+            future: [],
          };
       }
       case "undo": {

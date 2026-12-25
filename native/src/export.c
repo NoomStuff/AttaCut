@@ -6,6 +6,7 @@
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
+#include "crop.h"
 #include "decode.h"
 #include "h264.h"
 
@@ -149,6 +150,11 @@ struct Export {
    AVRational video_base;
    const Json *encoder_config;
    const char *tag;
+   /** Encoded pictures are cut to it. Without encoded ones the copied headers name it instead. */
+   Crop crop;
+   bool cropped;
+   /** A failure `send_error` already reported. */
+   bool answered;
    NalFraming framing;
    uint8_t *parameter_sets;
    size_t parameter_sets_size;
@@ -365,8 +371,8 @@ static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder, c
    const AVCodecParameters *p = stream->codecpar;
    const char *pixel = json_string(config, "pixelFormat");
    encoder->pix_fmt = pixel ? av_get_pix_fmt(pixel) : decoder->pix_fmt;
-   encoder->width = decoder->width;
-   encoder->height = decoder->height;
+   encoder->width = frame->width;
+   encoder->height = frame->height;
    encoder->time_base = stream->time_base;
    const Json *clock = json_get(config, "timeBase");
    if (json_length(clock) == 2) encoder->time_base = (AVRational){(int)clock->child->number, (int)clock->child->next->number};
@@ -380,11 +386,13 @@ static AVCodecContext *video_encoder(Export *e, const AVCodecContext *decoder, c
    encoder->chroma_sample_location = frame->chroma_location != AVCHROMA_LOC_UNSPECIFIED ? frame->chroma_location : p->chroma_location;
    encoder->field_order = p->field_order;
    encoder->thread_count = 0;
+   if (e->cropped) encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
    int qscale = (int)json_int(config, "qscale", 0);
    if (qscale > 0) {
       encoder->flags |= AV_CODEC_FLAG_QSCALE;
       encoder->global_quality = qscale * FF_QP2LAMBDA;
    }
+   if (json_get(config, "keyframes")) encoder->gop_size = (int)json_int(config, "keyframes", 0);
    if (json_get(config, "maxBFrames")) encoder->max_b_frames = (int)json_int(config, "maxBFrames", 0);
    if (json_bool(config, "interlacedDct", false)) encoder->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
    /* Copied side data such as HDR mastering metadata belongs in the encoded headers too. */
@@ -424,7 +432,10 @@ static void drain_encoder(Export *e, Segment *segment, int64_t shift) {
    av_packet_free(&packet);
 }
 
+static const char size_changes[] = "This video changes size partway, so it can't be cropped.";
+
 static void encode_frame(Export *e, Segment *segment, AVFrame *frame, int64_t shift) {
+   if (e->cropped && !crop_frame(frame, &e->crop)) return fail(e, size_changes);
    if (!segment->encoder) {
       segment->encoder = video_encoder(e, segment->decoder, frame);
       if (!segment->encoder) return;
@@ -561,6 +572,45 @@ static bool open_audio_encoder(Export *e, AudioTrack *track) {
    return true;
 }
 
+/** Puts the cropped size in the video's stored headers. Encoded pictures replace those headers with the encoder's. */
+static bool setup_crop(Export *e, AVCodecParameters *p, const Json *clips) {
+   e->crop.picture_width = p->width;
+   e->crop.picture_height = p->height;
+   crop_parameters(p, &e->crop);
+   if (!e->any_encode) {
+      if (crop_extradata(p, &e->crop)) return true;
+      return fail(e, "This video can't be cropped to exactly this size without re-encoding. Turn off Force lossless export."), false;
+   }
+   FrameReader reader;
+   if (!reader_open(&reader, e->request, json_string(e->args, "path"), e->video, 1)) return e->answered = true, fail(e, "No decoder"), false;
+   AVFrame *frame = reader_frame_at(&reader, json_int(clips ? clips->child : NULL, "start", 0));
+   AVCodecContext *encoder = NULL;
+   if (!frame) fail(e, "The first frame could not be read.");
+   else if (!crop_frame(frame, &e->crop)) fail(e, size_changes);
+   else encoder = video_encoder(e, reader.decoder, frame);
+   if (encoder) {
+      av_freep(&p->extradata);
+      p->extradata_size = 0;
+      if (encoder->extradata_size) {
+         p->extradata = av_mallocz((size_t)encoder->extradata_size + AV_INPUT_BUFFER_PADDING_SIZE);
+         memcpy(p->extradata, encoder->extradata, (size_t)encoder->extradata_size);
+         p->extradata_size = encoder->extradata_size;
+      }
+      p->profile = encoder->profile;
+      p->level = encoder->level;
+      p->bit_rate = 0;
+      p->video_delay = encoder->has_b_frames;
+      /* B-frames may refer to each other, which takes one more place in the order. */
+      e->retimer.frames = FFMIN(encoder->max_b_frames, 2);
+      /* The muxer turns the encoder's start codes into what the container stores. */
+      e->framing.length_size = 0;
+   }
+   avcodec_free_context(&encoder);
+   av_frame_free(&frame);
+   reader_close(&reader);
+   return !e->error[0];
+}
+
 static bool is_timecode(const AVStream *stream) { return stream->codecpar->codec_tag == MKTAG('t', 'm', 'c', 'd'); }
 
 static bool setup_streams(Export *e) {
@@ -571,6 +621,7 @@ static bool setup_streams(Export *e) {
    e->video_base = e->input->streams[e->video]->time_base;
    if (e->tag && strlen(e->tag) == 4) video->codecpar->codec_tag = MKTAG(e->tag[0], e->tag[1], e->tag[2], e->tag[3]);
    prepare_parameter_sets(e, e->input->streams[e->video]->codecpar);
+   if (e->cropped && !setup_crop(e, video->codecpar, json_get(args, "clips"))) return false;
 
    int indices[32];
    const Json *audio = json_get(args, "audio");
@@ -1051,6 +1102,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
                    */
                   if (key && e->any_encode && e->parameter_sets_size && (!s->injected || !carries_headers(e, copy)))
                      set_payload(copy, e->parameter_sets, e->parameter_sets_size, copy->data, (size_t)copy->size);
+                  if (e->cropped && !crop_packet(video->codecpar->codec_id, e->framing, copy, &e->crop))
+                     fail(e, size_changes);
                   if (key) s->injected = true;
                   copy->pts += shift;
                   copy->dts = copy->pts;
@@ -1164,7 +1217,13 @@ void op_export(Request *request) {
    const Json *video_config = json_get(request->args, "videoOptions");
    e->encoder_config = json_get(video_config, "encoder");
    e->tag = json_string(video_config, "tag");
+   e->cropped = crop_read(json_get(request->args, "crop"), &e->crop);
    const Json *clips = json_get(request->args, "clips");
+   for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
+      e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
+      const Json *spans = json_get(item, "spans");
+      for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
+   }
    int code = avformat_alloc_output_context2(&e->output, NULL, json_string(request->args, "format"), output);
    if (code < 0) fail_av(e, code, "Could not create the export");
    if (!e->error[0]) {
@@ -1207,11 +1266,6 @@ void op_export(Request *request) {
             write_packet(e, picture, e->map[i], stream->time_base);
             av_packet_free(&picture);
          }
-      }
-      for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
-         e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
-         const Json *spans = json_get(item, "spans");
-         for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
       }
    }
    int64_t offset = 0;
@@ -1258,7 +1312,8 @@ void op_export(Request *request) {
    av_packet_free(&e->packet);
    av_frame_free(&e->frame);
    free(e->parameter_sets);
-   if (request_cancelled(request)) send_error(request, "Cancelled");
+   if (e->answered) (void)0;
+   else if (request_cancelled(request)) send_error(request, "Cancelled");
    else if (e->error[0]) send_error(request, "%s", e->error);
    else {
       Str json;
