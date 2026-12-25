@@ -9,6 +9,12 @@ import type { SourceSpec } from "./random-cuts/source.ts";
 /** Exports that `bun run test:random` once found broken. Each names only what it takes to break. */
 const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips"> }[] = [
    { name: "A clip of a single frame", cut: { clips: [{ first: 40, last: 41, nudge: 0 }] } },
+   { name: "The name of an MP4 audio track", source: { audio: [{ codec: "aac", late: 0, early: 0 }] }, cut: { clips: [{ first: 30, last: 60, nudge: 0 }] } },
+   {
+      name: "The name of an MP4 audio track in MKV",
+      source: { audio: [{ codec: "aac", late: 0, early: 0 }] },
+      cut: { clips: [{ first: 30, last: 60, nudge: 0 }], container: ".mkv" },
+   },
 ];
 
 const plain: SourceSpec = {

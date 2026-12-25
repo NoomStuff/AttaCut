@@ -505,6 +505,12 @@ static AVStream *copy_stream(Export *e, int index) {
       stream->codecpar->sample_aspect_ratio = stream->sample_aspect_ratio;
    }
    av_dict_copy(&stream->metadata, source->metadata, 0);
+   /* MP4 tracks have a name, which muxers only write from a title. */
+   const AVDictionaryEntry *name = av_dict_get(source->metadata, "name", NULL, 0);
+   if (name && !av_dict_get(source->metadata, "title", NULL, 0)) {
+      av_dict_set(&stream->metadata, "title", name->value, 0);
+      av_dict_set(&stream->metadata, "name", NULL, 0);
+   }
    if (e->matroska) av_dict_set(&stream->metadata, "DURATION", NULL, 0);
    e->map[index] = stream->index;
    return stream;
