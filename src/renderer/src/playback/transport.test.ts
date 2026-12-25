@@ -16,6 +16,7 @@ function fakePlayer(readyState: number) {
       seeking: false,
       paused: true,
       currentTime: 0,
+      frameTime: 0,
       play: vi.fn(async () => {}),
       pause: vi.fn(),
       load: vi.fn(async () => {}),
@@ -76,5 +77,36 @@ it("starts a requested play at the target without waiting for an exact frame loo
    } finally {
       detach();
       vi.unstubAllGlobals();
+   }
+});
+
+it("seeks by time while a long recording's frames are still being listed, and edits at the frame it shows", async () => {
+   vi.useFakeTimers();
+   vi.stubGlobal("cancelAnimationFrame", vi.fn());
+   vi.stubGlobal("requestAnimationFrame", (frame: () => void) => setTimeout(frame, 16));
+   const video = fakePlayer(2);
+   const seeker = new PlaybackSeeker(new PlaybackClock());
+   const detach = seeker.attach(video as unknown as VideoPlayer);
+   try {
+      let list!: () => void;
+      const listed = new Promise<void>((resolve) => (list = resolve));
+      seeker.configure((time) => listed.then(() => Math.round(time)));
+      for (const time of [6.4, 9.7]) {
+         seeker.seek(time);
+         await vi.advanceTimersByTimeAsync(1000);
+         expect(video.currentTime).toBe(time);
+         video.frameTime = Math.floor(time);
+         video.dispatchEvent(new Event("seeked"));
+         await vi.advanceTimersByTimeAsync(1000);
+         expect(seeker.getWaiting()).toBe(false);
+         expect(await seeker.captureTime()).toBe(Math.floor(time));
+      }
+      list();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(video.currentTime).toBe(9.7);
+   } finally {
+      detach();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
    }
 });

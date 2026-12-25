@@ -28,7 +28,7 @@ import type { Commands } from "./commands";
 import type { EditorSession } from "./useEditorSession";
 import type { EditorInteraction } from "./useEditorInteraction";
 import { errorText } from "../lib/errors";
-import { frameTime } from "../lib/frames";
+import { neighborTime } from "../lib/frames";
 import { clamp, formatTime } from "../../../shared/time";
 import { holdMs, minimumSkip } from "../playback/feedback";
 
@@ -152,7 +152,7 @@ export function useEditorCommands({
       const current = source!;
       const id = current.id;
       const from = clock.currentFrame(video, seeker.pending);
-      void frameTime(current, from, direction)
+      void neighborTime(current, from, direction, frameStep)
          .then((target) => {
             if (sequence === frameSequence.current && sourceRef.current?.id === id) seek(target, false, true, "start", target + frameStep / 2);
          })

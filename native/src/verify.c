@@ -260,7 +260,10 @@ void op_hash(Request *request) {
    const Json *range = json_get(args, "range");
    double from = json_number(range, "start", -INFINITY), to = json_number(range, "end", INFINITY);
    double origin = format->start_time == AV_NOPTS_VALUE ? 0 : (double)format->start_time / AV_TIME_BASE;
-   if (isfinite(from) && from > 0) avformat_seek_file(format, -1, INT64_MIN, (int64_t)((origin + from) * AV_TIME_BASE), (int64_t)((origin + from) * AV_TIME_BASE), 0);
+   if (isfinite(from) && from > 0) {
+      int64_t target = (int64_t)((origin + from) * AV_TIME_BASE);
+      if (!seek_by_picture(format, target)) avformat_seek_file(format, -1, INT64_MIN, target, target, 0);
+   }
    AVPacket *packet = av_packet_alloc();
    int code;
    int past = 0;

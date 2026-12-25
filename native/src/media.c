@@ -101,6 +101,14 @@ bool seek_start(AVFormatContext *format, int index) {
    return av_seek_frame(format, -1, 0, AVSEEK_FLAG_BYTE) >= 0;
 }
 
+bool seek_by_picture(AVFormatContext *format, int64_t time) {
+   int video = primary_video_index(format);
+   if (video < 0 || !strstr(format->iformat->name, "matroska")) return false;
+   const AVStream *stream = format->streams[video];
+   int64_t target = av_rescale_q(time - AV_TIME_BASE, AV_TIME_BASE_Q, stream->time_base);
+   return target > known_time(stream->start_time) && av_seek_frame(format, video, target, AVSEEK_FLAG_BACKWARD) >= 0;
+}
+
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error) {
    const AVCodec *codec = avcodec_find_decoder(stream->codecpar->codec_id);
    if (!codec) {
