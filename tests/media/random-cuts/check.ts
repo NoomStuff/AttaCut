@@ -420,7 +420,16 @@ async function compareSubtitles(reference: Reference, output: string, clips: Cli
    // An MP4 edit list can hide captions, which ffmpeg shows anyway. Captions without text only fill the gaps.
    const stream = ofType(reference.details, "subtitle")[0]!.index;
    const packets = reference.packets.filter((packet) => packet.stream === stream && packet.hash !== noText);
-   const original = written.filter((_, index) => packets.length !== written.length || !packets[index]!.silent);
+   const original =
+      packets.length === written.length
+         ? written
+              .map((cue, index) => ({
+                 text: cue.text,
+                 start: packets[index]!.pts + reference.origin,
+                 end: packets[index]!.pts + packets[index]!.duration + reference.origin,
+              }))
+              .filter((_, index) => !packets[index]!.silent)
+         : written;
    const expected = clips.flatMap((clip) =>
       original
          .map((cue) => ({ text: cue.text, start: Math.max(clip.start, cue.start - reference.origin), end: Math.min(clip.end, cue.end - reference.origin) }))
