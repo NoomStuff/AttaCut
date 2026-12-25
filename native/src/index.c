@@ -262,12 +262,13 @@ static bool build_index(Request *request, SourceIndex *index) {
    AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
    int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
    bool mov = strstr(name, "mov") || strstr(name, "mp4"), matroska = strstr(name, "matroska") != NULL;
-   if (!(mov && read_moov(index->path, index->size, &index->frames, &index->lead)) &&
-       !(matroska && mkv_frames(index->path, video_ordinal(format, index->stream), video->codecpar->video_delay, frame_duration, &index->frames))) {
+   if (!(mov && read_moov(index->path, index->size, &index->frames, &index->lead))) {
       table_free(&index->frames);
       table_free(&index->lead);
       index->scanned = true;
-      if (!read_stored(json_string(request->args, "stored"), &index->frames)) {
+      if (!read_stored(json_string(request->args, "stored"), &index->frames) &&
+          !(matroska && mkv_frames(index->path, video_ordinal(format, index->stream), video->codecpar->video_delay, frame_duration, &index->frames))) {
+         table_free(&index->frames);
          lower_thread_priority();
          scan_packets(request, format, index->stream, &index->frames);
       }

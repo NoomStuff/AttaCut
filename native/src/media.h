@@ -74,7 +74,7 @@ typedef struct SourceIndex {
    PacketTable lead;
    /** Built. Until then the entry only stops other requests from starting the same work. */
    bool ready;
-   /** Read packet by packet, so the client keeps the table for the next time. */
+   /** Read from one end of the file to the other, so the client keeps the table for the next time. */
    bool scanned;
    int users;
    struct SourceIndex *next;
