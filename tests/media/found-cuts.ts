@@ -131,6 +131,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       },
       cut: { clips: [{ first: 11, last: 12, nudge: 0 }] },
    },
+   {
+      name: "AC-3 from an MPEG program stream into MOV",
+      source: { codec: "mpeg2video", container: ".mpg", frames: 149, gop: 48, audio: [{ codec: "ac3", late: 0, early: 0 }] },
+      cut: { clips: [{ first: 76, last: 77, nudge: 0 }], container: ".mov" },
+   },
 ];
 
 const plain: SourceSpec = {

@@ -176,6 +176,7 @@ struct Export {
    int videos_out[8];
    int video_count;
    int map[256];
+   int64_t next_audio[256];
    bool mp4;
    bool matroska;
    bool drop_timecode;
@@ -210,7 +211,16 @@ static bool write_packet(Export *e, AVPacket *packet, int output, AVRational bas
    }
    packet->stream_index = output;
    packet->pos = -1;
-   av_packet_rescale_ts(packet, base, e->output->streams[output]->time_base);
+   const AVStream *stream = e->output->streams[output];
+   av_packet_rescale_ts(packet, base, stream->time_base);
+   if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && output < 256) {
+      /* MPEG program streams can give two sound packets one time, which MP4 does not take. */
+      if (packet->dts != AV_NOPTS_VALUE && packet->dts < e->next_audio[output]) {
+         packet->pts += e->next_audio[output] - packet->dts;
+         packet->dts = e->next_audio[output];
+      }
+      e->next_audio[output] = packet->dts + 1;
+   }
    int code = av_interleaved_write_frame(e->output, packet);
    if (code < 0) {
       fail_av(e, code, "Could not write the export");
@@ -1266,7 +1276,10 @@ void op_export(Request *request) {
    Export *e = calloc(1, sizeof *e);
    e->request = request;
    e->args = request->args;
-   for (int i = 0; i < 256; i++) e->map[i] = -1;
+   for (int i = 0; i < 256; i++) {
+      e->map[i] = -1;
+      e->next_audio[i] = INT64_MIN;
+   }
    e->input = open_source(request, path);
    if (!e->input) {
       free(e);
