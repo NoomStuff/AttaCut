@@ -329,6 +329,9 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       }
       const source = reference.packets.filter((packet) => packet.stream === stream.index);
       const copies = written.filter((packet) => packet.stream === result.index);
+      // MP4 mutes the packet or two it keeps from before the cut, and Opus always needs a few milliseconds to start.
+      const muted = Number(result["start_time"]) - (copies[0]?.pts ?? 0);
+      if (!expected.mp4 && stream.codec_name !== "opus" && muted > slack) add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
       const places = new Map<string, number[]>();
       for (const copy of copies) places.set(copy.hash, [...(places.get(copy.hash) ?? []), copy.pts]);
       const allowed = new Map<string, number[]>();

@@ -152,6 +152,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "hevc", frames: 151, gop: 12, bframes: 8, openGop: true },
       cut: { clips: [{ first: 12, last: 14, nudge: 0 }] },
    },
+   {
+      name: "Sound of a trimmed MOV into MKV",
+      source: { container: ".mov", frames: 102, gop: 48, audio: [{ codec: "aac", late: 0, early: 0 }], trim: 0.241 },
+      cut: { clips: [{ first: 59, last: 67, nudge: 0 }], container: ".mkv" },
+   },
 ];
 
 const plain: SourceSpec = {
