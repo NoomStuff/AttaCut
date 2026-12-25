@@ -45,6 +45,7 @@ interface IpcResponses {
    "export:check-destinations": Result<"checkExportDestinations">;
    "export:analyze": Result<"analyzeExport">;
    "export:cancel-analysis": void;
+   "export:prepare": void;
    "export:start": Result<"startExport">;
    "export:cancel": void;
    "export:retry": Result<"retryExport">;

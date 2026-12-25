@@ -65,6 +65,7 @@ export const ipcRequestSchemas = {
    "export:check-destinations": planRequestSchema,
    "export:analyze": analyzeRequestSchema,
    "export:cancel-analysis": z.void(),
+   "export:prepare": planRequestSchema.nullable(),
    "export:start": z.object({ id: z.string(), approval: exportApprovalSchema.optional() }),
    "export:cancel": z.void(),
    "export:retry": z.string(),

@@ -416,6 +416,10 @@ export function registerIpc({
       recordAssessment(request.sourceId, result);
       return result;
    });
+   handle("export:prepare", (request) => {
+      if (request) return exportsService.prepare(getSource(request.sourceId), request);
+      exportsService.discardEarly();
+   });
    handle("export:start", (request) => exportsService.start(request.id, request.approval));
    handle("export:cancel", () => exportsService.cancel());
    handle("export:retry", (value) => exportsService.retry(value));
