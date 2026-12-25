@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import { audioStreams, primaryVideo, secondsAt } from "../../shared/types";
 import type { MediaStream } from "../../shared/types";
 import type { ProbedSource } from "./probe.ts";
-import { doubles, frameIndex, probeFile, readPath } from "./probe.ts";
+import { doubles, frameIndex, framesEnd, probeFile, readPath } from "./probe.ts";
 import type { MediaCore } from "./core.ts";
 import type { CutAnalysis, CutOptions } from "./cut.ts";
 import { keepsStream } from "./cut.ts";
@@ -112,9 +112,44 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const frameDuration = Math.max(0, ...cuts.map((cut) => secondsAt(source.clock, cut.frameDuration ?? 0)));
    const packetDuration = Math.max(0, ...expected.filter((stream) => stream.type === "audio").map((stream) => audioPacketDuration(stream, copiedAudio)));
    const tolerance = Math.max(frameDuration * 2, packetDuration * 2) + 0.002;
-   if (cuts.every((cut) => cut.execution === "trim") && Math.abs(actual.duration - duration) > tolerance)
+   const longer = actual.duration - duration;
+   if (
+      cuts.every((cut) => cut.execution === "trim") &&
+      (longer > tolerance ||
+         (longer < -tolerance &&
+            !(await runsOut(
+               core,
+               source,
+               cuts,
+               expected.filter((stream) => stream.type === "audio"),
+               actual,
+               tolerance,
+               signal
+            ))))
+   )
       throw new Error("The exported duration does not match the selected clips. No output was published.");
    if (cuts.every((cut) => cut.frameCount !== undefined)) await verifyTiming(core, source, cuts, actual, signal);
+}
+
+/** Whether an export is shorter only because its source claims to run on after its last frame and sound. */
+async function runsOut(
+   core: MediaCore,
+   source: ProbedSource,
+   cuts: CutAnalysis[],
+   tracks: MediaStream[],
+   actual: ProbedSource,
+   tolerance: number,
+   signal?: AbortSignal
+): Promise<boolean> {
+   const { frames } = await frameIndex(source, signal);
+   const { clip, range } = cuts.at(-1)!;
+   if (range.end < framesEnd(source, frames)) return false;
+   const missing = cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0) - actual.duration;
+   const lastFrame = secondsAt(source.clock, frames[frames.length - 1]!);
+   if (clip.end - missing + tolerance < lastFrame) return false;
+   const tail = [{ ...cuts.at(-1)!, clip: { ...clip, start: clip.end - missing + tolerance } }];
+   const quiet = quietTracks(core, source, tail, signal);
+   return (await Promise.all(tracks.map((stream) => quiet(stream)))).every(Boolean);
 }
 
 /** Where a track that starts at `time` in the source starts in clips played back to back. */

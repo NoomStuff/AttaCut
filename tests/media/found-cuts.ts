@@ -171,6 +171,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       refused:
          "This video's clips can't be joined without re-encoding. Export them as separate clips or turn off Force lossless export. No output was published.",
    },
+   {
+      name: "A clip to the end of a file that claims to run on after its last frame",
+      source: { codec: "h264", rate: "24", frames: 62, gop: 12, bframes: 5, openGop: true, fragmented: true, trim: 0.904 },
+      cut: { clips: [{ first: 49, last: 50, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
