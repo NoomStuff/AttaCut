@@ -17,11 +17,10 @@ on:
 permissions:
    contents: read
 
-# A newer main commit supersedes the older run, which could never publish anyway.
-# Publication is safe to interrupt: the release stays a private draft until done.
+# A push to main waits for the running build instead of cancelling it. When several pushes
+# wait, GitHub keeps only the newest. One main build at a time also means one publisher.
 concurrency:
    group: release-${{ github.event_name == 'workflow_dispatch' && (inputs.verify_candidate || inputs.candidate_sha != '') && github.run_id || 'main' }}
-   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
    prepare:

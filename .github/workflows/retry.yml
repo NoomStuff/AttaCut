@@ -1,0 +1,57 @@
+name: Retry jobs without a machine
+
+# GitHub drops a job when no machine is free for 15 minutes, whatever its timeout-minutes.
+# This starts those jobs again. A run where any job really ran and failed stays red.
+on:
+   workflow_run:
+      workflows: [Checks, Release]
+      types: [completed]
+
+permissions: {}
+
+jobs:
+   retry:
+      name: Retry
+      if: github.event.workflow_run.conclusion == 'failure'
+      runs-on: ubuntu-latest
+      timeout-minutes: 5
+      permissions:
+         actions: write
+         checks: read
+         contents: read
+         statuses: write
+      steps:
+         - uses: actions/github-script@v9
+           with:
+              retries: 3
+              script: |
+                 const maxAttempts = 12;
+                 const run = context.payload.workflow_run;
+                 const { owner, repo } = context.repo;
+                 const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, { owner, repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100 });
+                 // The Check gate only repeats the results of the other jobs.
+                 const failed = jobs.filter((job) => !['success', 'skipped'].includes(job.conclusion) && job.name.toLowerCase() !== 'check');
+                 if (!failed.length) return core.info('Only the gate failed. Nothing to retry.');
+                 for (const job of failed) {
+                   const annotations = job.runner_id || job.steps?.length ? [] : await github.paginate(github.rest.checks.listAnnotations, { owner, repo, check_run_id: job.id });
+                   if (!annotations.some(({ message }) => message?.includes('was not acquired by Runner'))) return core.info(`${job.name} did not fail for want of a machine. Not retrying.`);
+                 }
+                 // Restarting an older commit could cancel or hold up the build of a newer one.
+                 let tip;
+                 try {
+                   const [headOwner, headRepo] = (run.head_repository?.full_name ?? '/').split('/');
+                   tip = (await github.rest.git.getRef({ owner: headOwner, repo: headRepo, ref: `heads/${run.head_branch}` })).data.object.sha;
+                 } catch (error) { if (error.status !== 404) throw error; }
+                 if (tip !== run.head_sha) return core.info(`${run.head_sha.slice(0, 7)} is no longer the newest commit on ${run.head_branch}. Not retrying.`);
+                 const retry = run.run_attempt < maxAttempts;
+                 if (retry) await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+                 const names = failed.map((job) => job.name).join(', ');
+                 core.notice(`${retry ? 'Restarted' : `Gave up after ${maxAttempts} attempts on`} ${names}: GitHub had no machine free. ${run.html_url}`);
+                 const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { owner, repo, ref: run.head_sha, per_page: 100 });
+                 const candidate = statuses.find((status) => status.context === 'Release candidate');
+                 if (candidate?.state === 'failure' && candidate.target_url === run.html_url)
+                   await github.rest.repos.createCommitStatus({
+                     owner, repo, sha: run.head_sha, context: candidate.context, target_url: candidate.target_url,
+                     state: retry ? 'pending' : 'failure',
+                     description: retry ? `Waiting for a free machine, attempt ${run.run_attempt + 1} of ${maxAttempts}` : 'GitHub had no machine free. Rerun the failed jobs',
+                   });

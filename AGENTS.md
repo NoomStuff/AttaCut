@@ -30,6 +30,8 @@ Re-encoding a small section near a boundary is acceptable when needed for accura
 
 Every push to main builds and verifies all five targets as a private candidate. To release, push the changes first, wait for that commit's `Release candidate` status to pass, then run `bun run release <major|minor|patch>`.
 
+Merging while main is building is safe: the next build waits for the running one. Jobs that never got a machine from GitHub restart by themselves, so don't rerun those by hand while the status is pending.
+
 Always run `bun run format` and `bun run verify` after a turn with many file edits. For changes to export, playback, packaging, or release workflows, run `bun run verify:release` too. Fix local failures before pushing, then fix isolated check failures before publication.
 
 After a version bump, watch the release through completion on all five targets. If an unpublished release fails, rerun the failed jobs or fix and retry the same version. The release workflow publishes automatically after every required check passes.
