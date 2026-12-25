@@ -175,9 +175,10 @@ export async function checkExport(
       measured.worst = Math.min(measured.worst, quality);
       const name = `Output frame ${index} (source frame ${want.picture})`;
       if (quality < lowestQuality) add("quality", `${name} matches its source frame at only ${quality.toFixed(1)} dB.`);
+      // Neighbours in a still scene match about as well, so only a clear lead counts.
       for (const other of [want.picture - 1, want.picture + 1]) {
          if (!pictures[other] || pictures[other].hash === pictures[want.picture]!.hash) continue;
-         if (psnr(picture, await readPicture(reference.raw, other, size), video.pix_fmt!) > quality) add("order", `${name} shows source frame ${other}.`);
+         if (psnr(picture, await readPicture(reference.raw, other, size), video.pix_fmt!) > quality + 1) add("order", `${name} shows source frame ${other}.`);
       }
    });
    measured.frames = decoded.pictures.length;
