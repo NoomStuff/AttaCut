@@ -19,7 +19,7 @@ import { IpcEvents } from "../shared/ipc.ts";
 import { installMenu } from "./menu.ts";
 import { RecentFiles } from "./recent.ts";
 import { Thumbnails } from "./thumbnails.ts";
-import { windowIcon, registerWindowsIdentity, isPackagedApp } from "./identity.ts";
+import { windowIcon, modelId, registerWindowsIdentity, isPackagedApp } from "./identity.ts";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash.ts";
 import { registerIpc } from "./ipc.ts";
 import { fileArgument } from "./launch-file";
@@ -70,7 +70,7 @@ app.on("open-file", (event, path) => {
 });
 app.setName("AttaCut");
 if (process.platform === "linux") app.setDesktopName("attacut.desktop");
-if (process.platform === "win32") app.setAppUserModelId("dev.attacut.app");
+if (process.platform === "win32") app.setAppUserModelId(modelId());
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
 if (process.platform === "win32") {
    // Independent Windows video overlays can keep stale geometry after fullscreen or occlusion
@@ -162,7 +162,7 @@ async function start(): Promise<void> {
    if (process.platform === "win32" && icon) {
       // Taskbar relaunches must show the splash too, so they go through the launcher.
       window.setAppDetails({
-         appId: "dev.attacut.app",
+         appId: modelId(),
          appIconPath: icon,
          appIconIndex: 0,
          relaunchDisplayName: "AttaCut",
