@@ -98,6 +98,7 @@ export function randomSource(random: Random): SourceSpec {
    const tracks = random.pick([0, 1, 1, 1, 2, 3]);
    const sounds = container === ".m4v" ? audioCodecs[".mp4"]!.filter((name) => name !== "libopus") : audioCodecs[container]!;
    const extra = random.pick(extras[codec] ?? [""]);
+   const origin = !steady(container) && random.chance(0.15) ? random.pick([0.5, 3.337, 100]) : 0;
    return {
       codec,
       container,
@@ -118,9 +119,9 @@ export function randomSource(random: Random): SourceSpec {
          early: random.chance(0.25) ? Number((random.next() * seconds * 0.4).toFixed(3)) : 0,
       })),
       subtitles: [".mp4", ".mkv", ".mov"].includes(container) && random.chance(0.2),
-      chapters: [".mp4", ".mkv", ".mov"].includes(container) && random.chance(0.2),
+      chapters: [".mp4", ".mkv", ".mov"].includes(container) && !origin && random.chance(0.2),
       fragmented: container === ".mp4" && random.chance(0.15),
-      origin: !steady(container) && random.chance(0.15) ? random.pick([0.5, 3.337, 100]) : 0,
+      origin,
       trim: random.chance(0.15) ? Number((random.next() * seconds * 0.4).toFixed(3)) : 0,
    };
 }

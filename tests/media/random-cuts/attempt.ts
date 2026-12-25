@@ -111,7 +111,7 @@ function selectedRanges(clips: Range[], planned: Range[], { combined, lossless }
    if (lossless)
       return planned.map((range, index) => {
          const until = planned[index + 1]?.start ?? Infinity;
-         const inside = clips.filter((clip) => clip.end > range.start && clip.start < until);
+         const inside = clips.filter((clip) => clip.end > range.start + 0.001 && clip.start < until - 0.001);
          return { start: inside[0]!.start, end: inside.at(-1)!.end };
       });
    const joined: Range[] = [];

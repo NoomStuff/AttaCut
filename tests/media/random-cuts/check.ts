@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, open, rm } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { runMedia } from "../../media-cli.ts";
@@ -93,6 +93,10 @@ export async function readReference(path: string, folder: string, hardware: bool
       },
    };
 }
+async function sameFile(one: string, other: string): Promise<boolean> {
+   const [first, second] = await Promise.all([stat(one), stat(other)]);
+   return first.size === second.size && (await readFile(one)).equals(await readFile(other));
+}
 async function wholeHash(raw: FileHandle, decoded: Decoded): Promise<string> {
    const hash = createHash("md5");
    for (let index = 0; index < decoded.pictures.length; index++) hash.update(await readPicture(raw, index, decoded.frameSize));
@@ -141,6 +145,9 @@ export async function checkExport(
       if (expected.lossless ? first > wanted.first || last < wanted.last : first !== wanted.first || last !== wanted.last)
          add("plan", `Frames ${wanted.first} to ${wanted.last} were selected, the app planned ${first} to ${last}.`);
    }
+
+   if (ranges.length === 1 && ranges[0]!.first === 0 && ranges[0]!.last === pictures.length && (await sameFile(reference.path, output)))
+      return { faults, measured };
 
    const tolerance = tick(reference.video) + tick(video) + 1e-5;
    const wanted: { picture: number; time: number; clip: number }[] = [];
@@ -266,6 +273,8 @@ function compareTracks(reference: Reference, info: Details, expected: Expectatio
             if (field === "color_range" && value === "tv" && result[field] === undefined) continue;
             if (field === "field_order" && value === "progressive" && reference.details.format.format_name !== info.format.format_name) continue;
             if (field === "sample_aspect_ratio" && value === "1:1" && result[field] === undefined) continue;
+            // MP4 has one name for MP2 and MP3.
+            if (field === "codec_name" && value === "mp2" && expected.mp4 && result[field] === "mp3") continue;
             if (String(result[field]) !== String(value))
                add(`track ${field}`, `${type} ${index + 1} has ${field} ${String(result[field])} instead of ${String(value)}.`);
          }
@@ -288,12 +297,14 @@ function compareTracks(reference: Reference, info: Details, expected: Expectatio
 function keptAudio(reference: Reference, expected: Expectation, stored: number): Stream[] {
    const kept = ofType(reference.details, "audio").filter((stream) => !expected.audioTracks || expected.audioTracks.includes(stream.index));
    if (kept.length <= stored || !expected.mp4) return kept;
-   const plays = (stream: Stream) =>
-      reference.packets.some(
-         (packet) =>
-            packet.stream === stream.index &&
-            expected.planned.some((clip) => packet.pts < clip.end - 0.002 && packet.pts + packet.duration > clip.start + 0.002)
+   const plays = (stream: Stream) => {
+      const list = reference.packets.filter((packet) => packet.stream === stream.index);
+      // A fragmented MP4 stretches the packet before a gap, but it does not play any longer.
+      const longest = list.map((packet) => packet.duration).sort((a, b) => a - b)[list.length >> 1] ?? 0;
+      return list.some((packet) =>
+         expected.planned.some((clip) => packet.pts < clip.end - 0.002 && packet.pts + Math.min(packet.duration, longest) > clip.start + 0.002)
       );
+   };
    return kept.filter(plays);
 }
 
