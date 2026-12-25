@@ -1,5 +1,6 @@
 import type { PlaybackClock } from "./clock";
 import type { VideoPlayer } from "./player";
+import { frameLookupMs } from "../lib/frames";
 
 /** Let each decode finish instead of starving it with repeated currentTime writes. */
 export class PlaybackSeeker {
@@ -9,7 +10,10 @@ export class PlaybackSeeker {
    private scheduled = 0;
    private frameDeadline: ReturnType<typeof setTimeout> | undefined;
    private revision = 0;
-   private lifetime = 0;
+   private attempt = 0;
+   private lookupDeadline: ReturnType<typeof setTimeout> | undefined;
+   /** A seek that went by time. The frame it shows becomes the playhead's, so an edit made there uses what is on screen. */
+   private byTime: number | null = null;
    private resolving = false;
    private resolveTime: ((time: number, direction?: -1 | 0 | 1) => Promise<number>) | null = null;
    private waitingForFrame = false;
@@ -44,12 +48,17 @@ export class PlaybackSeeker {
       clearTimeout(this.frameDeadline);
       this.scheduled = 0;
       this.clock.clearFrames();
-      this.lifetime++;
       this.revision++;
-      this.resolving = false;
+      this.stopResolving();
       this.requested = null;
       this.resolveTime = resolveTime;
       this.setWaiting(false);
+   }
+   private stopResolving(): void {
+      this.attempt++;
+      this.resolving = false;
+      this.byTime = null;
+      clearTimeout(this.lookupDeadline);
    }
    private readonly clock: PlaybackClock;
    private readonly onPause: () => void;
@@ -70,6 +79,8 @@ export class PlaybackSeeker {
    attach(video: VideoPlayer): () => void {
       this.video = video;
       const complete = () => {
+         if (this.byTime !== null) this.clock.resolveFrame(this.byTime, video.frameTime);
+         this.byTime = null;
          this.bumpProgress();
          cancelAnimationFrame(this.scheduled);
          clearTimeout(this.frameDeadline);
@@ -99,9 +110,8 @@ export class PlaybackSeeker {
          this.scheduled = 0;
          this.requested = null;
          this.video = null;
-         this.lifetime++;
          this.revision++;
-         this.resolving = false;
+         this.stopResolving();
          this.setWaiting(false);
       };
    }
@@ -124,7 +134,6 @@ export class PlaybackSeeker {
       const direction = this.requestedDirection;
       this.requested = null;
       const revision = this.revision;
-      const lifetime = this.lifetime;
       // Playback moves on from the target at once, so an exact frame lookup would only delay it.
       if (!this.resolveTime || !video.paused || this.playRequested()) {
          this.clock.resolveFrame(time, time);
@@ -132,24 +141,33 @@ export class PlaybackSeeker {
          this.finishIfReady();
          return;
       }
+      this.stopResolving();
       this.resolving = true;
+      const attempt = this.attempt;
+      const current = () => revision === this.revision && this.video === video;
+      const finish = () => {
+         if (attempt !== this.attempt) return;
+         this.stopResolving();
+         this.bumpProgress();
+         this.flush();
+         this.finishIfReady();
+      };
+      this.lookupDeadline = setTimeout(() => {
+         finish();
+         if (!current() || video.currentTime === time) return;
+         this.byTime = time;
+         video.currentTime = time;
+      }, frameLookupMs);
       void this.resolveTime(time, direction)
          .then((resolved) => {
-            if (revision !== this.revision || this.video !== video) return;
+            if (!current() || attempt !== this.attempt) return;
             this.clock.resolveFrame(time, resolved);
             if (video.currentTime !== resolved) video.currentTime = resolved;
          })
          .catch(() => {
             // Keep immediate navigation usable if optional timestamp analysis fails.
-            if (revision === this.revision && this.video === video) video.currentTime = time;
+            if (current() && attempt === this.attempt) video.currentTime = time;
          })
-         .finally(() => {
-            // A replaced source may already have its own resolve in flight.
-            if (lifetime !== this.lifetime) return;
-            this.resolving = false;
-            this.bumpProgress();
-            this.flush();
-            this.finishIfReady();
-         });
+         .finally(finish);
    }
 }
