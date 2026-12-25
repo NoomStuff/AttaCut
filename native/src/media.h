@@ -24,6 +24,12 @@ int primary_video_index(const AVFormatContext *format);
 void read_only(AVFormatContext *format, int index);
 /** Seeks so the next packet read is the stream's first. Returns true when it rewound by bytes. */
 bool seek_start(AVFormatContext *format, int index);
+/**
+ * Seeks sound in Matroska to a keyframe at least a second before `time` (in AV_TIME_BASE units), which covers sound stored
+ * ahead of its pictures. Matroska lists only pictures as seek points, so a seek by sound reads the file up to its target.
+ * False where that doesn't apply: seek the normal way.
+ */
+bool seek_by_picture(AVFormatContext *format, int64_t time);
 /** Opens a decoder for a stream. `threads` 0 lets libav choose. */
 AVCodecContext *open_decoder(const AVStream *stream, int threads, int *error);
 /** Steps through the NAL units of a start-code stream from `*at`, leaving out their start codes and zero padding. */

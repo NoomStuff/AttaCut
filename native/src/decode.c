@@ -46,8 +46,11 @@ void reader_close(FrameReader *reader) {
 }
 
 void reader_seek(FrameReader *reader, int64_t pts) {
-   int64_t start = known_time(reader->stream->start_time);
-   if (pts <= start || av_seek_frame(reader->format, reader->index, pts, AVSEEK_FLAG_BACKWARD) < 0) seek_start(reader->format, reader->index);
+   const AVStream *stream = reader->stream;
+   bool sound = stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
+   if (!(sound && seek_by_picture(reader->format, av_rescale_q(pts, stream->time_base, AV_TIME_BASE_Q))) &&
+       (pts <= known_time(stream->start_time) || av_seek_frame(reader->format, reader->index, pts, AVSEEK_FLAG_BACKWARD) < 0))
+      seek_start(reader->format, reader->index);
    avcodec_flush_buffers(reader->decoder);
    reader->draining = false;
    reader->finished = false;
@@ -320,7 +323,7 @@ bool audio_mix_open(AudioMix *mix, Request *request, const char *path, const int
    if (seconds > 0) {
       /* atrim drops the preroll; without it the first frame after the seek decodes without its predecessor. */
       int64_t target = mix->origin + (int64_t)(seconds * AV_TIME_BASE) - AUDIO_PREROLL_MS * 1000;
-      avformat_seek_file(mix->format, -1, INT64_MIN, target, target, 0);
+      if (!seek_by_picture(mix->format, target)) avformat_seek_file(mix->format, -1, INT64_MIN, target, target, 0);
    }
    return true;
 }
