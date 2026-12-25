@@ -157,6 +157,20 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mov", frames: 102, gop: 48, audio: [{ codec: "aac", late: 0, early: 0 }], trim: 0.241 },
       cut: { clips: [{ first: 59, last: 67, nudge: 0 }], container: ".mkv" },
    },
+   {
+      name: "A lossless join onto an open keyframe is refused",
+      source: { container: ".mts", frames: 240, gop: 250, bframes: 3, openGop: true, forced: [136] },
+      cut: {
+         clips: [
+            { first: 73, last: 74, nudge: 0 },
+            { first: 136, last: 137, nudge: 0 },
+         ],
+         combined: true,
+         lossless: true,
+      },
+      refused:
+         "This video's clips can't be joined without re-encoding. Export them as separate clips or turn off Force lossless export. No output was published.",
+   },
 ];
 
 const plain: SourceSpec = {

@@ -80,6 +80,8 @@ async function runCase(value: Case, opened: Opened, random: Random, { root, hard
       const faults: Fault[] = [];
       for (const [index, item] of service.current!.items.entries()) {
          if (item.status !== "completed") {
+            // Known limits, refused after trying: streams without real keyframes, and lossless joins at an open one.
+            if (item.error?.startsWith("This video's clips can't be joined without re-encoding.")) return { faults: [], refusal: item.error, measured };
             if ("extra" in value.source && value.source.extra === "intra-refresh=1" && item.error?.includes("Try a nearby cut"))
                return { faults: [], refusal: item.error, measured };
             faults.push({

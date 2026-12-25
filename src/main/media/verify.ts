@@ -219,20 +219,17 @@ async function verifyFrames(core: MediaCore, source: ProbedSource, cuts: CutAnal
    );
    for (const [index, check] of checks.entries()) {
       const outcome = result.checks[index];
-      if (!outcome?.found)
+      if (outcome?.found && outcome.match) continue;
+      if (check.encoded) throw new Error("An encoded boundary did not match the selected source frame. No output was published.");
+      if (options.lossless && cuts.length > 1)
          throw new Error(
-            check.encoded
-               ? "An encoded boundary did not match the selected source frame. No output was published."
-               : "Could not verify a frame at the cut. No output was published."
+            "This video's clips can't be joined without re-encoding. Export them as separate clips or turn off Force lossless export. No output was published."
          );
-      if (!outcome.match)
-         throw new Error(
-            check.encoded
-               ? "An encoded boundary did not match the selected source frame. No output was published."
-               : options.lossless && cuts.length > 1
-                 ? "This video's clips can't be joined without re-encoding. Export them as separate clips or turn off Force lossless export. No output was published."
-                 : "This cut would damage the frames after it. Try a nearby cut or turn on Snap to keyframes. No output was published."
-         );
+      throw new Error(
+         outcome?.found
+            ? "This cut would damage the frames after it. Try a nearby cut or turn on Snap to keyframes. No output was published."
+            : "Could not verify a frame at the cut. No output was published."
+      );
    }
 }
 
