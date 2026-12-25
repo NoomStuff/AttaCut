@@ -312,7 +312,7 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
    const of = (type: string) => source.streams.filter((stream) => stream.type === type && kept(stream));
    const whole = cuts.length === 1 && cuts[0]!.execution !== "trim";
    const converting = whole ? extension !== source.extension.toLowerCase() : true;
-   const flags = isMp4Container(extension) ? movFlags(source.formatTags, converting) : "";
+   const flags = isMp4Container(extension) ? movFlags(source.formatTags, source.extension, converting) : "";
    const origin = source.clock.origin;
    const tag = videoTag(video, extension, converting);
    return {

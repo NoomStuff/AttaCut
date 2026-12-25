@@ -181,6 +181,7 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { audio: [{ codec: "libopus", late: 0, early: 0 }], trim: 0.645 },
       cut: { clips: [{ first: 10, last: 40, nudge: 0 }], container: ".mkv" },
    },
+   { name: "A tag of the app that made the file", source: { appTag: true }, cut: { clips: [{ first: 10, last: 40, nudge: 0 }] } },
 ];
 
 const plain: SourceSpec = {

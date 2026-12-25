@@ -32,6 +32,8 @@ export interface SourceSpec {
    subtitles: boolean;
    chapters: boolean;
    fragmented: boolean;
+   /** A tag of the app that made the file, which plain MP4 tags have no room for. */
+   appTag?: boolean;
    /** Seconds the container's clock starts at. */
    origin: number;
    /** Stream-copy the finished file from this many seconds, as recorders and clip sites do. */
@@ -121,6 +123,7 @@ export function randomSource(random: Random): SourceSpec {
       subtitles: [".mp4", ".mkv", ".mov"].includes(container) && random.chance(0.2),
       chapters: [".mp4", ".mkv", ".mov"].includes(container) && !origin && random.chance(0.2),
       fragmented: container === ".mp4" && random.chance(0.15),
+      ...(isMp4(container) && random.chance(0.1) ? { appTag: true } : {}),
       origin,
       trim: random.chance(0.15) ? Number((random.next() * seconds * 0.4).toFixed(3)) : 0,
    };
@@ -133,6 +136,7 @@ export function simplerSources(spec: SourceSpec): SourceSpec[] {
       subtitles: false,
       chapters: false,
       fragmented: false,
+      appTag: false,
       origin: 0,
       trim: 0,
       rotation: 0,
@@ -145,7 +149,7 @@ export function simplerSources(spec: SourceSpec): SourceSpec[] {
       size: "176x144",
       rate: "30",
    };
-   const differs = Object.entries(plain).filter(([key, value]) => JSON.stringify(spec[key as keyof SourceSpec]) !== JSON.stringify(value));
+   const differs = Object.entries(plain).filter(([key, value]) => JSON.stringify(spec[key as keyof SourceSpec] ?? value) !== JSON.stringify(value));
    const result = differs.map(([key, value]) => ({ ...spec, [key]: value }));
    if (spec.audio.length > 1) result.push(...spec.audio.map((_, index) => ({ ...spec, audio: spec.audio.filter((_, other) => other !== index) })));
    for (const [index, track] of spec.audio.entries())
@@ -270,7 +274,8 @@ async function writeSource(spec: SourceSpec, folder: string, id: string, path: s
       inputs.push("-f", "ffmetadata", "-i", file);
       maps.push("-map_chapters", String(next));
    }
-   const muxer = [...(spec.fragmented ? ["-movflags", "frag_keyframe+empty_moov"] : []), ...(spec.origin ? ["-output_ts_offset", String(spec.origin)] : [])];
+   const flags = [...(spec.fragmented ? ["frag_keyframe", "empty_moov"] : []), ...(spec.appTag ? ["use_metadata_tags"] : [])];
+   const muxer = [...(flags.length ? ["-movflags", flags.join("+")] : []), ...(spec.origin ? ["-output_ts_offset", String(spec.origin)] : [])];
    const steps: string[][] = [];
    if (spec.rotation) steps.push(["-display_rotation:v:0", String(spec.rotation)]);
    if (spec.trim) steps.push(["-ss", String(spec.trim)]);
@@ -300,7 +305,7 @@ async function writeSource(spec: SourceSpec, folder: string, id: string, path: s
          `title=Track ${index + 1}`,
       ]),
       ...(spec.subtitles ? ["-c:s", isMp4(spec.container) ? "mov_text" : "srt"] : []),
-      ...["-metadata", "title=Random cut", "-metadata", "comment=Keep me"],
+      ...["-metadata", "title=Random cut", "-metadata", "comment=Keep me", ...(spec.appTag ? ["-metadata", "saved_by=Some recorder"] : [])],
       ...(steps.length ? [] : muxer),
       files[0]!,
    ]);

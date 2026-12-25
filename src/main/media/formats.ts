@@ -95,12 +95,22 @@ export function outputExtension(source: Pick<MediaSource, "extension">): string 
 export function isMp4Container(extension: string): boolean {
    return [".mp4", ".mov", ".m4v"].includes(extension.toLowerCase());
 }
+/** Tags every MP4 can hold, and those that describe the file itself. */
+const plainMovTags = new RegExp(
+   `^(${[
+      ...["title", "artist", "album_artist", "composer", "album", "date", "encoding_tool", "encoder", "comment", "genre", "copyright", "grouping"],
+      ...["lyrics", "description", "synopsis", "show", "episode_id", "network", "keywords", "episode_sort", "season_number", "media_type", "hd_video"],
+      ...["gapless_playback", "compilation", "track", "disc", "tmpo", "major_brand", "minor_version", "compatible_brands", "creation_time", "timecode"],
+      ...["location", "software", "duration"],
+   ].join("|")})(-[a-z]{3})?$`,
+   "i"
+);
 /**
- * MP4-family muxer flags. Reverse-DNS keys such as com.apple.quicktime.make survive only in the mdta
- * form, which other tools read less often, so it is used only when the source has such keys.
+ * MP4-family muxer flags. Reverse-DNS keys such as com.apple.quicktime.make and an app's own keys survive only in the
+ * mdta form, which other tools read less often, so it is used only when an MP4 source has such keys.
  */
-export function movFlags(tags: Record<string, string>, converting: boolean): string {
-   const keys = Object.keys(tags).some((key) => key.includes("."));
+export function movFlags(tags: Record<string, string>, source: string, converting: boolean): string {
+   const keys = Object.keys(tags).some((key) => key.includes(".") || (isMp4Container(source) && !plainMovTags.test(key)));
    return `${converting ? "+faststart" : ""}${keys ? "+use_metadata_tags" : ""}`;
 }
 /** The languages MOV has another code for. It stores a number from a fixed list, which its muxer looks up by these codes. */
