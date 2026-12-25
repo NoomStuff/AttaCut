@@ -143,7 +143,11 @@ export async function checkExport(
    });
    for (const { first, last, wanted } of ranges) {
       if (!wanted) continue;
-      if (expected.lossless ? first > wanted.first || last < wanted.last : first !== wanted.first || last !== wanted.last)
+      // A lossless clip starts on the next keyframe when the one before it is hidden by an edit list.
+      const keyed = reference.packets.some(
+         (packet) => packet.stream === reference.video.index && packet.key && !packet.silent && packet.pts <= pictures[wanted.first]!.time + 1e-6
+      );
+      if (expected.lossless ? (keyed && first > wanted.first) || last < wanted.last : first !== wanted.first || last !== wanted.last)
          add("plan", `Frames ${wanted.first} to ${wanted.last} were selected, the app planned ${first} to ${last}.`);
    }
 

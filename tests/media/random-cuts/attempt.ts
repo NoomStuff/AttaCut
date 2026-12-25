@@ -62,6 +62,8 @@ async function runCase(value: Case, opened: Opened, random: Random, { root, hard
       start: at(first, first && !touches(first) ? nudge : 0),
       end: at(last, touches(last) ? 0 : nudge),
    }));
+   // Some files claim to end where their last frame starts, so it cannot be selected on its own.
+   if (clips.some((clip) => clip.end <= clip.start)) return { faults: [], refusal: "(no time to select)", measured: [] };
    const folder = await mkdtemp(join(root, "export-"));
    const settings = {
       sourceId: probed.id,
