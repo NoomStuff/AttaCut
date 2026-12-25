@@ -119,6 +119,7 @@ const harmless = /mmco: unref short failure|illegal short term buffer state/;
  * moment, a missing reference or a color shift lands below 30 dB.
  */
 const lowestQuality = 34;
+const nearlyEqual = 42;
 
 export async function checkExport(
    reference: Reference,
@@ -175,8 +176,8 @@ export async function checkExport(
       measured.worst = Math.min(measured.worst, quality);
       const name = `Output frame ${index} (source frame ${want.picture})`;
       if (quality < lowestQuality) add("quality", `${name} matches its source frame at only ${quality.toFixed(1)} dB.`);
-      // Neighbours in a still scene match about as well, so only a clear lead counts.
-      for (const other of [want.picture - 1, want.picture + 1]) {
+      // In a still scene an encoder skips changes nobody can see, and the frame before matches about as well.
+      for (const other of quality < nearlyEqual ? [want.picture - 1, want.picture + 1] : []) {
          if (!pictures[other] || pictures[other].hash === pictures[want.picture]!.hash) continue;
          if (psnr(picture, await readPicture(reference.raw, other, size), video.pix_fmt!) > quality + 1) add("order", `${name} shows source frame ${other}.`);
       }

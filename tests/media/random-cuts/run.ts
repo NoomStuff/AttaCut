@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { localMediaEnv } from "../../../scripts/provision-media.ts";
@@ -113,7 +113,7 @@ const wanted = Number(flags.cases);
 const deadline = performance.now() + Number(flags.minutes) * 60_000;
 const started = performance.now();
 
-/** Copies of recordings that differ in codec, container, pixel format and tracks. */
+/** Recordings that differ in codec, container, pixel format and tracks. */
 async function* sampleFolder(folder: string, random: Random): AsyncGenerator<string> {
    const names = (await readdir(folder)).filter((name) => /\.(mp4|mkv|mov|webm|ts|m2ts|flv|avi|m4v)$/i.test(name));
    for (let index = names.length - 1; index > 0; index--) {
@@ -139,20 +139,15 @@ async function* sampleFolder(folder: string, random: Random): AsyncGenerator<str
          ...[video.pix_fmt, video["has_b_frames"], video["color_transfer"], /\.\w+$/.exec(path)![0], video["r_frame_rate"] === video["avg_frame_rate"]],
       ].join(" ");
    };
-   const copy = async (path: string) => {
-      const target = join(root, `real-${random.between(0, 1e9)}${/\.\w+$/.exec(path)![0].toLowerCase()}`);
-      await copyFile(path, target);
-      return target;
-   };
    for (const name of names.slice(0, 600)) {
       const kind = await small(join(folder, name));
       if (!kind) continue;
       const times = seen.get(kind) ?? 0;
       seen.set(kind, times + 1);
       if (times) later.push(name);
-      else yield await copy(join(folder, name));
+      else yield join(folder, name);
    }
-   for (const name of later) yield await copy(join(folder, name));
+   for (const name of later) yield join(folder, name);
 }
 
 try {

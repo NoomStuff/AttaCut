@@ -1,5 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { ExportService } from "../../../src/main/exports.ts";
 import { probeSource } from "../../../src/main/media/probe.ts";
 import type { ProbedSource } from "../../../src/main/media/probe.ts";
@@ -23,8 +24,14 @@ export interface Opened {
    reference: Reference;
    shape: Shape;
 }
+/** Recordings are only ever read, and cut from a copy. */
+async function copyRecording(file: string, root: string): Promise<string> {
+   const copy = join(root, `recording-${randomUUID()}${extname(file).toLowerCase()}`);
+   await copyFile(file, copy);
+   return copy;
+}
 export async function openSource(source: Case["source"], { root, hardware }: Setting): Promise<Opened> {
-   const path = "file" in source ? source.file : await buildSource(source, root);
+   const path = "file" in source ? await copyRecording(source.file, root) : await buildSource(source, root);
    const reference = await readReference(path, root, !!hardware);
    const probed = await probeSource(path);
    if (!reference.decoded.pictures.length) throw new Error("The source shows no pictures.");
@@ -137,5 +144,6 @@ export async function attempt(value: Case, seed: number, setting: Setting, opene
       return { faults: [{ kind: `error: ${message.split("\n")[0]!.replace(/[\d.]+/g, "#")}`, message }], measured: [] };
    } finally {
       await own?.reference.close();
+      if (own && !setting.keep) await rm(own.path, { force: true });
    }
 }
