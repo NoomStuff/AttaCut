@@ -14,7 +14,8 @@ export function appFailure(value: unknown, context: FailureContext = {}): AppFai
    const error = value as { code?: string; name?: string; message?: string; permanent?: boolean } | null;
    const detail = (error?.message ?? String(value)).slice(-12000);
    const result = (code: FailureCode, message: string, retryable = true): AppFailure => ({ kind: "attacut-error", code, message, detail, retryable });
-   const file = context.output ? `"${basename(context.output)}"` : "The file";
+   const path = context.output ?? context.opening;
+   const file = path ? `"${basename(path)}"` : "The file";
    if (error?.name === "AbortError" || /^(?:Cancelled|Canceled|This operation was aborted)\.?$/i.test(detail)) return result("cancelled", "Cancelled");
    if (/^The media engine could not start/.test(detail))
       return result("engine", "AttaCut's media engine couldn't start. Reinstall AttaCut if this keeps happening.");
@@ -23,7 +24,11 @@ export function appFailure(value: unknown, context: FailureContext = {}): AppFai
       if (error?.code === "ENOENT" || /no such file or directory/i.test(detail))
          return result("source-moved", `${name} was moved or changed and can't be found.`);
       if (/still image/i.test(detail)) return result("still-image", `${name} is a still image. AttaCut trims videos, so still images can't be opened.`, false);
-      if (/invalid data found when processing input|moov atom not found|does not contain a video track|no usable video duration/i.test(detail))
+      if (
+         /not a video AttaCut can read|invalid data found when processing input|moov atom not found|does not contain a video track|no usable video duration/i.test(
+            detail
+         )
+      )
          return result("not-video", `${name} doesn't look like a working video. It may be damaged, incomplete, or in a format AttaCut can't read.`, false);
    }
    if (error?.code === "ETRASH") return result("trash", detail, !error.permanent);
@@ -42,8 +47,8 @@ export function appFailure(value: unknown, context: FailureContext = {}): AppFai
    if (["EACCES", "EPERM"].includes(error?.code ?? "") || /\bEACCES\b|\bEPERM\b|permission denied|access is denied/i.test(detail))
       return result(
          "permission",
-         process.platform === "win32" && context.output
-            ? `AttaCut couldn't write ${file}. Close it if it's open in another app, or check the folder's permissions.`
+         process.platform === "win32" && path
+            ? `AttaCut couldn't ${context.output ? "write" : "open"} ${file}. Close it if it's open in another app, or check the ${context.output ? "folder" : "file"}'s permissions.`
             : "AttaCut doesn't have permission for that. Check the file or folder's permissions and try again."
       );
    if (/^The original file changed\./.test(detail)) return result("source-changed", detail, false);
