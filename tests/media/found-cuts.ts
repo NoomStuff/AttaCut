@@ -182,6 +182,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       cut: { clips: [{ first: 10, last: 40, nudge: 0 }], container: ".mkv" },
    },
    { name: "A tag of the app that made the file", source: { appTag: true }, cut: { clips: [{ first: 10, last: 40, nudge: 0 }] } },
+   {
+      name: "The whole of a trimmed MP4 whose first keyframe is hidden, into MOV",
+      source: { frames: 90, gop: 60, bframes: 2, trim: 0.583 },
+      cut: { clips: [{ first: 0, last: 90, nudge: 0 }], container: ".mov" },
+   },
 ];
 
 const plain: SourceSpec = {

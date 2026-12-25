@@ -111,6 +111,12 @@ export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: Abor
    return { ...analysis, streams, changes: [...new Set(changes)] };
 }
 
+/** Whether the first frame needs a keyframe that an MP4 edit list hides, as phones do when they trim. Only a copy of the file can keep that. */
+async function startsHidden(source: ProbedSource, first: number, signal?: AbortSignal): Promise<boolean> {
+   const packets = await packetWindow(source, first, first, signal);
+   return packets.length > 0 && !packets.some((packet) => packet.key && packet.pts === first);
+}
+
 async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
    const seconds = (ticks: number) => secondsAt(source.clock, ticks);
    const unsupported = (message: string): CutAnalysis => ({
@@ -150,17 +156,18 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;
-      return {
-         execution: fullCopy ? "file-copy" : "remux",
-         clip,
-         range: { start: 0, end },
-         spans: [{ start: -(2 ** 50), end: end + 1, encode: false }],
-         method: "copy",
-         encodedSeconds: 0,
-         frameCount: frames.length,
-         message: fullCopy || !dataNote ? "Original streams copied" : `Original streams copied.${dataNote}`,
-         changes: fullCopy || !dataNote ? [] : [dataNote.trim()],
-      };
+      if (fullCopy || !(await startsHidden(source, frames[0]!, signal)))
+         return {
+            execution: fullCopy ? "file-copy" : "remux",
+            clip,
+            range: { start: 0, end },
+            spans: [{ start: -(2 ** 50), end: end + 1, encode: false }],
+            method: "copy",
+            encodedSeconds: 0,
+            frameCount: frames.length,
+            message: fullCopy || !dataNote ? "Original streams copied" : `Original streams copied.${dataNote}`,
+            changes: fullCopy || !dataNote ? [] : [dataNote.trim()],
+         };
    }
    const video = primaryVideo(source);
    if (!video) return unsupported("No video track.");
