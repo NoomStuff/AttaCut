@@ -73,6 +73,17 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { rate: "60", frames: 240, gop: 60, bframes: 3, timing: "dropped" },
       cut: { clips: [{ first: 180, last: 239, nudge: 0 }] },
    },
+   {
+      name: "joined clips where the sound starts in the second one",
+      source: { container: ".mkv", audio: [{ codec: "aac", late: 1.2, early: 0 }] },
+      cut: {
+         clips: [
+            { first: 0, last: 6, nudge: 0 },
+            { first: 40, last: 60, nudge: 0 },
+         ],
+         combined: true,
+      },
+   },
 ];
 
 const plain: SourceSpec = {

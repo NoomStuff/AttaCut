@@ -39,7 +39,6 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const ignored = containerKeepsData(extension) ? [] : ["data"];
    const copiedAudio = !!options.lossless;
    const duration = cuts.reduce((sum, cut) => sum + cut.clip.end - cut.clip.start, 0);
-   const start = cuts[0]!.clip.start;
    const expected = source.streams.filter((stream) => keepsStream(stream, options) && !ignored.includes(stream.type) && !stream.chapterTrack);
    // A timecode kept as a tag becomes a track in MP4-family outputs.
    const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
@@ -88,7 +87,7 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
          if ((type === "audio" || type === "subtitle") && stream.language && stream.language !== "und" && stream.language !== result.language)
             throw new Error("The export changed track language metadata. No output was published.");
          if (type === "audio" && stream.startTime !== undefined && result.startTime !== undefined) {
-            const expectedStart = Math.max(0, stream.startTime - start);
+            const expectedStart = firstSound(stream.startTime, cuts);
             const actualStart = Math.max(0, result.startTime);
             if (
                Math.abs(expectedStart - actualStart) >
@@ -105,6 +104,16 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    if (cuts.every((cut) => cut.execution === "trim") && Math.abs(actual.duration - duration) > tolerance)
       throw new Error("The exported duration does not match the selected clips. No output was published.");
    if (cuts.every((cut) => cut.frameCount !== undefined)) await verifyTiming(core, source, cuts, actual, signal);
+}
+
+/** Where a track that starts at `time` in the source starts in clips played back to back. */
+function firstSound(time: number, cuts: CutAnalysis[]): number {
+   let offset = 0;
+   for (const { clip } of cuts) {
+      if (clip.end > time) return offset + Math.max(0, time - clip.start);
+      offset += clip.end - clip.start;
+   }
+   return offset;
 }
 
 /** Tells whether a track has nothing to play in the clips, such as a microphone that was switched on later. */
