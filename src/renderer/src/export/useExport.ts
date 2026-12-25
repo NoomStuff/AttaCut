@@ -5,7 +5,7 @@ import { applyNamePattern, duplicateNames, filenameError, filenameWarning, norma
 import { containerChoices, exportExtensionFor } from "../../../shared/export-format";
 import type { ContainerChoice } from "../../../shared/export-format";
 import type { Clip, ExportJob, ExportPlan, CutReport, MediaSource, MediaStream, Preferences } from "../../../shared/types";
-import { rememberDirectory } from "./directories";
+import { chosenDirectory, rememberDirectory } from "./directories";
 import { errorText, isCancellation } from "../lib/errors";
 import { rememberAudioSelection, resolveAudioSelection } from "../playback/audioSelection";
 
@@ -375,7 +375,11 @@ export function useExport({
                : undefined
          );
          setConfirmation(null);
-         onPreferences((current) => ({ ...current, recentDirectories: rememberDirectory(current.recentDirectories, plan.directory, source.directory) }));
+         onPreferences((current) => ({
+            ...current,
+            outputDirectory: chosenDirectory(plan.directory, source.directory),
+            recentDirectories: rememberDirectory(current.recentDirectories, plan.directory, source.directory),
+         }));
          onStarted(job);
          onClose();
       } catch (value) {

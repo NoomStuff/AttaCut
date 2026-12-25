@@ -50,6 +50,7 @@ const coreStreamSchema = z.object({
 const coreProbeSchema = z.object({
    format: z.string(),
    duration: z.number().nullable(),
+   statedDuration: z.number().optional(),
    startTime: z.number().nullable(),
    primaryVideo: z.number(),
    tags: dictionary,
@@ -151,6 +152,7 @@ export async function probeFile(path: string, signal?: AbortSignal, core: MediaC
    const result = coreProbeSchema.parse(await core.call("probe", { path: fullPath }, { signal }));
    const duration = result.duration ?? 0;
    if (!Number.isFinite(duration) || duration <= 0) throw new Error("This file has no usable video duration.");
+   const { statedDuration } = result;
    const startOffset = result.startTime ?? 0;
    const probedVideo = result.streams.find((stream) => stream.index === result.primaryVideo);
    if (!probedVideo || !probedVideo.width) throw new Error("This file does not contain a video track.");
@@ -164,7 +166,12 @@ export async function probeFile(path: string, signal?: AbortSignal, core: MediaC
       id,
       primaryVideoIndex: video.index,
       ...(probedVideo.duration && probedVideo.duration > 0
-         ? { videoInterval: { start: Math.max(0, videoStart), end: videoStart + probedVideo.duration } }
+         ? {
+              videoInterval: {
+                 start: Math.max(0, videoStart),
+                 end: Math.min(videoStart + probedVideo.duration, statedDuration === undefined ? Infinity : duration),
+              },
+           }
          : {}),
       clock,
       path: fullPath,
@@ -173,6 +180,7 @@ export async function probeFile(path: string, signal?: AbortSignal, core: MediaC
       extension: extname(fullPath),
       exportExtension: outputExtension({ extension: extname(fullPath) }),
       duration,
+      ...(statedDuration === undefined ? {} : { statedDuration }),
       size: info.size,
       modified: info.mtimeMs,
       fileIdentity: { device: info.dev, inode: info.ino },
@@ -247,7 +255,8 @@ async function readIndex(source: ProbedSource): Promise<FrameIndex> {
       { onChunk: (chunk) => ((meta = chunk.meta as typeof meta), (data = chunk.data)) }
    );
    if (indexFolder && stored && meta.scanned) void writeCached(indexFolder, stored, [data]);
-   const frames = doubles(data, 0, meta.count, source.clock.origin);
+   const listed = doubles(data, 0, meta.count, source.clock.origin);
+   const frames = source.statedDuration === undefined ? listed : listed.subarray(0, lowerBound(listed, sourceEnd(source)));
    const flags = data.subarray(data.length - meta.count);
    return { frames, keys: frames.filter((_, index) => flags[index] === 1) };
 }

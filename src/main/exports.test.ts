@@ -29,7 +29,7 @@ vi.mock("./media/cut.ts", () => ({
          await writeFile(join(folder, "output"), "early export");
          await finish(join(folder, "output"));
       } finally {
-         await rm(folder, { recursive: true });
+         await rm(folder, { recursive: true, force: true });
       }
    }),
    publishCuts: vi.fn(async (source: ProbedSource, output: string, destination: string, options: { overwrite: boolean; replaceSource: boolean }) =>
@@ -211,6 +211,22 @@ describe("exports made while the panel is open", () => {
       await service.waitForIdle();
       expect(service.current?.items[0]?.status).toBe("completed");
       expect(await readFile(join(directory, "clip.mp4"), "utf8")).toBe("new export");
+   });
+   it("exports again when the output folder was deleted while the panel was open", async () => {
+      const { directory, source, request, service } = await fixture();
+      for (const recreated of [false, true]) {
+         const output = join(directory, `deleted ${recreated}`);
+         await mkdir(output);
+         await service.prepare(source, { ...request, directory: output });
+         await rm(output, { recursive: true });
+         if (recreated) await mkdir(output);
+         const plan = await service.plan(source, { ...request, directory: output });
+         expect(plan.directoryMissing).toBe(!recreated);
+         service.start(plan.id, { createDirectory: true });
+         await service.waitForIdle();
+         expect(service.current?.items[0]).toMatchObject({ status: "completed", error: null });
+         expect(await readdir(output)).toEqual(["clip.mp4"]);
+      }
    });
    it("still asks before replacing a file", async () => {
       const { directory, source, request, service } = await fixture();

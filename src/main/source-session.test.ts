@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { appendFile, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import type { SourceFileStatus } from "../shared/media";
+import { SnapshotStore } from "./media/snapshot.ts";
 import { SourceSession } from "./source-session.ts";
 import { frameIndex, probeSource } from "./media/probe.ts";
 import { detectSilence } from "./media/scenes";
@@ -47,14 +52,15 @@ describe("source lifetime", () => {
 });
 
 describe("original file", () => {
-   it("keeps a readable snapshot and reports the original missing after it is deleted", async () => {
-      const { mkdtemp, rm, stat, writeFile, readFile } = await import("node:fs/promises");
-      const { tmpdir } = await import("node:os");
-      const { basename, dirname, join } = await import("node:path");
-      const { SnapshotStore } = await import("./media/snapshot.ts");
+   const recorded = async (use: (path: string, session: SourceSession, statuses: SourceFileStatus[]) => Promise<void>) => {
       const folder = await mkdtemp(join(tmpdir(), "attacut-original-"));
+      const path = join(folder, "recording.mkv");
+      const statuses: SourceFileStatus[] = [];
+      const session = new SourceSession("unused-waveform-directory", undefined, {
+         snapshots: new SnapshotStore(join(folder, "snapshots")),
+         onStatus: (status) => statuses.push(status),
+      });
       try {
-         const path = join(folder, "recording.mkv");
          await writeFile(path, "recorded media");
          vi.mocked(probeSource).mockImplementationOnce(async (file: string) => {
             const info = await stat(file);
@@ -70,19 +76,35 @@ describe("original file", () => {
                fileIdentity: { device: info.dev, inode: info.ino },
             } as ProbedSource;
          });
-         const statuses: { state: string; name: string; protected: boolean }[] = [];
-         const session = new SourceSession("unused-waveform-directory", undefined, {
-            snapshots: new SnapshotStore(join(folder, "snapshots")),
-            onStatus: (status) => statuses.push(status),
-         });
-         const source = (await session.open(path)) as ProbedSource;
-         expect(source.media?.kind).toBe("link");
-         await rm(path);
-         await expect.poll(() => statuses.at(-1)?.state, { timeout: 5000 }).toBe("missing");
-         expect(await readFile(source.media!.path, "utf8")).toBe("recorded media");
-         session.dispose();
+         await use(path, session, statuses);
       } finally {
+         session.dispose();
          await rm(folder, { recursive: true, force: true });
       }
+   };
+   it(
+      "keeps a readable snapshot and reports the original missing after it is deleted",
+      () =>
+         recorded(async (path, session, statuses) => {
+            const source = (await session.open(path)) as ProbedSource;
+            expect(source.media?.kind).toBe("link");
+            await rm(path);
+            await expect.poll(() => statuses.at(-1), { timeout: 5000 }).toMatchObject({ state: "missing", protected: true });
+            expect(await readFile(source.media!.path, "utf8")).toBe("recorded media");
+         }),
+      20_000
+   );
+   it("only claims to hold the opened version when the original was swapped, not written into", async () => {
+      await recorded(async (path, session, statuses) => {
+         await session.open(path);
+         await appendFile(path, " and still recording");
+         await expect.poll(() => statuses.at(-1), { timeout: 5000 }).toMatchObject({ state: "changed", protected: false });
+      });
+      await recorded(async (path, session, statuses) => {
+         await session.open(path);
+         await writeFile(`${path}.new`, "a different recording");
+         await rename(`${path}.new`, path);
+         await expect.poll(() => statuses.at(-1), { timeout: 5000 }).toMatchObject({ state: "changed", protected: true });
+      });
    }, 20_000);
 });

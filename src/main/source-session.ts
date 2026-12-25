@@ -326,7 +326,10 @@ export class SourceSession {
          if (renamed) {
             this.follow(source, renamed.path, renamed.info);
             this.report(source, "present");
-         } else this.report(source, info ? "changed" : "missing");
+         } else {
+            const intact = await this.snapshotIntact(source);
+            if (this.source === source) this.report(source, info ? "changed" : "missing", true, intact);
+         }
       } finally {
          this.checking = false;
       }
@@ -365,14 +368,26 @@ export class SourceSession {
       source.directory = dirname(path);
       source.fileIdentity = { device: info.dev, inode: info.ino };
    }
-   private report(source: ProbedSource, state: SourceFileStatus["state"], emit = true): SourceFileStatus {
+   /** A hard link shares the original's contents, so a program writing into the file changes the snapshot too. */
+   private async snapshotIntact(source: ProbedSource): Promise<boolean> {
+      const { media } = source;
+      if (!media || media.kind === "original") return false;
+      const info = await statOrNull(media.path).catch(() => null);
+      return !!info && info.size === source.size && info.mtimeMs === media.modified;
+   }
+   private report(
+      source: ProbedSource,
+      state: SourceFileStatus["state"],
+      emit = true,
+      intact = !!source.media && source.media.kind !== "original"
+   ): SourceFileStatus {
       const status: SourceFileStatus = {
          sourceId: source.id,
          state,
          path: source.path,
          name: source.name,
          directory: source.directory,
-         protected: !!source.media && source.media.kind !== "original",
+         protected: intact,
       };
       this.fileStatus = status;
       if (emit) this.onFileStatus(status);

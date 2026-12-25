@@ -1,4 +1,5 @@
 import type { ExportStage } from "../shared/types.ts";
+import { statOrNull } from "./files.ts";
 import { waitForWork } from "./media/shared-work.ts";
 
 export interface ExportProgress {
@@ -26,6 +27,7 @@ export class EarlyExport {
    private stage: ExportStage | undefined;
    private progress = 0;
    private work: Promise<void> | null = null;
+   private output: string | null = null;
 
    constructor(make: Make) {
       this.make = make;
@@ -52,6 +54,7 @@ export class EarlyExport {
             },
          },
          async (output) => {
+            this.output = output;
             this.checked.resolve(true);
             await (
                await waitForWork(this.published.promise, signal)
@@ -72,6 +75,12 @@ export class EarlyExport {
       signal.addEventListener("abort", cancel, { once: true });
       try {
          if (!(await waitForWork(this.checked.promise, signal))) return false;
+         // The output waits in the output folder, so it is gone if that was deleted in the meantime.
+         if (!(await statOrNull(this.output!))) {
+            this.cancel();
+            await this.idle();
+            return false;
+         }
          this.published.resolve(finish);
          await this.work;
          return true;

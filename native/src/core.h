@@ -59,3 +59,4 @@ void op_detect(Request *request);
 void op_export(Request *request);
 void op_verify(Request *request);
 void op_hash(Request *request);
+void op_hide(Request *request);
