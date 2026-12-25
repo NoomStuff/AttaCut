@@ -1101,7 +1101,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
       for (int i = 0; i < e->audio_count; i++) finished &= audio_done[i];
       if (finished) break;
       AVPacket *packet = e->packet;
-      int code = av_read_frame(e->input, packet);
+      int code = read_packet(e->input, packet);
       if (code < 0) {
          eof = true;
          break;

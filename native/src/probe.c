@@ -80,7 +80,7 @@ static void first_frame_color(Request *request, AVFormatContext *format, int ind
    AVFrame *frame = av_frame_alloc();
    bool done = false;
    for (int reads = 0; !done && reads < 600 && !request_cancelled(request); reads++) {
-      int code = av_read_frame(format, packet);
+      int code = read_packet(format, packet);
       if (code < 0) {
          avcodec_send_packet(decoder, NULL);
       } else if (packet->stream_index != index) {
@@ -135,7 +135,7 @@ static void sha256_hex(const uint8_t *data, int size, char out[65]) {
 static int64_t scanned_duration(Request *request, AVFormatContext *format) {
    AVPacket *packet = av_packet_alloc();
    int64_t end = AV_NOPTS_VALUE;
-   while (!request_cancelled(request) && av_read_frame(format, packet) >= 0) {
+   while (!request_cancelled(request) && read_packet(format, packet) >= 0) {
       const AVStream *stream = format->streams[packet->stream_index];
       int64_t time = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
       if (time != AV_NOPTS_VALUE) {

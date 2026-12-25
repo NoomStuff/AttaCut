@@ -7,7 +7,7 @@ import type { Case } from "./random-cuts/cases.ts";
 import type { SourceSpec } from "./random-cuts/source.ts";
 
 /** Exports that `bun run test:random` once found broken. Each names only what it takes to break. */
-const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips"> }[] = [
+const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips">; refused?: string }[] = [
    { name: "A clip of a single frame", cut: { clips: [{ first: 40, last: 41, nudge: 0 }] } },
    { name: "The name of an MP4 audio track", source: { audio: [{ codec: "aac", late: 0, early: 0 }] }, cut: { clips: [{ first: 30, last: 60, nudge: 0 }] } },
    {
@@ -100,6 +100,22 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
          combined: true,
       },
    },
+   {
+      name: "H.264 in AVI starts with its sound",
+      source: { container: ".avi", bframes: 0, audio: [{ codec: "pcm_s16le", late: 0, early: 0 }] },
+      cut: {
+         clips: [
+            { first: 0, last: 20, nudge: 0 },
+            { first: 40, last: 60, nudge: 0 },
+         ],
+      },
+   },
+   {
+      name: "H.264 in AVI with reordered frames is refused",
+      source: { container: ".avi", bframes: 3 },
+      cut: { clips: [{ first: 15, last: 60, nudge: 0 }] },
+      refused: "This AVI file does not store the order its frames are shown in, so it cannot be cut accurately.",
+   },
 ];
 
 const plain: SourceSpec = {
@@ -127,15 +143,15 @@ await mkdir("work/found-cuts", { recursive: true });
 configureTrash((path) => rm(path));
 const root = await mkdtemp(resolve("work/found-cuts/run-"));
 try {
-   for (const { name, source, cut } of found) {
+   for (const { name, source, cut, refused } of found) {
       const { faults, refusal, measured } = await attempt(
          { source: { ...plain, ...source }, combined: false, lossless: false, container: "auto", audio: null, ...cut },
          1,
          { root }
       );
-      assert.equal(refusal, undefined, `${name}: ${refusal}`);
+      assert.equal(refusal, refused, name);
       assert.deepEqual(faults, [], name);
-      assert.ok(measured.length, `${name} exports`);
+      assert.ok(refused || measured.length, `${name} exports`);
       console.log(`PASS ${name}`);
    }
 } finally {

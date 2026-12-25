@@ -240,7 +240,7 @@ export function frameIndex(source: ProbedSource, signal?: AbortSignal): Promise<
 async function readIndex(source: ProbedSource): Promise<FrameIndex> {
    let meta = { count: 0, scanned: false };
    let data: Buffer = Buffer.alloc(0);
-   const stored = indexFolder ? cachePath(indexFolder, source, "index", [1, source.primaryVideoIndex]) : null;
+   const stored = indexFolder ? cachePath(indexFolder, source, "index", [2, source.primaryVideoIndex]) : null;
    await mediaCore.call(
       "index",
       { path: readPath(source), ...(stored && (await touchCached(stored)) ? { stored } : {}) },

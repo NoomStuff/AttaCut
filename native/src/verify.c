@@ -264,7 +264,7 @@ void op_hash(Request *request) {
    AVPacket *packet = av_packet_alloc();
    int code;
    int past = 0;
-   while (past < n && (code = av_read_frame(format, packet)) >= 0 && !request_cancelled(request)) {
+   while (past < n && (code = read_packet(format, packet)) >= 0 && !request_cancelled(request)) {
       for (int k = 0; k < n; k++) {
          if (indices[k] != packet->stream_index) continue;
          AVStream *stream = format->streams[packet->stream_index];

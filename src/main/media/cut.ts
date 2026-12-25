@@ -174,6 +174,8 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       );
    if (source.streams.filter((stream) => stream.type === "video" && !stream.attachedPicture).length !== 1)
       return unsupported("Cutting files with multiple video tracks is not supported yet.");
+   if (source.extension.toLowerCase() === ".avi" && ["h264", "hevc"].includes(video.codec) && video.videoDelay)
+      return unsupported("This AVI file does not store the order its frames are shown in, so it cannot be cut accurately.");
    let start = await frameAt(source, clip.start, signal);
    let stop = await frameAt(source, clip.end, signal);
    if (stop <= start) return unsupported("This selection is shorter than one video frame.");
