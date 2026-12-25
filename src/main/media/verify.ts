@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import { audioStreams, primaryVideo, secondsAt } from "../../shared/types";
 import type { MediaStream } from "../../shared/types";
 import type { ProbedSource } from "./probe.ts";
-import { doubles, frameIndex, probeSource, readPath } from "./probe.ts";
+import { doubles, frameIndex, probeFile, readPath } from "./probe.ts";
 import type { MediaCore } from "./core.ts";
 import type { CutAnalysis, CutOptions } from "./cut.ts";
 import { keepsStream } from "./cut.ts";
@@ -25,7 +25,7 @@ function audioPacketDuration(stream: MediaStream, copied = false): number {
 /** Every check an export must pass before it replaces anything at its destination. */
 export async function verifyCut(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], output: string, options: CutOptions): Promise<void> {
    const signal = options.signal;
-   const actual = await probeSource(output, signal, core);
+   const actual = await probeFile(output, signal, core);
    await verifyStructure(core, source, cuts, actual, options);
    options.onProgress?.(0.94);
    await verifyFrames(core, source, cuts, actual, options);

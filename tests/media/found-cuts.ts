@@ -7,7 +7,9 @@ import type { Case } from "./random-cuts/cases.ts";
 import type { SourceSpec } from "./random-cuts/source.ts";
 
 /** Exports that `bun run test:random` once found broken. Each names only what it takes to break. */
-const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips"> }[] = [];
+const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips"> }[] = [
+   { name: "A clip of a single frame", cut: { clips: [{ first: 40, last: 41, nudge: 0 }] } },
+];
 
 const plain: SourceSpec = {
    codec: "h264",
