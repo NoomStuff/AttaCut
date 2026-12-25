@@ -286,7 +286,9 @@ typedef struct {
    Counts counts;
    /** The copied stream's counter widths, which the encoded headers take over. */
    int frame_num_bits, order_bits;
-   int64_t shift;
+   int references;
+   /** The copied picture's order, our highest one and that of our last reference, and what ours move by to meet it. */
+   int64_t copied_order, highest, reference, shift;
    /** The headers' new layout, see `lay_out`. */
    int width;
    uint32_t pps_id;
@@ -313,6 +315,17 @@ static bool lay_out(Renumber *r) {
       /* Interlaced pictures already have the offset, so an odd bit has to come from the counter. */
       if (!(missing % 2 && pps->bottom_order)) return true;
    }
+}
+
+/**
+ * Frame numbers still jump at the copied picture, and decoders fill the jump with up to `references` stand-ins that
+ * count on from our last picture, or with a whole round of numbers when ours are wider than the copied ones. They have
+ * to stay below the copied one, or its B-frames refer to them. The count may not jump by more than half of its range,
+ * or it reads as a step back.
+ */
+static void place_order(Renumber *r) {
+   int stand_ins = r->width > r->frame_num_bits ? 1 << r->frame_num_bits : r->references;
+   r->shift = r->copied_order - FFMIN(2 * stand_ins + 4 + r->highest, (1 << (r->order_bits - 1)) + r->reference);
 }
 
 static void copy_until_stop(BitWriter *writer, Bits *bits) {
@@ -398,7 +411,7 @@ static bool renumber_packet(Renumber *r, NalFraming framing, AVPacket *packet) {
          str_free(&writer.bytes);
          free(bits.data);
       }
-      if (!pass) ok = ok && lay_out(r);
+      if (!pass && (ok = ok && lay_out(r))) place_order(r);
    }
    ok = ok && set_payload(packet, NULL, 0, (const uint8_t *)out.data, out.length);
    str_free(&out);
@@ -480,12 +493,10 @@ bool h264_count_into(NalFraming framing, AVPacket **encoded, size_t count, const
    if (!r) return false;
    r->frame_num_bits = sps.frame_num_bits;
    r->order_bits = sps.order_bits;
-   /*
-    * Frame numbers still jump here, and decoders fill the jump with up to `references` stand-ins that count on from
-    * our last picture. They have to stay below the copied one, or its B-frames refer to them. The count may not jump
-    * by more than half of its range, or it reads as a step back.
-    */
-   r->shift = (int64_t)order_lsb - FFMIN(2 * sps.references + 4 + highest, (1 << (sps.order_bits - 1)) + reference);
+   r->references = sps.references;
+   r->copied_order = order_lsb;
+   r->highest = highest;
+   r->reference = reference;
    bool ok = true;
    for (size_t i = 0; ok && i < count; i++) ok = renumber_packet(r, framing, encoded[i]);
    free(r);

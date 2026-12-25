@@ -108,8 +108,8 @@ export function pictureAt(reference: Pick<Reference, "decoded" | "duration">, ti
    return after > 0 && time - pictures[after - 1]!.time <= pictures[after]!.time - time ? after - 1 : after;
 }
 
-/** Open H.264 keyframes after encoded ones release references that were never there. Every picture still matches. */
-const harmless = /mmco: unref short failure/;
+/** Decoders note the jump in H.264 picture numbers where an open keyframe follows encoded frames. Every picture still matches. */
+const harmless = /mmco: unref short failure|illegal short term buffer state/;
 /**
  * Encoded frames use CRF 16 or quantizer 2, which keeps generated and real pictures above this. A picture from a wrong
  * moment, a missing reference or a color shift lands below 30 dB.

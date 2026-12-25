@@ -58,6 +58,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mkv", origin: 3.337 },
       cut: { clips: [{ first: 50, last: 90, nudge: 0 }] },
    },
+   {
+      name: "Interlaced H.264 with an open keyframe and short frame numbers",
+      source: { rate: "120", frames: 240, gop: 60, bframes: 8, openGop: true, extra: "bff=1" },
+      cut: { clips: [{ first: 142, last: 185, nudge: 0 }] },
+   },
 ];
 
 const plain: SourceSpec = {
