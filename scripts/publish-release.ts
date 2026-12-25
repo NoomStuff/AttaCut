@@ -33,10 +33,13 @@ export async function publishRelease(candidate: Candidate, gh: Gh, directory = "
    const { sha, tag, run, repository } = candidate;
    if (!/^[a-f0-9]{40}$/.test(sha) || !run || !repository) throw new Error("Missing verified candidate identity.");
    const api = <T>(path: string): T => JSON.parse(gh("api", `repos/${repository}/${path}`)) as T;
-   const assertCurrent = () => {
-      if (api<{ object: { sha: string } }>("git/ref/heads/main").object.sha !== sha) throw new Error("A newer main commit superseded this candidate.");
+   // Main may move on while a release is being verified. Setting its version back holds the release.
+   const assertWanted = () => {
+      if (!["identical", "ahead"].includes(api<{ status: string }>(`compare/${sha}...main`).status)) throw new Error("This candidate is no longer on main.");
+      const manifest = Buffer.from(api<{ content: string }>("contents/package.json?ref=main").content, "base64").toString("utf8");
+      if (`v${(JSON.parse(manifest) as { version: string }).version}` !== tag) throw new Error(`Main no longer has version ${tag.slice(1)}.`);
    };
-   assertCurrent();
+   assertWanted();
    const expected = publishedAssets(tag.slice(1));
    const names = await readdir(directory);
    if (!tag.startsWith("v") || names.length !== expected.length || names.some((name) => !expected.includes(name)))
@@ -94,7 +97,7 @@ export async function publishRelease(candidate: Candidate, gh: Gh, directory = "
       [(await releaseNotes({ tag, commit: sha, api: async (path: string) => api(path) })) as string, sourceNote].filter(Boolean).join("\n\n"),
       ...(tag.includes("-") ? ["--prerelease"] : [])
    );
-   assertCurrent();
+   assertWanted();
    const drafts = releasesByTag();
    const draft = drafts[0];
    if (drafts.length !== 1 || !draft?.draft || !Number.isSafeInteger(draft.id) || draft.id <= 0 || draft.target_commitish !== sha)
@@ -102,7 +105,7 @@ export async function publishRelease(candidate: Candidate, gh: Gh, directory = "
    await verifyAssets(draft);
    const pending = api<Release>(`releases/${draft.id}`);
    if (!pending.draft || pending.target_commitish !== sha || pending.tag_name !== tag) throw new Error("Private candidate changed before publication.");
-   assertCurrent();
+   assertWanted();
    // Publishing creates the absent tag at the draft's verified target_commitish.
    gh("api", "--method", "PATCH", `repos/${repository}/releases/${draft.id}`, "-F", "draft=false");
    if (api<{ sha: string }>(`commits/${tag}`).sha !== sha) throw new Error("Published tag does not match the verified commit.");

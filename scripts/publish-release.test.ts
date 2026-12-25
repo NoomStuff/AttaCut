@@ -6,7 +6,9 @@ import { expect, it, vi } from "vitest";
 import { publishRelease } from "./publish-release";
 import { publishedAssets } from "./release-downloads";
 
-it.each(["valid", "retry draft", "corrupt upload", "wrong commit"])("publication guards: %s", async (scenario) => {
+const publishes = ["valid", "retry draft", "newer main"];
+const refuses = ["corrupt upload", "wrong commit", "rewritten main", "held version"];
+it.each([...publishes, ...refuses])("publication guards: %s", async (scenario) => {
    const folder = await mkdtemp(join(tmpdir(), "attacut-publish-"));
    try {
       const sha = "a".repeat(40);
@@ -51,7 +53,10 @@ it.each(["valid", "retry draft", "corrupt upload", "wrong commit"])("publication
             } else throw new Error("Unexpected mutation");
             return "{}";
          }
-         if (path.endsWith("git/ref/heads/main")) return JSON.stringify({ object: { sha } });
+         if (path.endsWith(`compare/${sha}...main`))
+            return JSON.stringify({ status: scenario === "rewritten main" ? "diverged" : scenario === "newer main" ? "ahead" : "identical" });
+         if (path.includes("contents/package.json"))
+            return JSON.stringify({ content: Buffer.from(JSON.stringify({ version: scenario === "held version" ? "0.24.0" : "0.25.0" })).toString("base64") });
          if (path.endsWith("releases?per_page=100")) return JSON.stringify([{ tag_name: "v0.24.0", draft: false, prerelease: false }]);
          if (path.includes("/compare/v0.24.0..."))
             return JSON.stringify({ commits: [{ sha: "d".repeat(40), parents: [{}], commit: { message: "Fix the export\n\nBody." } }] });
@@ -68,7 +73,7 @@ it.each(["valid", "retry draft", "corrupt upload", "wrong commit"])("publication
          }
          throw new Error(`Unexpected gh call: ${args.join(" ")}`);
       });
-      const successful = scenario === "valid" || scenario === "retry draft";
+      const successful = publishes.includes(scenario);
       const pending = publishRelease({ sha, tag: "v0.25.0", run: "123", repository: "NoomStuff/AttaCut" }, gh, downloads);
       if (successful) await pending;
       else await expect(pending).rejects.toThrow();
