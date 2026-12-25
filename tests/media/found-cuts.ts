@@ -116,6 +116,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       cut: { clips: [{ first: 15, last: 60, nudge: 0 }] },
       refused: "This AVI file does not store the order its frames are shown in, so it cannot be cut accurately.",
    },
+   {
+      name: "MP2 sound from a transport stream into MP4",
+      source: { container: ".ts", audio: [{ codec: "mp2", late: 0, early: 0 }] },
+      cut: { clips: [{ first: 30, last: 60, nudge: 0 }], container: ".mp4" },
+   },
 ];
 
 const plain: SourceSpec = {

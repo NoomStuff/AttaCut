@@ -14,11 +14,13 @@ function ratio(value: string): number {
    const [a, b] = value.split("/").map(Number);
    return a && b ? a / b : 0;
 }
+/** MP4 stores one name for MP2 and MP3, so an unchanged MP2 track reads back as MP3. */
+const isMpegAudio = (codec: string) => codec === "mp2" || codec === "mp3";
 function audioPacketDuration(stream: MediaStream, copied = false): number {
    // Copied lossless packets end on their own block boundaries, up to about a tenth of a second.
    if (isLosslessAudio(stream.codec)) return copied ? 0.1 : 1 / (stream.sampleRate || 48000);
    const samples =
-      stream.codec === "aac" ? 1024 : stream.codec === "mp3" ? 1152 : ["ac3", "eac3"].includes(stream.codec) ? 1536 : stream.codec === "opus" ? 960 : 2048;
+      stream.codec === "aac" ? 1024 : isMpegAudio(stream.codec) ? 1152 : ["ac3", "eac3"].includes(stream.codec) ? 1536 : stream.codec === "opus" ? 960 : 2048;
    return samples / (stream.sampleRate || 48000);
 }
 
@@ -60,7 +62,7 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
             if (!result.attachedPicture || !original[0]?.[0] || original[0][0] !== copy[0]?.[0])
                throw new Error("The export changed a cover image. No output was published.");
          }
-         if ((type === "video" || type === "audio") && stream.codec !== result.codec)
+         if ((type === "video" || type === "audio") && stream.codec !== result.codec && !(isMpegAudio(stream.codec) && isMpegAudio(result.codec)))
             throw new Error(`The export changed a ${type} codec. No output was published.`);
          if (
             type === "video" &&
