@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import { configureTrash } from "../../src/main/media/publish.ts";
+import { attempt } from "./random-cuts/attempt.ts";
+import type { Case } from "./random-cuts/cases.ts";
+import type { SourceSpec } from "./random-cuts/source.ts";
+
+/** Exports that `bun run test:random` once found broken. Each names only what it takes to break. */
+const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & Pick<Case, "clips"> }[] = [];
+
+const plain: SourceSpec = {
+   codec: "h264",
+   container: ".mp4",
+   size: "176x144",
+   rate: "30",
+   frames: 90,
+   gop: 30,
+   bframes: 0,
+   openGop: false,
+   pixel: "yuv420p",
+   timing: "constant",
+   forced: [],
+   extra: "",
+   rotation: 0,
+   audio: [],
+   subtitles: false,
+   chapters: false,
+   fragmented: false,
+   origin: 0,
+   trim: 0,
+};
+await mkdir("work/found-cuts", { recursive: true });
+configureTrash((path) => rm(path));
+const root = await mkdtemp(resolve("work/found-cuts/run-"));
+try {
+   for (const { name, source, cut } of found) {
+      const { faults, refusal, measured } = await attempt(
+         { source: { ...plain, ...source }, combined: false, lossless: false, container: "auto", audio: null, ...cut },
+         1,
+         { root }
+      );
+      assert.equal(refusal, undefined, `${name}: ${refusal}`);
+      assert.deepEqual(faults, [], name);
+      assert.ok(measured.length, `${name} exports`);
+      console.log(`PASS ${name}`);
+   }
+} finally {
+   await rm(root, { recursive: true, force: true });
+}

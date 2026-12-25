@@ -13,6 +13,7 @@ const suites = [
    "scenes",
    "cut-accuracy",
    "open-keyframes",
+   "found-cuts",
    "formats",
    "metadata",
    "aspect",
@@ -39,7 +40,7 @@ const outputs: Partial<Record<Suite, string>> = { formats: "work/formats/results
 const lanes: Suite[][] = [
    ["cut-accuracy", "open-keyframes", "aspect", "dynamic-hdr", "cancellation", "joins"],
    ["formats", "metadata", "keyframes", "exports", "output-options"],
-   ["architecture", "verification", "waveform", "skim", "scenes"],
+   ["architecture", "verification", "waveform", "skim", "scenes", "found-cuts"],
 ];
 
 const args = process.argv.slice(2);
