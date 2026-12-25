@@ -136,6 +136,17 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { codec: "mpeg2video", container: ".mpg", frames: 149, gop: 48, audio: [{ codec: "ac3", late: 0, early: 0 }] },
       cut: { clips: [{ first: 76, last: 77, nudge: 0 }], container: ".mov" },
    },
+   {
+      name: "Dutch and German tracks into MOV",
+      source: {
+         audio: [
+            { codec: "aac", late: 0, early: 0 },
+            { codec: "aac", late: 0, early: 0 },
+         ],
+         subtitles: true,
+      },
+      cut: { clips: [{ first: 20, last: 40, nudge: 0 }], container: ".mov" },
+   },
 ];
 
 const plain: SourceSpec = {

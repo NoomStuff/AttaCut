@@ -79,7 +79,7 @@ async function runCase(value: Case, opened: Opened, random: Random, { root, hard
       const faults: Fault[] = [];
       for (const [index, item] of service.current!.items.entries()) {
          if (item.status !== "completed") {
-            if ("extra" in value.source && value.source.extra === "intra-refresh=1" && item.error?.startsWith("No video frames were produced"))
+            if ("extra" in value.source && value.source.extra === "intra-refresh=1" && item.error?.includes("Try a nearby cut"))
                return { faults: [], refusal: item.error, measured };
             faults.push({
                kind: `failed: ${item.error?.replace(/[\d.]+/g, "#") ?? item.status}`,

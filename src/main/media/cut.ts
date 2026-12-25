@@ -10,7 +10,7 @@ import type { ProbedSource, PacketPoint } from "./probe.ts";
 import { assertSourceUnchanged, frameAt, frameIndex, framesEnd, packetWindow, readPath } from "./probe.ts";
 import { MediaCore } from "./core.ts";
 import { verifyCut } from "./verify.ts";
-import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, supportsInterlacedEncoding, videoTag } from "./formats.ts";
+import { encoderConfig, isIntraCodec, containerKeepsData, isMp4Container, movFlags, storedLanguage, supportsInterlacedEncoding, videoTag } from "./formats.ts";
 import { isLosslessAudio, textSubtitleCodecs } from "./mux.ts";
 import type { ChapterMark } from "./mux.ts";
 
@@ -327,6 +327,9 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
          bitmap: !textSubtitleCodecs.has(stream.codec),
          codec: textSubtitleCodecs.has(stream.codec) ? subtitleCodecFor(extension, stream.codec) : stream.codec,
       })),
+      languages: Object.fromEntries(
+         source.streams.map((stream) => [stream.index, storedLanguage(stream.language, extension)]).filter(([, language]) => language)
+      ),
       data: containerKeepsData(extension) ? of("data").map((stream) => stream.index) : [],
       covers: source.streams.filter((stream) => stream.attachedPicture && kept(stream)).map((stream) => stream.index),
       attachments: of("attachment").map((stream) => stream.index),

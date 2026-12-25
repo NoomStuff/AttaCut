@@ -282,7 +282,9 @@ function compareTracks(reference: Reference, info: Details, expected: Expectatio
          if (angle(stream) !== angle(result)) add("rotation", `The export is rotated by ${String(angle(result))} instead of ${String(angle(stream))}.`);
          const tags = meaning(result.tags);
          for (const [key, value] of Object.entries(meaning(stream.tags)))
-            if (!muxerTags.test(key) && !(key === "language" && value === "und") && tags[key] !== value)
+            // MOV has its own codes for some languages.
+            if (key === "language" && tags[key] && { deu: "ger", nld: "dut" }[value] === tags[key]) continue;
+            else if (!muxerTags.test(key) && !(key === "language" && value === "und") && tags[key] !== value)
                add(`track tag ${key}`, `${type} ${index + 1} has ${key} ${tags[key]} instead of ${value}.`);
          for (const [key, value] of Object.entries(stream.disposition))
             if (value && !result.disposition[key]) add(`disposition ${key}`, `${type} ${index + 1} is no longer marked ${key}.`);

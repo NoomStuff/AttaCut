@@ -8,7 +8,7 @@ import type { CutAnalysis, CutOptions } from "./cut.ts";
 import { keepsStream } from "./cut.ts";
 import { lowerBound } from "../../shared/sorted";
 import { isLosslessAudio } from "./mux";
-import { containerKeepsData } from "./formats.ts";
+import { containerKeepsData, storedLanguage } from "./formats.ts";
 
 function ratio(value: string): number {
    const [a, b] = value.split("/").map(Number);
@@ -86,8 +86,17 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
                (stream.channelLayout && stream.channelLayout !== result.channelLayout))
          )
             throw new Error("The export changed the audio format. No output was published.");
-         if ((type === "audio" || type === "subtitle") && stream.language && stream.language !== "und" && stream.language !== result.language)
-            throw new Error("The export changed track language metadata. No output was published.");
+         if (
+            (type === "audio" || type === "subtitle") &&
+            stream.language &&
+            stream.language !== "und" &&
+            storedLanguage(stream.language, extension) !== result.language
+         )
+            throw new Error(
+               extension === ".mov"
+                  ? "MOV cannot store the language of one of the tracks. Pick MP4 or MKV."
+                  : "The export changed track language metadata. No output was published."
+            );
          if (type === "audio" && stream.startTime !== undefined && result.startTime !== undefined) {
             const expectedStart = firstSound(stream.startTime, cuts);
             const actualStart = Math.max(0, result.startTime);

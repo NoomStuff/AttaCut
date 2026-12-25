@@ -596,6 +596,10 @@ static AVStream *copy_stream(Export *e, int index) {
       av_dict_set(&stream->metadata, "name", NULL, 0);
    }
    if (e->matroska) av_dict_set(&stream->metadata, "DURATION", NULL, 0);
+   char key[16];
+   snprintf(key, sizeof key, "%d", index);
+   const char *language = json_string(json_get(e->args, "languages"), key);
+   if (language) av_dict_set(&stream->metadata, "language", language, 0);
    e->map[index] = stream->index;
    return stream;
 }

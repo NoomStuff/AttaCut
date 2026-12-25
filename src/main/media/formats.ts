@@ -103,6 +103,14 @@ export function movFlags(tags: Record<string, string>, converting: boolean): str
    const keys = Object.keys(tags).some((key) => key.includes("."));
    return `${converting ? "+faststart" : ""}${keys ? "+use_metadata_tags" : ""}`;
 }
+/** The languages MOV has another code for. It stores a number from a fixed list, which its muxer looks up by these codes. */
+const movLanguages: Record<string, string> = {
+   ...{ bod: "tib", cym: "wel", cze: "ces", deu: "ger", ell: "gre", eus: "baq", fas: "per", fre: "fra", gle: "iri", hye: "arm", isl: "ice", kat: "geo" },
+   ...{ mkd: "mac", msa: "may", mya: "bur", nld: "dut", rum: "ron", slo: "slk", sqi: "alb", swe: "sve", zho: "chi" },
+};
+export function storedLanguage(language: string, extension: string): string {
+   return extension === ".mov" ? (movLanguages[language] ?? language) : language;
+}
 /** Apple's decoders require HEVC tagged hvc1. */
 export function videoTag(video: MediaStream, extension: string, converting: boolean): string | undefined {
    return converting && isMp4Container(extension) && video.codec === "hevc" ? "hvc1" : undefined;
