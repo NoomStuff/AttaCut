@@ -43,9 +43,11 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    const expected = source.streams.filter((stream) => keepsStream(stream, options) && !ignored.includes(stream.type) && !stream.chapterTrack);
    // A timecode kept as a tag becomes a track in MP4-family outputs.
    const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
+   const quiet = quietTracks(core, source, cuts, signal);
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
-      const before = expected.filter((stream) => stream.type === type);
+      const wanted = expected.filter((stream) => stream.type === type);
       const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
+      const before = type === "audio" ? await storedTracks(wanted, after.length, quiet) : wanted;
       if (before.length !== after.length) throw new Error(`The export did not preserve the expected ${type} tracks. No output was published.`);
       for (const [index, stream] of before.entries()) {
          const result = after[index]!;
@@ -90,7 +92,8 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
             const actualStart = Math.max(0, result.startTime);
             if (
                Math.abs(expectedStart - actualStart) >
-               Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001
+                  Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001 &&
+               !(await quiet(stream))
             )
                throw new Error("The export moved an audio track. No output was published.");
          }
@@ -102,6 +105,25 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    if (cuts.every((cut) => cut.execution === "trim") && Math.abs(actual.duration - duration) > tolerance)
       throw new Error("The exported duration does not match the selected clips. No output was published.");
    if (cuts.every((cut) => cut.frameCount !== undefined)) await verifyTiming(core, source, cuts, actual, signal);
+}
+
+/** Tells whether a track has nothing to play in the clips, such as a microphone that was switched on later. */
+function quietTracks(core: MediaCore, source: ProbedSource, cuts: CutAnalysis[], signal?: AbortSignal): (stream: MediaStream) => Promise<boolean> {
+   return async (stream) => {
+      for (const { clip } of cuts) {
+         // A packet on the edge of a cut can round to either side.
+         const [packets] = await packetHashes(core, readPath(source), [stream.index], { start: clip.start + 0.001, end: clip.end - 0.001 }, signal);
+         if (packets!.length) return false;
+      }
+      return true;
+   };
+}
+
+/** MP4 leaves out a track that has nothing to play. */
+async function storedTracks(tracks: MediaStream[], stored: number, quiet: (stream: MediaStream) => Promise<boolean>): Promise<MediaStream[]> {
+   if (tracks.length <= stored) return tracks;
+   const empty = await Promise.all(tracks.map(quiet));
+   return tracks.filter((_, index) => !empty[index]);
 }
 
 /** Raw presentation times of the primary video, sorted. */
@@ -236,16 +258,16 @@ async function verifyLosslessPackets(
    audioTracks: number[] | undefined,
    signal?: AbortSignal
 ): Promise<void> {
+   const quiet = quietTracks(core, source, cuts, signal);
    const pairs: { source: MediaStream; output: MediaStream }[] = [];
    const video = primaryVideo(source);
    const outputVideo = primaryVideo(output);
    if (video && outputVideo) pairs.push({ source: video, output: outputVideo });
    const outputAudio = audioStreams(output);
-   audioStreams(source)
-      .filter((stream) => !audioTracks || audioTracks.includes(stream.index))
-      .forEach((stream, index) => {
-         if (outputAudio[index] && !stream.codec.startsWith("pcm_")) pairs.push({ source: stream, output: outputAudio[index] });
-      });
+   const selected = audioStreams(source).filter((stream) => !audioTracks || audioTracks.includes(stream.index));
+   (await storedTracks(selected, outputAudio.length, quiet)).forEach((stream, index) => {
+      if (outputAudio[index] && !stream.codec.startsWith("pcm_")) pairs.push({ source: stream, output: outputAudio[index] });
+   });
    if (!pairs.length) return;
    const exported = await packetHashes(
       core,
@@ -267,7 +289,9 @@ async function verifyLosslessPackets(
       );
       hashes.forEach((list, index) => original[index]!.push(...list));
    }
-   for (const [index, pair] of pairs.entries())
+   for (const [index, pair] of pairs.entries()) {
+      if (!exported[index]!.length && pair.source.type === "audio" && (await quiet(pair.source))) continue;
       if (!exported[index]!.length || !isPacketSubsequence(exported[index]!, original[index]!))
          throw new Error(`The exported ${pair.source.type} is not an exact copy of the source, so the export is not fully lossless. No output was published.`);
+   }
 }

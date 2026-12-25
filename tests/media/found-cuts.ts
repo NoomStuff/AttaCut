@@ -20,6 +20,31 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mkv", audio: [{ codec: "flac32", late: 0, early: 0 }] },
       cut: { clips: [{ first: 40, last: 70, nudge: 0 }] },
    },
+   {
+      name: "A clip before the microphone starts, in MP4",
+      source: {
+         audio: [
+            { codec: "aac", late: 2, early: 0 },
+            { codec: "aac", late: 0, early: 0 },
+         ],
+      },
+      cut: { clips: [{ first: 10, last: 40, nudge: 0 }] },
+   },
+   {
+      name: "A clip after the microphone stops, in MKV",
+      source: { container: ".mkv", audio: [{ codec: "aac", late: 0, early: 2 }] },
+      cut: { clips: [{ first: 60, last: 80, nudge: 0 }] },
+   },
+   {
+      name: "A lossless clip before the microphone starts",
+      source: {
+         audio: [
+            { codec: "aac", late: 2.5, early: 0 },
+            { codec: "aac", late: 0, early: 0 },
+         ],
+      },
+      cut: { clips: [{ first: 30, last: 50, nudge: 0 }], lossless: true },
+   },
 ];
 
 const plain: SourceSpec = {

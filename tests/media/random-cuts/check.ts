@@ -38,7 +38,7 @@ export interface Expectation {
    planned: (Range & { encodedSeconds: number })[];
    lossless: boolean;
    audioTracks: number[] | null;
-   container: string;
+   mp4: boolean;
 }
 export interface Measurements {
    frames: number;
@@ -246,10 +246,8 @@ const meaning = (tags: Record<string, string> = {}) =>
 
 function compareTracks(reference: Reference, info: Details, expected: Expectation, add: Add): void {
    for (const type of ["video", "audio", "subtitle", "attachment"]) {
-      const before = ofType(reference.details, type).filter(
-         (stream) => type !== "audio" || !expected.audioTracks || expected.audioTracks.includes(stream.index)
-      );
       const after = ofType(info, type);
+      const before = type === "audio" ? keptAudio(reference, expected, after.length) : ofType(reference.details, type);
       if (before.length !== after.length) {
          add("tracks", `${before.length} ${type} tracks were kept, the export has ${after.length}.`);
          continue;
@@ -280,11 +278,24 @@ function compareTracks(reference: Reference, info: Details, expected: Expectatio
       if (!muxerTags.test(key) && tags[key] !== value) add(`tag ${key}`, `The export's ${key} is ${tags[key]} instead of ${value}.`);
 }
 
+/** The audio tracks an export has to hold. MP4 and MOV leave out one that has nothing to play in the clips. */
+function keptAudio(reference: Reference, expected: Expectation, stored: number): Stream[] {
+   const kept = ofType(reference.details, "audio").filter((stream) => !expected.audioTracks || expected.audioTracks.includes(stream.index));
+   if (kept.length <= stored || !expected.mp4) return kept;
+   const plays = (stream: Stream) =>
+      reference.packets.some(
+         (packet) =>
+            packet.stream === stream.index &&
+            expected.planned.some((clip) => packet.pts < clip.end - 0.002 && packet.pts + packet.duration > clip.start + 0.002)
+      );
+   return kept.filter(plays);
+}
+
 const losslessAudio = (codec: string) => codec.startsWith("pcm_") || ["flac", "alac"].includes(codec);
 
 async function compareAudio(reference: Reference, output: string, info: Details, clips: Clip[], expected: Expectation, add: Add): Promise<void> {
-   const before = ofType(reference.details, "audio").filter((stream) => !expected.audioTracks || expected.audioTracks.includes(stream.index));
    const after = ofType(info, "audio");
+   const before = keptAudio(reference, expected, after.length);
    if (!before.length || before.length !== after.length) return;
    const written = await packets(output);
    for (const [index, stream] of before.entries()) {

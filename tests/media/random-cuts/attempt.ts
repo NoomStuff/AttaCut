@@ -89,7 +89,7 @@ async function runCase(value: Case, opened: Opened, random: Random, { root, hard
          const result = await checkExport(
             reference,
             item.outputPath,
-            { selected: pick(selected), planned: pick(planned), lossless: value.lossless, audioTracks, container: value.container },
+            { selected: pick(selected), planned: pick(planned), lossless: value.lossless, audioTracks, mp4: /\.(mp4|mov|m4v)$/.test(item.outputPath) },
             random,
             !!hardware
          );
