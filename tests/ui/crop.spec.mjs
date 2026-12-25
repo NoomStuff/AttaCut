@@ -92,7 +92,7 @@ test("a crop drawn on a turned video reaches the preview, project, frame and exp
    await expect(page.locator(".export-note")).toContainText("Cropping re-encodes the video.");
    await page.getByRole("button", { name: "Export video", exact: true }).click();
    const output = join(profile, "phone (Trim).mp4");
-   await expect.poll(async () => (await readdir(profile)).includes("phone (Trim).mp4"), { timeout: 30000 }).toBe(true);
+   await expect(page.getByText("Video exported")).toBeVisible({ timeout: 30000 });
    const frame = join(profile, "frame.png");
    ffmpeg("-i", output, "-frames:v", "1", frame);
    expect(await sharp(frame).metadata()).toMatchObject({ width, height });
