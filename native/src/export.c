@@ -151,7 +151,10 @@ struct Export {
    AVRational video_base;
    const Json *encoder_config;
    const char *tag;
+   /** How the output frames NAL units. */
    NalFraming framing;
+   /** The source uses start codes and the output does not, so copied packets change framing too. */
+   bool reframe;
    uint8_t *parameter_sets;
    size_t parameter_sets_size;
    Retimer retimer;
@@ -297,6 +300,11 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
             at += length;
          }
       }
+   } else if (e->reframe) {
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(x, size, &at, &nal, &length);)
+         if (length) put_nal(e, &out, nal, length);
    } else if (size && (p->codec_id == AV_CODEC_ID_H264 || p->codec_id == AV_CODEC_ID_HEVC || p->codec_id == AV_CODEC_ID_MPEG4 ||
                        p->codec_id == AV_CODEC_ID_MPEG2VIDEO || p->codec_id == AV_CODEC_ID_MPEG1VIDEO)) {
       /* Start-code streams carry their headers as they are. */
@@ -306,8 +314,58 @@ static void prepare_parameter_sets(Export *e, const AVCodecParameters *p) {
    e->parameter_sets_size = out.length;
 }
 
-/** Rewrites an encoder's Annex B packet into the output's framing. */
-static bool frame_encoded_packet(Export *e, AVPacket *packet) {
+/**
+ * MP4 keeps HEVC headers in the track, so its muxer strips them from start-code packets, the encoder's own included.
+ * An `hvcC` record made here has the muxer take packets as they are.
+ */
+static bool reframe_hevc(Export *e, AVCodecParameters *p) {
+   const AVPixFmtDescriptor *pixel = av_pix_fmt_desc_get((enum AVPixelFormat)p->format);
+   Str sets;
+   str_init(&sets);
+   uint8_t record[23] = {1, [13] = 0xF0, [15] = 0xFC, [16] = 0xFC, [17] = 0xF8, [18] = 0xF8, [21] = 3};
+   bool found = false;
+   for (int type = 32; type <= 34; type++) {
+      const uint8_t *nal;
+      size_t length;
+      for (size_t at = 0; next_nal(p->extradata, (size_t)p->extradata_size, &at, &nal, &length);) {
+         if (length < 3 || length > UINT16_MAX || (nal[0] >> 1 & 0x3F) != type) continue;
+         const uint8_t head[] = {0x80 | type, 0, 1, (uint8_t)(length >> 8), (uint8_t)length};
+         str_append(&sets, (const char *)head, sizeof head);
+         str_append(&sets, (const char *)nal, length);
+         record[22]++;
+         if (type != 33 || found) continue;
+         /* The layer count, then the profile and level as the record holds them, without emulation prevention. */
+         uint8_t start[13];
+         size_t count = 0;
+         for (size_t i = 2; i < length && count < sizeof start; i++)
+            if (i < 4 || nal[i] != 3 || nal[i - 1] || nal[i - 2]) start[count++] = nal[i];
+         found = count == sizeof start;
+         if (!found) continue;
+         memcpy(record + 1, start + 1, 12);
+         record[21] |= (uint8_t)(((start[0] >> 1 & 7) + 1) << 3 | (start[0] & 1) << 2);
+      }
+   }
+   bool ok = found && pixel;
+   if (ok) {
+      record[16] |= pixel->nb_components < 3 ? 0 : 3 - pixel->log2_chroma_w - pixel->log2_chroma_h;
+      record[17] |= (uint8_t)(pixel->comp[0].depth - 8);
+      record[18] |= (uint8_t)(pixel->comp[0].depth - 8);
+      size_t size = sizeof record + sets.length;
+      uint8_t *data = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+      if ((ok = data != NULL)) {
+         memcpy(data, record, sizeof record);
+         memcpy(data + sizeof record, sets.data, sets.length);
+         av_freep(&p->extradata);
+         p->extradata = data;
+         p->extradata_size = (int)size;
+      }
+   }
+   str_free(&sets);
+   return ok;
+}
+
+/** Rewrites a packet with start codes into the output's framing. */
+static bool frame_packet(Export *e, AVPacket *packet) {
    if (!e->framing.length_size) return true;
    Str out;
    str_init(&out);
@@ -326,7 +384,7 @@ static bool frame_encoded_packet(Export *e, AVPacket *packet) {
  */
 static void remember_parameter_sets(Export *e, const AVPacket *packet) {
    enum AVCodecID codec = e->input->streams[e->video]->codecpar->codec_id;
-   if (e->framing.length_size || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
+   if ((e->framing.length_size && !e->reframe) || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC)) return;
    Str found;
    str_init(&found);
    const uint8_t *nal;
@@ -426,7 +484,7 @@ static void drain_encoder(Export *e, Segment *segment, int64_t shift) {
    while (avcodec_receive_packet(segment->encoder, packet) >= 0) {
       AVPacket *owned = av_packet_clone(packet);
       av_packet_unref(packet);
-      if (!owned || !frame_encoded_packet(e, owned)) {
+      if (!owned || !frame_packet(e, owned)) {
          av_packet_free(&owned);
          fail(e, "Out of memory while encoding the cuts.");
          break;
@@ -594,6 +652,11 @@ static bool setup_streams(Export *e) {
    e->video_out = video->index;
    e->video_base = e->input->streams[e->video]->time_base;
    if (e->tag && strlen(e->tag) == 4) video->codecpar->codec_tag = MKTAG(e->tag[0], e->tag[1], e->tag[2], e->tag[3]);
+   if (e->mp4 && e->any_encode && video->codecpar->codec_id == AV_CODEC_ID_HEVC && video->codecpar->extradata_size > 3 && !video->codecpar->extradata[0] &&
+       reframe_hevc(e, video->codecpar)) {
+      e->reframe = true;
+      e->framing.length_size = 4;
+   }
    prepare_parameter_sets(e, e->input->streams[e->video]->codecpar);
 
    int indices[32];
@@ -1075,6 +1138,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
             if (s->kind == SEG_COPY) {
                if (packet->pts >= s->start && packet->pts < s->end && !(packet->flags & AV_PKT_FLAG_DISCARD)) {
                   AVPacket *copy = av_packet_clone(packet);
+                  if (e->reframe && !frame_packet(e, copy)) fail(e, "Out of memory while joining the cuts.");
                   /*
                    * A decoder that passed our encoded frames holds their headers. Every keyframe gets the source's back, because
                    * a player can seek to any of them from there.
@@ -1211,6 +1275,11 @@ void op_export(Request *request) {
       e->output->interrupt_callback.opaque = request;
       measure_reorder(e, clips);
    }
+   for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
+      e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
+      const Json *spans = json_get(item, "spans");
+      for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
+   }
    if (!e->error[0] && setup_streams(e)) {
       write_chapters(e);
       if (!(e->output->oformat->flags & AVFMT_NOFILE)) {
@@ -1240,11 +1309,6 @@ void op_export(Request *request) {
             write_packet(e, picture, e->map[i], stream->time_base);
             av_packet_free(&picture);
          }
-      }
-      for (const Json *item = clips ? clips->child : NULL; item; item = item->next) {
-         e->total += json_int(item, "end", 0) - json_int(item, "start", 0);
-         const Json *spans = json_get(item, "spans");
-         for (const Json *span = spans ? spans->child : NULL; span; span = span->next) e->any_encode |= json_bool(span, "encode", false);
       }
    }
    int64_t offset = 0;

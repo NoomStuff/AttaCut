@@ -63,6 +63,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { rate: "120", frames: 240, gop: 60, bframes: 8, openGop: true, extra: "bff=1" },
       cut: { clips: [{ first: 142, last: 185, nudge: 0 }] },
    },
+   {
+      name: "HEVC from a transport stream into MP4",
+      source: { codec: "hevc", container: ".ts", bframes: 3, audio: [{ codec: "aac", late: 0, early: 0 }] },
+      cut: { clips: [{ first: 10, last: 70, nudge: 0 }], container: ".mp4" },
+   },
 ];
 
 const plain: SourceSpec = {
