@@ -145,7 +145,10 @@ export async function decode(
    if (length) throw new Error(`${path} decodes to pictures of another size.`);
    const lines = (await times).split("\n").filter(Boolean);
    if (lines.length !== hashes.length) throw new Error(`${lines.length} timestamps for ${hashes.length} pictures`);
-   return { pictures: hashes.map((hash, index) => ({ time: Number.parseFloat(lines[index]!), hash })), frameSize: size, warnings };
+   const shown = lines.map((line) => Number.parseFloat(line));
+   // ffprobe knows no time for the last pictures of an AVI with reordered frames.
+   for (const [index, time] of shown.entries()) if (Number.isNaN(time) && index > 1) shown[index] = 2 * shown[index - 1]! - shown[index - 2]!;
+   return { pictures: hashes.map((hash, index) => ({ time: shown[index]!, hash })), frameSize: size, warnings };
 }
 
 /** The first pictures a player shows after seeking to `time`. */
