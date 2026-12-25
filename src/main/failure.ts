@@ -63,6 +63,8 @@ export function appFailure(value: unknown, context: FailureContext = {}): AppFai
       return result("invalid-request", "This request is no longer valid. Reopen the panel and try again.", false);
    if (/net::ERR_|ENOTFOUND|ERR_CONNECTION_|ERR_INTERNET_|\bETIMEDOUT\b|network timeout/i.test(detail))
       return result("network", "AttaCut couldn't reach the internet. Check your connection and try again.");
+   if (/exported frame count does not match|moved or dropped a video frame/.test(detail))
+      return result("media", "The export came out with missing or extra frames, so nothing was saved. This part of the video may be damaged.", false);
    const permanent = /No output was published|No video frames were produced|unsupported|Reopen the source video/i.test(detail);
    return result(permanent ? "media" : "unknown", detail, !permanent);
 }

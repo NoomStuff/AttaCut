@@ -25,4 +25,6 @@ it("names the file and its problem when a video cannot be opened, without raw en
       message: expect.not.stringContaining("ENOENT"),
    });
    expect(appFailure(new Error("Invalid data found when processing input"), { output: opening }).code).toBe("unknown");
+   const checked = "The exported frame count does not match the selected clips. No output was published.";
+   expect(appFailure(new Error(checked), { output: opening })).toMatchObject({ message: expect.stringContaining("nothing was saved"), detail: checked });
 });
