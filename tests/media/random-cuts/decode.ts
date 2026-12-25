@@ -23,7 +23,7 @@ export interface Stream {
    [key: string]: unknown;
 }
 export interface Details {
-   format: { start_time?: string; duration?: string; tags?: Record<string, string> };
+   format: { format_name: string; start_time?: string; duration?: string; tags?: Record<string, string> };
    streams: Stream[];
    chapters: { start_time: string; end_time: string; tags?: Record<string, string> }[];
 }

@@ -96,11 +96,12 @@ export function randomSource(random: Random): SourceSpec {
    const steadyClock = steady(container) || !modern;
    const seconds = frames / speed;
    const tracks = random.pick([0, 1, 1, 1, 2, 3]);
-   const family = container === ".m4v" ? ".mp4" : container;
+   const sounds = container === ".m4v" ? audioCodecs[".mp4"]!.filter((name) => name !== "libopus") : audioCodecs[container]!;
+   const extra = random.pick(extras[codec] ?? [""]);
    return {
       codec,
       container,
-      size: random.pick(["176x144", "176x144", "178x146", "320x180"]),
+      size: random.pick(["176x144", "176x144", extra === "bff=1" ? "176x144" : "178x146", "320x180"]),
       rate,
       frames,
       gop: random.pick([1, 7, 12, 30, 30, 48, 60, 250]),
@@ -109,10 +110,10 @@ export function randomSource(random: Random): SourceSpec {
       pixel: random.pick(pixels[codec] ?? ["yuv420p"]),
       timing: steadyClock || random.chance(0.6) ? "constant" : random.pick(["jitter", "dropped", "pause", "slowing"]),
       forced: random.chance(0.3) ? Array.from({ length: random.between(1, 4) }, () => random.between(1, frames - 1)).sort((a, b) => a - b) : [],
-      extra: random.pick(extras[codec] ?? [""]),
+      extra,
       rotation: (isMp4(container) || container === ".mkv") && random.chance(0.15) ? random.pick([90, 180, 270]) : 0,
       audio: Array.from({ length: tracks }, () => ({
-         codec: random.pick(audioCodecs[family]!),
+         codec: random.pick(sounds),
          late: random.chance(0.25) ? Number((random.next() * seconds * 0.5).toFixed(3)) : 0,
          early: random.chance(0.25) ? Number((random.next() * seconds * 0.4).toFixed(3)) : 0,
       })),

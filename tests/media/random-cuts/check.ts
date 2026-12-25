@@ -242,7 +242,7 @@ const trackFields = [
    ...["chroma_location", "field_order", "sample_rate", "channels", "channel_layout"],
 ];
 /** Written by the muxer itself, not by whoever made the recording. */
-const muxerTags = /^(encoder|duration|major_brand|minor_version|compatible_brands|handler_name|vendor_id|bps|number_of_|_statistics|creation_time)/i;
+const muxerTags = /^(encoder|duration|major_brand|minor_version|compatible_brands|handler_name|vendor_id|bps|number_of_|_statistics|creation_time|software)/i;
 /** MP4 calls a track's title its name. */
 const meaning = (tags: Record<string, string> = {}) =>
    Object.fromEntries(Object.entries(tags).map(([key, value]) => [key.toLowerCase() === "name" ? "title" : key.toLowerCase(), value]));
@@ -262,6 +262,9 @@ function compareTracks(reference: Reference, info: Details, expected: Expectatio
             if (type === "subtitle" || value === undefined || ["unknown", "unspecified", "0:1", "N/A"].includes(String(value))) continue;
             // Not every container stores a layout, and one or two channels leave no doubt.
             if (field === "channel_layout" && result[field] === undefined && ["mono", "stereo"].includes(String(value))) continue;
+            // Limited range is what a player assumes, and Matroska calls all video progressive.
+            if (field === "color_range" && value === "tv" && result[field] === undefined) continue;
+            if (field === "field_order" && value === "progressive" && reference.details.format.format_name !== info.format.format_name) continue;
             if (field === "sample_aspect_ratio" && value === "1:1" && result[field] === undefined) continue;
             if (String(result[field]) !== String(value))
                add(`track ${field}`, `${type} ${index + 1} has ${field} ${String(result[field])} instead of ${String(value)}.`);
