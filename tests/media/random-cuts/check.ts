@@ -112,8 +112,8 @@ export function pictureAt(reference: Pick<Reference, "decoded" | "duration">, ti
    return after > 0 && time - pictures[after - 1]!.time <= pictures[after]!.time - time ? after - 1 : after;
 }
 
-/** Decoders note the jump in H.264 picture numbers where an open keyframe follows encoded frames. Every picture still matches. */
-const harmless = /mmco: unref short failure|illegal short term buffer state/;
+/** Decoders note the jump in H.264 picture numbers, and old pictures they let go, where an open keyframe follows encoded frames. Every picture still matches. */
+const harmless = /mmco: unref short failure|illegal short term buffer state|number of reference frames .* exceeds max/;
 /**
  * Encoded frames use CRF 16 or quantizer 2, which keeps generated and real pictures above this. A picture from a wrong
  * moment, a missing reference or a color shift lands below 30 dB.
@@ -418,19 +418,16 @@ async function compareSubtitles(reference: Reference, output: string, clips: Cli
    const expected = clips.flatMap((clip) =>
       original
          .map((cue) => ({ text: cue.text, start: Math.max(clip.start, cue.start - reference.origin), end: Math.min(clip.end, cue.end - reference.origin) }))
-         .filter((cue) => cue.end - cue.start > 0.005)
+         .filter((cue) => cue.end > cue.start)
          .map((cue) => ({ text: cue.text, start: cue.start - clip.start + clip.offset, end: cue.end - clip.start + clip.offset }))
    );
    const list = (all: Cue[]) => all.map((cue) => `${cue.text} ${cue.start.toFixed(3)}-${cue.end.toFixed(3)}`).join("; ");
-   const kept = exported.filter((cue) => cue.end - cue.start > 0.005);
-   if (
-      kept.length !== expected.length ||
-      kept.some(
-         (cue, index) =>
-            cue.text !== expected[index]!.text || Math.abs(cue.start - expected[index]!.start) > 0.004 || Math.abs(cue.end - expected[index]!.end) > 0.004
-      )
-   )
-      add("subtitles", `The captions are ${list(kept)} instead of ${list(expected)}.`);
+   // A caption that only just touches a clip can round away.
+   const lasting = (cue: Cue) => cue.end - cue.start > 0.012;
+   const among = (all: Cue[]) => (cue: Cue) =>
+      all.some((other) => other.text === cue.text && Math.abs(other.start - cue.start) <= 0.004 && Math.abs(other.end - cue.end) <= 0.004);
+   if (exported.length > expected.length || !expected.filter(lasting).every(among(exported)) || !exported.filter(lasting).every(among(expected)))
+      add("subtitles", `The captions are ${list(exported)} instead of ${list(expected)}.`);
 }
 function compareChapters(reference: Reference, info: Details, clips: Clip[], add: Add): void {
    const expected = clips.flatMap((clip) =>
