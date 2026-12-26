@@ -233,6 +233,14 @@ static bool write_packet(Export *e, AVPacket *packet, int output, AVRational bas
    return true;
 }
 
+/** When the frame after `pts` is shown, or INT64_MAX for the last one. */
+static int64_t next_shown(const Retimer *r, int64_t pts) {
+   int64_t next = INT64_MAX;
+   for (int i = 0; i < r->heap_count; i++)
+      if (r->heap[i] > pts) next = FFMIN(next, r->heap[i]);
+   return next;
+}
+
 static void retimer_emit(Export *e) {
    AVPacket *packet = queue_pop(&e->retimer.pending);
    if (!packet) return;
@@ -251,6 +259,8 @@ static void retimer_emit(Export *e) {
    packet->dts = dts;
    /* MP4 adds up lengths in decode order, so there the last packet makes the total right. It can also be the last one shown. */
    if (r->end && e->mp4 && !r->pending.count) packet->duration = r->end - FFMIN(dts - r->first_dts, packet->pts);
+   /* MP4 sources give the time to the next frame decoded, which with a pause runs far past the next one shown. Others play it as it is. */
+   if (!e->mp4 && packet->duration > 0) packet->duration = FFMIN(packet->duration, next_shown(r, packet->pts) - packet->pts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }
