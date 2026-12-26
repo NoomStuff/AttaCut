@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { runMedia } from "../../media-cli.ts";
-import { decode, details, packets, psnr, readPicture, secondOpinion, seekTo, sound } from "./decode.ts";
+import { colorLabels, decode, details, hear, packets, psnr, secondOpinion, seekTo, sound } from "./decode.ts";
 import type { Decoded, Details, Packet, Sound, Stream } from "./decode.ts";
 import type { Random } from "./random.ts";
 
@@ -25,7 +25,7 @@ export interface Reference {
    duration: number;
    decoded: Decoded;
    packets: Packet[];
-   raw: FileHandle;
+   labels: Set<string>;
    sounds: Map<number, Promise<Sound>>;
    /** Whether a second decoder agrees with ffmpeg on the source itself. */
    agrees: boolean;
@@ -59,7 +59,7 @@ export async function readReference(path: string, folder: string, hardware: bool
    const info = await details(path);
    const video = ofType(info, "video")[0]!;
    const origin = Number(info.format.start_time) || 0;
-   const decoded = await decode(path, video, undefined, join(work, "raw"));
+   const decoded = await decode(path, info, video, join(work, "raw"));
    for (const picture of decoded.pictures) picture.time -= origin;
    const list = (await packets(path)).map((packet) => ({ ...packet, pts: packet.pts - origin }));
    // Transport streams wrap AAC in ADTS headers that other containers leave out.
@@ -73,7 +73,11 @@ export async function readReference(path: string, folder: string, hardware: bool
       }
    }
    const second = await secondOpinion(path, video, hardware);
-   const raw = await open(join(work, "raw"));
+   // FFmpeg adds up the lengths of the frames for MP4, so a file that misses some seems to end before its last one is over.
+   const last = decoded.pictures.at(-1)?.time ?? 0;
+   const lastLength = list.find((packet) => packet.stream === video.index && Math.abs(packet.pts - last) < 0.0005)?.duration ?? 0;
+   const stated = Number(info.format.duration);
+   const hidden = list.some((packet) => packet.stream === video.index && packet.silent && packet.pts > last);
    return {
       path,
       details: info,
@@ -81,26 +85,35 @@ export async function readReference(path: string, folder: string, hardware: bool
       origin,
       // FFmpeg writes the time a Matroska file ends as its length, also when the clock starts late.
       duration:
-         origin > 0 && /\.(mkv|webm)$/.test(path) ? list.reduce((end, packet) => Math.max(end, packet.pts + packet.duration), 0) : Number(info.format.duration),
+         origin > 0 && /\.(mkv|webm)$/.test(path)
+            ? list.reduce((end, packet) => Math.max(end, packet.pts + packet.duration), 0)
+            : last > stated - 0.0005 && !hidden
+              ? last + lastLength
+              : stated,
       decoded,
       packets: list,
-      raw,
+      labels: await colorLabels(path, video),
       sounds: new Map(),
-      agrees: second !== null && second === (await wholeHash(raw, decoded)),
+      agrees: second !== null && samePictures(second, decoded),
       close: async () => {
-         await raw.close();
+         await decoded.close();
          await rm(work, { recursive: true, force: true });
       },
    };
 }
+const samePictures = (hashes: string[], { pictures }: Decoded) =>
+   hashes.length === pictures.length && hashes.every((hash, index) => hash === pictures[index]!.hash);
 async function sameFile(one: string, other: string): Promise<boolean> {
    const [first, second] = await Promise.all([stat(one), stat(other)]);
-   return first.size === second.size && (await readFile(one)).equals(await readFile(other));
-}
-async function wholeHash(raw: FileHandle, decoded: Decoded): Promise<string> {
-   const hash = createHash("md5");
-   for (let index = 0; index < decoded.pictures.length; index++) hash.update(await readPicture(raw, index, decoded.frameSize));
-   return hash.digest("hex");
+   if (first.size !== second.size) return false;
+   const [left, right] = await Promise.all(
+      [one, other].map(async (path) => {
+         const hash = createHash("md5");
+         for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+         return hash.digest("hex");
+      })
+   );
+   return left === right;
 }
 
 /** The picture nearest to a time, as the timeline snaps it; the number of pictures for the end of the file. */
@@ -168,24 +181,28 @@ export async function checkExport(
 
    const size = reference.decoded.frameSize;
    const differing = clips.map(() => 0);
-   const decoded = await decode(output, video, async (picture, index) => {
-      const want = wanted[index];
-      if (!want) return;
-      const original = await readPicture(reference.raw, want.picture, size);
-      if (picture.length !== original.length || picture.equals(original)) return;
-      measured.encoded++;
-      const next = pictures[want.picture + 1]?.time ?? reference.duration;
-      differing[want.clip]! += next - pictures[want.picture]!.time;
-      const quality = psnr(picture, original, video.pix_fmt!);
-      measured.worst = Math.min(measured.worst, quality);
-      const name = `Output frame ${index} (source frame ${want.picture})`;
-      if (quality < lowestQuality) add("quality", `${name} matches its source frame at only ${quality.toFixed(1)} dB.`);
-      // In a still scene an encoder skips changes nobody can see, and the frame before matches about as well.
-      for (const other of quality < nearlyEqual ? [want.picture - 1, want.picture + 1] : []) {
-         if (!pictures[other] || pictures[other].hash === pictures[want.picture]!.hash) continue;
-         if (psnr(picture, await readPicture(reference.raw, other, size), video.pix_fmt!) > quality + 1) add("order", `${name} shows source frame ${other}.`);
+   const decoded = await decode(output, info, video, join(dirname(reference.path), `${basename(output)}-${randomUUID()}.raw`));
+   try {
+      for (const [index, { hash }] of decoded.pictures.entries()) {
+         const want = wanted[index];
+         if (!want || decoded.frameSize !== size || hash === pictures[want.picture]!.hash) continue;
+         const [picture, original] = await Promise.all([decoded.read(index), reference.decoded.read(want.picture)]);
+         measured.encoded++;
+         const next = pictures[want.picture + 1]?.time ?? reference.duration;
+         differing[want.clip]! += next - pictures[want.picture]!.time;
+         const quality = psnr(picture, original, video.pix_fmt!);
+         measured.worst = Math.min(measured.worst, quality);
+         const name = `Output frame ${index} (source frame ${want.picture})`;
+         if (quality < lowestQuality) add("quality", `${name} matches its source frame at only ${quality.toFixed(1)} dB.`);
+         // In a still scene an encoder skips changes nobody can see, and the frame before matches about as well.
+         for (const other of quality < nearlyEqual ? [want.picture - 1, want.picture + 1] : []) {
+            if (!pictures[other] || pictures[other].hash === pictures[want.picture]!.hash) continue;
+            if (psnr(picture, await reference.decoded.read(other), video.pix_fmt!) > quality + 1) add("order", `${name} shows source frame ${other}.`);
+         }
       }
-   });
+   } finally {
+      await decoded.close();
+   }
    measured.frames = decoded.pictures.length;
    if (decoded.frameSize !== size) add("tracks", "The export changed the picture size or format.");
    if (decoded.pictures.length !== wanted.length) {
@@ -213,12 +230,15 @@ export async function checkExport(
 
    if (reference.agrees) {
       const second = await secondOpinion(output, video, hardware);
-      if (second !== null) {
-         const hash = createHash("md5");
-         await decode(output, video, (picture) => void hash.update(picture));
-         if (second !== hash.digest("hex")) add("decoder", "Another decoder shows other pictures.");
+      if (second !== null && !samePictures(second, decoded)) {
+         const broken = second.findIndex((hash, index) => hash !== decoded.pictures[index]?.hash);
+         add("decoder", `Another decoder shows ${second.length} pictures, and other ones from output frame ${broken}.`);
       }
    }
+   for (const label of await colorLabels(output, video))
+      // A video cut at a keyframe that is hidden now can have none left to compare with.
+      if (reference.labels.size && !reference.labels.has(label))
+         add("labels", `Part of the export is labeled ${label} instead of ${[...reference.labels].join(" or ")}.`);
 
    // Players seek, and what they show from there must be the same pictures. A seek may land a few frames past its target:
    // FFmpeg looks a keyframe up by its decode time in MP4.
@@ -327,12 +347,16 @@ async function compareAudio(reference: Reference, output: string, info: Details,
    const written = await packets(output);
    for (const [index, stream] of before.entries()) {
       const result = after[index]!;
+      await compareHearing(reference, output, stream, index, clips, add);
       // MP4 edit lists count whole milliseconds.
       const slack = tick(stream) + tick(result) + tick(reference.video) + 0.001;
       if (losslessAudio(stream.codec_name)) {
          let original = reference.sounds.get(stream.index);
          if (!original) reference.sounds.set(stream.index, (original = sound(reference.path, stream)));
-         compareSamples(await original, await sound(output, result), clips, reference.origin, slack, expected.lossless ? 0.15 : 0, index, add);
+         // Without encoding only whole packets can be joined, so the sound of later clips is up to half a packet off.
+         const packet = written.find((item) => item.stream === result.index)?.duration ?? 0;
+         const joined = expected.lossless && clips.length > 1 ? packet / 2 : 0;
+         compareSamples(await original, await sound(output, result), clips, reference.origin, slack + joined, expected.lossless ? 0.15 : 0, index, add);
          continue;
       }
       const source = reference.packets.filter((packet) => packet.stream === stream.index);
@@ -341,6 +365,12 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       const muted = Number(result["start_time"]) - (copies[0]?.pts ?? 0);
       if (copies.length && !expected.mp4 && stream.codec_name !== "opus" && muted > slack)
          add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
+      const drift = slippedSound(result, copies, clips, slack);
+      if (drift)
+         add(
+            "audio drift",
+            `Audio ${index + 1} plays ${(drift.late * 1000).toFixed(1)} ms late at ${drift.time.toFixed(2)}s in a player that joins packets back to back.`
+         );
       const places = new Map<string, number[]>();
       for (const copy of copies) places.set(copy.hash, [...(places.get(copy.hash) ?? []), copy.pts]);
       const allowed = new Map<string, number[]>();
@@ -365,6 +395,72 @@ async function compareAudio(reference: Reference, output: string, info: Details,
             add("audio sync", `Audio ${index + 1} has a packet at ${copy.pts.toFixed(4)}s that belongs at ${times[0]!.toFixed(4)}s.`);
       }
    }
+}
+
+/**
+ * Browsers play sound packets back to back and ignore small gaps and overlaps between them, so what a join adds or leaves
+ * out has to even out. A gap of more than a packet is in the source itself.
+ */
+function slippedSound(stream: Stream, copies: Packet[], clips: Clip[], slack: number): { time: number; late: number } | null {
+   // Matroska rounds lengths to milliseconds, which adds up over a clip, so only codecs with packets of one known length count.
+   const samples = { aac: 1024, mp3: 1152, mp2: 1152, ac3: 1536 }[stream.codec_name];
+   if (!samples) return null;
+   const length = samples / Number(stream.sample_rate);
+   let played = copies[0]?.pts ?? 0;
+   for (const { pts } of copies) {
+      const late = played - pts;
+      if (late < -length - slack) played = pts;
+      else if (clips.length > 1 && Math.abs(late) > length / 2 + slack) return { time: pts, late };
+      played += length;
+   }
+   return null;
+}
+
+/** Listens to the start and the end of the export, as decoded sound. The packets in between are checked one by one. */
+async function compareHearing(reference: Reference, output: string, stream: Stream, index: number, clips: Clip[], add: Add): Promise<void> {
+   const track = ofType(reference.details, "audio").indexOf(stream);
+   const begins = reference.packets.find((packet) => packet.stream === stream.index)?.pts ?? Infinity;
+   // The first packets after a cut lack the one they overlap with.
+   const edge = 0.08;
+   const last = clips.at(-1)!;
+   for (const [clip, at] of [[clips[0]!, edge] as const, [last, Math.max(edge, last.end - last.start - 2 - edge)] as const]) {
+      const length = clip.end - clip.start;
+      // FFmpeg puts the first sound of a transport stream at the wrong time when it seeks to before it.
+      if (length < 0.5 || begins > clip.start) continue;
+      const count = Math.floor(Math.min(2, length - at - edge) * 8000);
+      const want = await hear(reference.path, track, clip.start + at, clip.start);
+      if (want.every((sample) => Math.abs(sample) < 0.0005)) continue;
+      const match = bestShift(want, await hear(output, index, clip.offset + at, clip.offset), count);
+      if (match && (Math.abs(match.shift) > hearable || match.likeness < 0.5))
+         add(
+            "hearing",
+            `Audio ${index + 1} sounds ${((match.shift / 8000) * 1000).toFixed(1)} ms off at ${(clip.offset + at).toFixed(2)}s, ${(match.likeness * 100).toFixed(0)}% alike.`
+         );
+   }
+}
+/** Copied sound moves by up to half a packet where clips join: 12 ms, in samples at 8 kHz. */
+const hearable = 12 * 8;
+/** How far one recording lies behind another, in samples, or null when there is nothing to hear. */
+function bestShift(want: Float32Array, have: Float32Array, count: number): { shift: number; likeness: number } | null {
+   const reach = Math.min(800, Math.floor(count / 4));
+   const energy = (data: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      for (let at = from; at < to; at++) sum += (data[at] ?? 0) ** 2;
+      return sum;
+   };
+   const [from, to] = [reach, count - reach];
+   const wanted = energy(want, from, to);
+   if (wanted / (to - from) < 1e-7) return null;
+   let best = { shift: 0, likeness: -1 };
+   for (let step = 0; step <= 2 * reach; step++) {
+      const shift = step % 2 ? -(step + 1) / 2 : step / 2;
+      let sum = 0;
+      for (let at = from; at < to; at++) sum += (want[at] ?? 0) * (have[at + shift] ?? 0);
+      const likeness = sum / Math.sqrt(wanted * energy(have, from + shift, to + shift) || 1);
+      if (likeness > best.likeness + 1e-4) best = { shift, likeness };
+      if (step === 0 && likeness > 0.995) break;
+   }
+   return best;
 }
 
 /** Samples from a moment on, silent where the track has none. */

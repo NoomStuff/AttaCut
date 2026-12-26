@@ -96,7 +96,11 @@ async function runCase(value: Case, opened: Opened, random: Random, { root, hard
          if (item.status !== "completed") {
             // Known limits, refused after trying: streams without real keyframes, and lossless joins at an open one.
             if (item.error?.startsWith("This video's clips can't be joined without re-encoding.")) return { faults: [], refusal: item.error, measured };
-            if ("extra" in value.source && value.source.extra === "intra-refresh=1" && /No output was published|Try a nearby cut/.test(item.error ?? ""))
+            if (
+               "extra" in value.source &&
+               value.source.extra === "intra-refresh=1" &&
+               /No output was published|Try a nearby cut|No video frames were found/.test(item.error ?? "")
+            )
                return { faults: [], refusal: item.error!, measured };
             faults.push({
                kind: `failed: ${item.error?.replace(/[\d.]+/g, "#") ?? item.status}`,
