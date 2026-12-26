@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <libavutil/crc.h>
 #include "media.h"
 
 static pthread_mutex_t cache_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -217,7 +218,15 @@ static bool scan_packets(Request *request, AVFormatContext *format, int index, P
    return !request_cancelled(request);
 }
 
-/** A table op_index sent earlier: columns of doubles, then the keyframe flags. */
+/** Starts from all ones, as a sum that starts from zero takes a file of only zeros for a good one. */
+static uint32_t checksum(const Str *data, size_t length) {
+   return av_crc(av_crc_get_table(AV_CRC_32_IEEE), UINT32_MAX, (const uint8_t *)data->data, length);
+}
+
+/**
+ * A table op_index sent earlier: columns of doubles, the keyframe flags, then a checksum. A crash or a full disk can leave
+ * any part of it missing or zeroed, and cuts are planned with it, so a damaged one is never used.
+ */
 static bool read_stored(const char *path, PacketTable *out) {
    FILE *file = path ? open_file(path, "rb") : NULL;
    if (!file) return false;
@@ -227,8 +236,9 @@ static bool read_stored(const char *path, PacketTable *out) {
    size_t length;
    while ((length = fread(block, 1, sizeof block, file))) str_append(&data, block, length);
    fclose(file);
-   const size_t row = 3 * sizeof(double) + 1, count = data.length / row;
-   const bool valid = count && data.length == count * row;
+   const size_t row = 3 * sizeof(double) + 1, count = data.length / row, size = count * row;
+   uint32_t expected;
+   const bool valid = count && data.length == size + sizeof expected && (memcpy(&expected, data.data + size, sizeof expected), checksum(&data, size) == expected);
    for (size_t i = 0; valid && i < count; i++) {
       double values[3];
       for (int c = 0; c < 3; c++) memcpy(&values[c], data.data + ((size_t)c * count + i) * sizeof(double), sizeof(double));
@@ -265,9 +275,8 @@ static bool build_index(Request *request, SourceIndex *index) {
    if (!(mov && read_moov(index->path, index->size, &index->frames, &index->lead))) {
       table_free(&index->frames);
       table_free(&index->lead);
-      index->scanned = true;
-      if (!read_stored(json_string(request->args, "stored"), &index->frames) &&
-          !(matroska && mkv_frames(index->path, video_ordinal(format, index->stream), video->codecpar->video_delay, frame_duration, &index->frames))) {
+      index->scanned = !read_stored(json_string(request->args, "stored"), &index->frames);
+      if (index->scanned && !(matroska && mkv_frames(index->path, video_ordinal(format, index->stream), video->codecpar->video_delay, frame_duration, &index->frames))) {
          table_free(&index->frames);
          lower_thread_priority();
          scan_packets(request, format, index->stream, &index->frames);
@@ -435,19 +444,20 @@ bool read_window(Request *request, const char *path, int stream, int64_t from, i
    return true;
 }
 
-static void write_table(Request *request, const PacketTable *table, bool frames_only) {
+/** Presentation times and keyframe flags, with `whole` also decode times, durations and the checksum read_stored asks for. */
+static void write_table(Request *request, const PacketTable *table, bool whole) {
    Str json;
    str_init(&json);
    js_begin_object(&json);
    js_key(&json, "count");
    js_int(&json, (int64_t)table->count);
    js_key(&json, "scanned");
-   js_bool(&json, !frames_only);
+   js_bool(&json, whole);
    js_end_object(&json);
    Str data;
    str_init(&data);
    write_doubles(&data, table->pts, table->count);
-   if (!frames_only) {
+   if (whole) {
       write_doubles(&data, table->dts, table->count);
       int64_t *durations = malloc(table->count * sizeof *durations + 1);
       for (size_t i = 0; i < table->count; i++) durations[i] = table->duration[i];
@@ -455,6 +465,10 @@ static void write_table(Request *request, const PacketTable *table, bool frames_
       free(durations);
    }
    str_append(&data, (const char *)table->key, table->count);
+   if (whole) {
+      const uint32_t sum = checksum(&data, data.length);
+      str_append(&data, (const char *)&sum, sizeof sum);
+   }
    send_chunk(request, &json, data.data, data.length);
    str_free(&data);
    send_result(request, &json);
@@ -466,7 +480,7 @@ void op_index(Request *request) {
    if (!path) return send_error(request, "Missing path");
    SourceIndex *index = index_acquire(request, path);
    if (!index) return;
-   write_table(request, &index->frames, !index->scanned);
+   write_table(request, &index->frames, index->scanned);
    index_release(index);
 }
 
@@ -477,6 +491,6 @@ void op_window(Request *request) {
    int64_t from = json_int(request->args, "from", 0), to = json_int(request->args, "to", 0);
    PacketTable table;
    table_init(&table);
-   if (read_window(request, path, stream, from, to, &table)) write_table(request, &table, false);
+   if (read_window(request, path, stream, from, to, &table)) write_table(request, &table, true);
    table_free(&table);
 }

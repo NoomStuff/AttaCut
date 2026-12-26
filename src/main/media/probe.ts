@@ -257,7 +257,7 @@ async function readIndex(source: ProbedSource): Promise<FrameIndex> {
    if (indexFolder && stored && meta.scanned) void writeCached(indexFolder, stored, [data]);
    const listed = doubles(data, 0, meta.count, source.clock.origin);
    const frames = source.statedDuration === undefined ? listed : listed.subarray(0, lowerBound(listed, sourceEnd(source)));
-   const flags = data.subarray(data.length - meta.count);
+   const flags = data.subarray((meta.scanned ? 3 : 1) * meta.count * 8);
    return { frames, keys: frames.filter((_, index) => flags[index] === 1) };
 }
 
