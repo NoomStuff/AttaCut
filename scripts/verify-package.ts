@@ -10,6 +10,7 @@ import { verifyWindowsPayloads } from "./verify-windows-payloads";
 import { verifyUnixPayloads } from "./verify-unix-payloads";
 import { verifyInstaller } from "./verify-installer";
 import { verifyUpdate } from "./verify-update";
+import { version } from "../package.json";
 
 if (!hasDisposableDesktop()) {
    await runDesktopTests("package");
@@ -143,6 +144,52 @@ async function smokeLauncher(): Promise<void> {
    }
 }
 
+// Windows holds a profile for a moment after its processes are killed.
+async function removeProfile(profile: string): Promise<void> {
+   for (let attempt = 1; existsSync(profile); attempt++) {
+      try {
+         rmSync(profile, { recursive: true, force: true });
+      } catch (error) {
+         if (attempt === 20) throw error;
+         await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+   }
+}
+
+// A second start of the portable must hand over its video without touching the files of the running copy.
+async function smokePortable(): Promise<void> {
+   const portable = resolve(`release/AttaCut-${version}-win-${process.arch}.exe`);
+   const profile = mkdtempSync(join(tmpdir(), "attacut-portable-"));
+   if (!resolve(profile).startsWith(resolve(tmpdir()) + sep)) throw new Error("Refusing to remove a profile outside the temp directory");
+   const start = (args: string[]) =>
+      spawn(portable, args, {
+         env: { ...process.env, ATTACUT_TESTING: "1", ATTACUT_TEST_INACTIVE: "1", ATTACUT_HIDDEN: "0", ATTACUT_OPEN_FILE: "", ATTACUT_USER_DATA: profile },
+         stdio: "ignore",
+         windowsHide: true,
+      });
+   const first = start([]);
+   let second: ReturnType<typeof start> | undefined;
+   try {
+      const deadline = Date.now() + 60_000;
+      while (!existsSync(join(profile, "lockfile"))) {
+         if (Date.now() > deadline) throw new Error("Portable smoke failed: the app did not start within 60s");
+         await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      const repeated = (second = start([resolve("work/fixture.mp4")]));
+      const code = await Promise.race([
+         new Promise<number | null>((resolveExit) => repeated.once("exit", resolveExit)),
+         new Promise<"still running">((resolveExit) => setTimeout(() => resolveExit("still running"), 60_000)),
+      ]);
+      if (code !== 0) throw new Error(`Portable smoke failed: a second start did not hand over to the running copy (${code})`);
+      if (first.exitCode !== null) throw new Error("Portable smoke failed: a second start ended the running copy");
+   } finally {
+      for (const child of [second, first])
+         if (child?.pid && child.exitCode === null)
+            await promisify(execFile)("taskkill", ["/F", "/T", "/PID", String(child.pid)], { windowsHide: true }).catch(() => undefined);
+      await removeProfile(profile);
+   }
+}
+
 // The suites drive the packaged engine. ffmpeg and ffprobe only make and inspect test media.
 const tools = { FFMPEG_PATH: process.env["FFMPEG_PATH"], FFPROBE_PATH: process.env["FFPROBE_PATH"] };
 if (!tools.FFMPEG_PATH || !tools.FFPROBE_PATH) throw new Error("Set FFMPEG_PATH and FFPROBE_PATH to the test media tools.");
@@ -154,6 +201,7 @@ const env = {
    ATTACUT_EXECUTABLE: executable,
 };
 if (hasLauncher) await smokeLauncher();
+if (process.platform === "win32") await smokePortable();
 const reusable =
    smoke || (receipt ? await canReuseMediaVerification(receipt, process.cwd(), env.ATTACUT_MEDIA_PATH, env.FFMPEG_PATH, env.FFPROBE_PATH) : false);
 if (reusable) console.log("Identical source, dependencies and media tools already passed the full suite. Running bundled-media smoke and packaged UI.");

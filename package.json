@@ -161,6 +161,7 @@
       },
       "portable": {
          "splashImage": "build/splash.bmp",
+         "unpackDirName": true,
          "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
       },
       "mac": {
