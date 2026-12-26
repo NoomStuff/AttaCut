@@ -109,6 +109,8 @@ typedef struct {
    int64_t written;
    /** Source sample after the last decoded frame, or AV_NOPTS_VALUE after a seek. */
    int64_t next;
+   /** Where copied packets played back to back have got to on the output clock, or AV_NOPTS_VALUE before the first. */
+   int64_t played;
    AVRational base;
 } AudioTrack;
 
@@ -687,6 +689,7 @@ static bool setup_streams(Export *e) {
       memset(track, 0, sizeof *track);
       track->source = (int)json_int(item, "index", -1);
       track->encode = json_bool(item, "encode", false);
+      track->played = AV_NOPTS_VALUE;
       if (track->source < 0 || track->source >= (int)e->input->nb_streams) return fail(e, "Audio track not found."), false;
       AVStream *stream = copy_stream(e, track->source);
       if (!stream) return false;
@@ -927,6 +930,7 @@ typedef struct {
    int count;
    /** The clip after this one starts with copied frames. */
    bool before_copy;
+   bool last;
 } Clip;
 
 static bool parse_clip(Export *e, const Json *item, Clip *clip) {
@@ -941,6 +945,7 @@ static bool parse_clip(Export *e, const Json *item, Clip *clip) {
       segment->end = json_int(span, "end", 0);
       segment->decode_from = json_int(span, "decodeFrom", segment->start);
    }
+   clip->last = !item->next;
    const Json *next = item->next ? json_get(item->next, "spans") : NULL;
    clip->before_copy = next && next->child && !json_bool(next->child, "encode", false);
    if (clip->end <= clip->start || !clip->count) {
@@ -1013,6 +1018,35 @@ static void progress(Export *e, int64_t position) {
    }
 }
 
+/**
+ * Copies a sound packet of a clip. Packets do not end where clips do, and many players join them back to back without a
+ * look at their times. So a join takes the packets that bring the sound closest to the picture, half a packet off at
+ * most, and what one join is off by does not add up with the next.
+ */
+static void copy_audio(Export *e, const Clip *clip, AudioTrack *track, const AVPacket *packet, bool first_clip, int64_t start, int64_t finish, int64_t moved) {
+   AVRational base = e->input->streams[track->source]->time_base;
+   AVCodecParameters *p = e->output->streams[track->output]->codecpar;
+   AVRational sample = {1, FFMAX(p->sample_rate, 1)};
+   int samples = av_get_audio_frame_duration2(p, packet->size);
+   int64_t length = samples > 0 ? samples : av_rescale_q(packet->duration, base, sample);
+   int64_t time = av_rescale_q(packet->pts - start + moved, base, sample);
+   int64_t opening = av_rescale_q(moved, base, sample), closing = av_rescale_q(finish - start + moved, base, sample);
+   bool follows = track->played != AV_NOPTS_VALUE && llabs(time - track->played) <= length;
+   if (first_clip) {
+      /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
+      if (e->mp4 ? packet->pts + 2 * packet->duration <= start : packet->pts < start) return;
+   } else if (time + length / 2 < (follows ? track->played : opening)) return;
+   if (!clip->last && follows && track->played + length / 2 >= closing) return;
+   track->played = (follows ? track->played : time) + length;
+   AVPacket *copy = av_packet_clone(packet);
+   copy->pts += moved - start;
+   copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - start;
+   /* A fragmented MP4 stretches the packet before a gap over all of it. */
+   if (samples > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, sample, base, AV_ROUND_UP));
+   write_packet(e, copy, track->output, base);
+   av_packet_free(&copy);
+}
+
 /** Audio, subtitle and data packets of one clip. */
 static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_clip, AVPacket *packet, bool *audio_done) {
    int index = packet->stream_index;
@@ -1032,19 +1066,7 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          if (packet->pts + packet->duration >= s - av_rescale_q(1, (AVRational){1, 1}, base)) decode_audio(e, track, packet, clip->start, clip->end, offset);
          return;
       }
-      /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
-      bool keep = e->mp4 && first_clip ? packet->pts + 2 * packet->duration > s : packet->pts >= s;
-      if (keep) {
-         AVPacket *copy = av_packet_clone(packet);
-         copy->pts += moved - s;
-         copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - s;
-         /* A fragmented MP4 stretches the packet before a gap over all of it. */
-         int samples = av_get_audio_frame_duration2(e->output->streams[track->output]->codecpar, copy->size);
-         int rate = e->output->streams[track->output]->codecpar->sample_rate;
-         if (samples > 0 && rate > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, (AVRational){1, rate}, base, AV_ROUND_UP));
-         write_packet(e, copy, track->output, base);
-         av_packet_free(&copy);
-      }
+      copy_audio(e, clip, track, packet, first_clip, s, finish, moved);
       return;
    }
    for (int i = 0; i < e->subtitle_count; i++)
