@@ -193,6 +193,11 @@ void op_probe(Request *request) {
       int64_t scanned = scanned_duration(request, format);
       if (scanned > 0) duration = scanned;
    }
+   if (video >= 0 && duration > 0 && strstr(format->iformat->name, "mp4") && format->streams[video]->codecpar->video_delay > 0) {
+      /* libav adds up the lengths of the frames in decode order, which falls short of the last ones shown when a trim left out others. */
+      int64_t end = mov_frames_end(path);
+      if (end != AV_NOPTS_VALUE) duration = FFMAX(duration, av_rescale_q(end, format->streams[video]->time_base, AV_TIME_BASE_Q) - known_time(format->start_time));
+   }
    if (request_cancelled(request)) {
       avformat_close_input(&format);
       return send_error(request, "Cancelled");
