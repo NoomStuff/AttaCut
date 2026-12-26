@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ffmpegBase, runMedia } from "../../media-cli.ts";
 import type { Random } from "./random.ts";
@@ -38,6 +38,10 @@ export interface SourceSpec {
    origin: number;
    /** Stream-copy the finished file from this many seconds, as recorders and clip sites do. */
    trim: number;
+   /** Stream-copy only this many seconds, which leaves out frames shown before the last ones that are kept. */
+   stop?: number;
+   /** Seconds an edit list hides at the end, as phones do when they trim. */
+   hidden?: number;
 }
 
 const audioCodecs: Record<string, string[]> = {
@@ -126,6 +130,8 @@ export function randomSource(random: Random): SourceSpec {
       ...(isMp4(container) && random.chance(0.1) ? { appTag: true } : {}),
       origin,
       trim: random.chance(0.15) ? Number((random.next() * seconds * 0.4).toFixed(3)) : 0,
+      ...(random.chance(0.1) ? { stop: Number((seconds * (0.5 + random.next() * 0.4)).toFixed(3)) } : {}),
+      ...(isMp4(container) && random.chance(0.1) ? { hidden: Number((random.next() * seconds * 0.2).toFixed(3)) } : {}),
    };
 }
 
@@ -139,6 +145,8 @@ export function simplerSources(spec: SourceSpec): SourceSpec[] {
       appTag: false,
       origin: 0,
       trim: 0,
+      stop: 0,
+      hidden: 0,
       rotation: 0,
       timing: "constant",
       forced: [],
@@ -233,6 +241,28 @@ const chapterFile = (seconds: number) =>
       )
       .join("");
 
+/** Shortens the edits of every track and nothing else. FFmpeg writes edit lists that run to the end. */
+async function hideEnd(path: string, seconds: number): Promise<void> {
+   const data = await readFile(path);
+   const boxes = (type: string) => {
+      const found: number[] = [];
+      for (let at = data.indexOf(type); at >= 0; at = data.indexOf(type, at + 4)) found.push(at + 4);
+      return found;
+   };
+   const movie = boxes("mvhd")[0]!;
+   const length = data.readUInt32BE(movie + 16) - Math.round(seconds * data.readUInt32BE(movie + 12));
+   data.writeUInt32BE(length, movie + 16);
+   for (const track of boxes("tkhd")) data.writeUInt32BE(Math.min(length, data.readUInt32BE(track + 20)), track + 20);
+   for (const list of boxes("elst"))
+      for (let entry = 0, left = length; entry < data.readUInt32BE(list + 4); entry++) {
+         const at = list + 8 + entry * 12;
+         const kept = Math.min(left, data.readUInt32BE(at));
+         data.writeUInt32BE(kept, at);
+         left -= kept;
+      }
+   await writeFile(path, data);
+}
+
 const building = new Map<string, Promise<string>>();
 /** Writes the file a spec describes, once per folder. */
 export function buildSource(spec: SourceSpec, folder: string): Promise<string> {
@@ -279,6 +309,7 @@ async function writeSource(spec: SourceSpec, folder: string, id: string, path: s
    const steps: string[][] = [];
    if (spec.rotation) steps.push(["-display_rotation:v:0", String(spec.rotation)]);
    if (spec.trim) steps.push(["-ss", String(spec.trim)]);
+   if (spec.stop) steps.push(["-t", String(spec.stop)]);
    const files = [...steps.map((_, index) => scratch(`step-${index}${spec.container}`)), scratch(`done${spec.container}`)];
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -319,6 +350,7 @@ async function writeSource(spec: SourceSpec, folder: string, id: string, path: s
          ...(index === steps.length - 1 ? muxer : []),
          files[index + 1]!,
       ]);
+   if (spec.hidden && !spec.fragmented) await hideEnd(files.at(-1)!, spec.hidden);
    await rename(files.at(-1)!, path);
    await Promise.all([...files.slice(0, -1), ...texts].map((file) => rm(file, { force: true })));
    return path;

@@ -225,6 +225,48 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
          combined: true,
       },
    },
+   {
+      name: "The last frame of a file that says it ends where that starts",
+      source: { bframes: 3, audio: [{ codec: "aac", late: 0, early: 0 }], stop: 2.1 },
+      cut: { clips: [{ first: 64, last: 65, nudge: 0 }] },
+   },
+   {
+      name: "Up to the end of a video whose real end is hidden by its edit list",
+      source: { bframes: 2, audio: [{ codec: "aac", late: 0, early: 0 }], hidden: 0.71 },
+      cut: { clips: [{ first: 40, last: 69, nudge: 0 }] },
+   },
+   {
+      name: "All of a video whose real end is hidden by its edit list, as another format",
+      source: { bframes: 2, audio: [{ codec: "aac", late: 0, early: 0 }], hidden: 0.71 },
+      cut: { clips: [{ first: 0, last: 69, nudge: 0 }], container: ".mkv" },
+   },
+   {
+      name: "Without encoding, up to a hidden end that the last frames need",
+      source: { bframes: 2, hidden: 0.64 },
+      cut: { clips: [{ first: 40, last: 71, nudge: 0 }], lossless: true },
+      refused:
+         "The last frames of this video need ones that were trimmed off after them, so they cannot be cut without re-encoding. End the clip a few frames earlier or turn off Force lossless export.",
+   },
+   {
+      name: "Up to a hidden end of a video that says it runs on past that",
+      source: { rate: "48", bframes: 3, gop: 48, frames: 97, timing: "pause", origin: 0.5, hidden: 0.286 },
+      cut: { clips: [{ first: 5, last: 84, nudge: 0 }] },
+   },
+   {
+      name: "Reordered frames right after a pause, as .mkv",
+      source: { bframes: 3, gop: 48, frames: 97, timing: "pause" },
+      cut: { clips: [{ first: 48, last: 52, nudge: 0 }], container: ".mkv" },
+   },
+   {
+      name: "One frame in which lossless sound starts",
+      source: { rate: "120", frames: 240, audio: [{ codec: "alac", late: 0.199, early: 0 }] },
+      cut: { clips: [{ first: 23, last: 24, nudge: 0 }] },
+   },
+   {
+      name: "Sound that stays with the picture over many joined clips",
+      source: { audio: [{ codec: "aac", late: 0, early: 0 }] },
+      cut: { clips: Array.from({ length: 9 }, (_, index) => ({ first: index * 10, last: index * 10 + 7, nudge: 0 })), combined: true },
+   },
 ];
 
 const plain: SourceSpec = {
