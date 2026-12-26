@@ -104,7 +104,8 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
             );
          if (type === "audio" && stream.startTime !== undefined && result.startTime !== undefined) {
             const actualStart = Math.max(0, result.startTime);
-            const slack = Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001;
+            // MP4 stores where a track starts in whole milliseconds.
+            const slack = Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.001;
             const moved = (expectedStart: number) => Math.abs(expectedStart - actualStart) > slack;
             if (moved(firstSound(stream.startTime, cuts)) && !(await quiet(stream)) && moved(firstSound(stream.startTime, cuts, await silentStart(stream))))
                throw new Error("The export moved an audio track. No output was published.");
