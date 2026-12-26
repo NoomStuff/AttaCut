@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { ffmpegBase, runMedia } from "../media-cli.ts";
@@ -104,19 +104,25 @@ console.log("PASS whole-source multi-video preservation, selected-audio mux plan
 // Transport streams and Matroska are read from end to end, so their index is stored. A damaged one must be read again, never trusted.
 const matroskaPath = join(directory, "recording.mkv");
 await runMedia("ffmpeg", [...ffmpegBase, "-i", resolve("work/fixture.mp4"), "-map", "0:v:0", "-t", "2", "-c", "copy", matroskaPath]);
+const damages: ((stored: Buffer) => Buffer)[] = [(stored) => stored, (stored) => stored.subarray(0, 100), (stored) => Buffer.alloc(stored.length)];
 for (const path of [transportPath, matroskaPath]) {
-   const cache = join(directory, `indexes${extname(path)}`);
    const read = async () => frameIndex(await probeSource(path));
    const scanned = await read();
-   configureIndexCache(cache);
-   assert.deepEqual(await read(), scanned);
-   const stored = async () => (await readdir(cache).catch(() => [])).filter((name) => name.endsWith(".index"));
-   while (!(await stored()).length) await setTimeout(20);
-   const [name] = await stored();
-   mediaCore.stop();
-   assert.deepEqual(await read(), scanned);
-   await truncate(join(cache, name!), 100);
-   mediaCore.stop();
-   assert.deepEqual(await read(), scanned);
+   for (const [index, damage] of damages.entries()) {
+      const cache = join(directory, `indexes${extname(path)}-${index}`);
+      configureIndexCache(cache);
+      // A new engine has no frame list in memory, so it has to scan or open the stored one.
+      mediaCore.stop();
+      assert.deepEqual(await read(), scanned);
+      const stored = async () => (await readdir(cache).catch(() => [])).filter((name) => name.endsWith(".index"));
+      while (!(await stored()).length) await setTimeout(20);
+      const file = join(cache, (await stored())[0]!);
+      await writeFile(file, damage(await readFile(file)));
+      mediaCore.stop();
+      let trusted = false;
+      await mediaCore.call("index", { path, stored: file }, { onChunk: ({ meta }) => (trusted = !(meta as { scanned: boolean }).scanned) });
+      assert.equal(trusted, index === 0, `${extname(path)} list with damage ${index}`);
+      assert.deepEqual(await read(), scanned);
+   }
 }
 console.log("PASS stored frame index matches a fresh scan and survives damage");
