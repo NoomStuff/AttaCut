@@ -111,10 +111,12 @@ export async function analyzeCut(source: ProbedSource, clip: Clip, signal?: Abor
    return { ...analysis, streams, changes: [...new Set(changes)] };
 }
 
-/** Whether the first frame needs a keyframe that an MP4 edit list hides, as phones do when they trim. Only a copy of the file can keep that. */
-async function startsHidden(source: ProbedSource, first: number, signal?: AbortSignal): Promise<boolean> {
-   const packets = await packetWindow(source, first, first, signal);
-   return packets.length > 0 && !packets.some((packet) => packet.key && packet.pts === first);
+/** Whether an MP4 edit list hides frames the first or last ones may need, as phones do when they trim. Only a copy of the file can keep those. */
+async function hidesFrames(source: ProbedSource, frames: Float64Array, signal?: AbortSignal): Promise<boolean> {
+   const first = frames[0]!;
+   const last = frames[frames.length - 1]!;
+   const [opening, closing] = await Promise.all([packetWindow(source, first, first, signal), packetWindow(source, last, last, signal)]);
+   return (opening.length > 0 && !opening.some((packet) => packet.key && packet.pts === first)) || closing.some((packet) => packet.pts > last);
 }
 
 async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSignal, intent: CutIntent = {}): Promise<CutAnalysis> {
@@ -156,7 +158,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    if (clip.start === 0 && Math.abs(clip.end - source.duration) < 0.0001 && source.statedDuration === undefined) {
       const identical = !intent.combined && (intent.extension ?? source.extension).toLowerCase() === source.extension.toLowerCase();
       const fullCopy = identical && kept.length === source.streams.length;
-      if (fullCopy || !(await startsHidden(source, frames[0]!, signal)))
+      if (fullCopy || !(await hidesFrames(source, frames, signal)))
          return {
             execution: fullCopy ? "file-copy" : "remux",
             clip,
@@ -188,6 +190,13 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
    if (stop <= start) return unsupported("This selection is shorter than one video frame.");
    const [startPackets, endPackets] = await Promise.all([packetWindow(source, start, start, signal), packetWindow(source, stop, stop, signal)]);
    if (!startPackets.length || !endPackets.length) return unsupported("This file has no usable frame timestamps near the selected cuts.");
+   // Frames hidden after the last one are not part of any cut, also when the sound runs on past them.
+   const lastFrame = frames[frames.length - 1]!;
+   const hidden = endPackets.find((packet) => packet.pts > lastFrame)?.pts ?? Infinity;
+   const cleaned = cleanEnds(endPackets);
+   const ends = cleaned.filter((time) => time <= hidden);
+   // The end of the file is clean as well, unless the last frames need hidden ones.
+   if (hidden === Infinity || cleaned.includes(hidden)) ends.push(end);
    const allIntra = isIntraCodec(video.codec) || [...startPackets, ...endPackets].every((packet) => packet.key);
    if (intent.lossless && !allIntra) {
       // Force lossless is a safety net, so it keeps every selected frame: the start widens to
@@ -199,18 +208,21 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
          .map((packet) => packet.pts)
          .sort((a, b) => a - b);
       const widened = keys.filter((time) => time <= start).at(-1) ?? keys.find((time) => time > start);
-      const closing = [...cleanEnds(endPackets), end].sort((a, b) => a - b).find((time) => time >= stop) ?? end;
+      const closing = ends.filter((time) => time >= stop && time <= end);
       if (widened === undefined || widened >= stop)
          return unsupported("No keyframe falls inside this clip, so it cannot be cut without re-encoding. Make it longer or turn off Force lossless export.");
+      if (!closing.length)
+         return unsupported(
+            "The last frames of this video need ones that were trimmed off after them, so they cannot be cut without re-encoding. End the clip a few frames earlier or turn off Force lossless export."
+         );
       start = widened;
-      stop = closing;
+      stop = Math.min(...closing);
    }
    const keyBefore = (packets: PacketPoint[], time: number) => packets.filter((packet) => packet.key && packet.pts <= time).at(-1);
    const nextKey = startPackets.find((packet) => packet.key && packet.pts >= start)?.pts;
    const copyStart = nextKey ?? stop;
    // Copying up to the last clean point leaves only the few frames reordered across the cut to encode.
-   // A file that was cut short has no such freedom at its end: it stops wherever the data did.
-   const copyEnd = stop >= end && source.statedDuration === undefined ? stop : (cleanEnds(endPackets).findLast((time) => time <= stop) ?? start);
+   const copyEnd = Math.max(...ends.filter((time) => time <= stop));
    // FFmpeg drops the encoded frame right after an open HEVC keyframe, so a keyframe copied alone is encoded with the rest.
    const lonely = video.codec === "hevc" && copyEnd < stop && lowerBound(frames, copyEnd) - lowerBound(frames, copyStart) === 1;
    const points = [...new Map([...startPackets, ...endPackets].map((packet) => [packet.pts, packet])).values()].sort((a, b) => a.pts - b.pts);
@@ -223,7 +235,7 @@ async function analyzeRange(source: ProbedSource, clip: Clip, signal?: AbortSign
       spans.push({ start: copyStart, end: copyEnd, encode: false });
       if (copyEnd < stop) spans.push({ start: copyEnd, end: stop, encode: true, decodeFrom: decodeFrom(copyEnd) });
    }
-   const inSpan = (span: Span) => points.filter((point) => point.pts >= span.start && point.pts < span.end).map((point) => point.pts);
+   const inSpan = (span: Span) => points.filter((point) => point.pts >= span.start && point.pts < span.end && point.pts <= lastFrame).map((point) => point.pts);
    const copied = [
       ...new Set(
          spans
