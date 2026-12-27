@@ -65,10 +65,10 @@ export function useSmoothValue(target: number, options: SmoothOptions = {}): num
          const current = run.current;
          if (!current) return;
          const { duration = 170, follow } = optionsRef.current;
+         const elapsed = Math.max(0, now - current.last);
+         current.last = Math.max(current.last, now);
          let finished: boolean;
          if (follow) {
-            const elapsed = Math.max(0, now - current.last);
-            current.last = Math.max(current.last, now);
             display.current += (targetRef.current - display.current) * (1 - Math.exp(-elapsed / follow));
             finished = Math.abs(targetRef.current - display.current) < 0.00001;
          } else {

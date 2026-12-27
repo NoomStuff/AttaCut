@@ -1,14 +1,18 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import type { CSSProperties, RefObject } from "react";
 import type { Clip } from "../../../shared/types";
 import { clipColor } from "../editor/colors";
+import type { FrameGrid } from "../editor/frameGrid";
 import type { OverviewHold } from "../editor/timelineView";
 import { useClock } from "../playback/clock";
 import type { PlaybackClock } from "../playback/clock";
 import "./TimelineOverview.css";
 
-function OverviewPlayhead({ clock, duration }: { clock: PlaybackClock; duration: number }) {
-   return <span className="overview-playhead" style={{ left: percent(useClock(clock), duration) }} />;
+/** Marks the frame on screen, so it stays still while the playhead moves from one side of a frame to the other. */
+function OverviewPlayhead({ clock, frames, duration }: { clock: PlaybackClock; frames: FrameGrid; duration: number }) {
+   const time = useClock(clock);
+   const shown = useSyncExternalStore(clock.subscribe, clock.getResolved);
+   return <span className="overview-playhead" style={{ left: percent(shown !== null && frames.endsAt(time, shown) ? shown : time, duration) }} />;
 }
 
 const minimumFrameWidth = 10;
@@ -18,6 +22,7 @@ const percent = (time: number, duration: number) => `${(time / duration) * 100}%
 export function TimelineOverview({
    clips,
    clock,
+   frames,
    duration,
    start,
    length,
@@ -26,6 +31,7 @@ export function TimelineOverview({
 }: {
    clips: readonly Clip[];
    clock: PlaybackClock;
+   frames: FrameGrid;
    duration: number;
    start: number;
    length: number;
@@ -88,7 +94,7 @@ export function TimelineOverview({
       >
          {track}
          <span className="overview-window" ref={frame} />
-         {shown && <OverviewPlayhead clock={clock} duration={duration} />}
+         {shown && <OverviewPlayhead clock={clock} frames={frames} duration={duration} />}
       </div>
    );
 }

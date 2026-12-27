@@ -1,4 +1,4 @@
-import { constrainViewStart, frameLevelActive, heldViewStart, minimumViewLength, quantizeToFrame, restingTime, zoomLength } from "../editor/timelineView";
+import { constrainViewStart, frameLevelActive, heldViewStart, minimumViewLength, restingTime, zoomLength } from "../editor/timelineView";
 import type { OverviewHold } from "../editor/timelineView";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -14,6 +14,7 @@ import { clamp, formatTime } from "../../../shared/time";
 import { resolveBoundary, snapPlayhead, stepBoundary } from "../editor/navigation";
 import { IconButton } from "./Controls";
 import { KeyframeRuler, keyframeWaveMs, TimelineRuler } from "./TimelineRuler";
+import type { FrameGrid } from "../editor/frameGrid";
 import { EndCardMark } from "./EndCardMark";
 import { TimelineOverview } from "./TimelineOverview";
 import { TimelinePlayhead } from "./TimelinePlayhead";
@@ -38,7 +39,7 @@ interface TimelineProps {
    zoomRequest: { id: number; direction: number };
    viewRequest: { id: number; start: number; end: number; zoom: boolean };
    keyframes: number[];
-   lastFrame: number;
+   frames: FrameGrid;
    snapping: boolean;
    playing: boolean;
    trimAnimating: boolean;
@@ -50,7 +51,7 @@ interface TimelineProps {
    onSelect: (id: string) => void;
    onCommit: (document: EditDocument, group?: string) => void;
    // Pass the raw pointer time as `hover`, so boundary picks know which side the pointer is on.
-   onSeek: (time: number, preservePriority?: boolean, glide?: boolean, side?: "start" | "end", hover?: number) => void;
+   onSeek: (time: number, preservePriority?: boolean, glide?: boolean, side?: "start" | "end", hover?: number, frame?: number) => void;
    onDraft: (document: EditDocument | null) => void;
    onZoom: (percent: number, viewportWidth: number) => void;
    onTrimming: (active: boolean) => void;
@@ -80,7 +81,7 @@ export function Timeline({
    zoomRequest,
    viewRequest,
    keyframes,
-   lastFrame,
+   frames,
    snapping,
    playing,
    trimAnimating,
@@ -287,7 +288,10 @@ export function Timeline({
    useEffect(() => {
       return clock.subscribe(() => {
          const current = clock.get();
-         if (scrubbing.current !== null || drag.current || panning.current || overviewHold.current || current === lastPanTime.current) return;
+         // A view that scrolls under the pointer would put it over another frame.
+         const pointed = pressScrub.current !== null || scrubbing.current !== null;
+         if (pointed) lastPanTime.current = current;
+         if (pointed || drag.current || panning.current || overviewHold.current || current === lastPanTime.current) return;
          lastPanTime.current = current;
          const { duration: total } = latest.current;
          // Update from the pending view, not the last render, so wheel and zoom updates are kept.
@@ -382,23 +386,29 @@ export function Timeline({
    const scrubTarget = useCallback(
       (clientX: number) => {
          const raw = pointAt(clientX);
+         if (!frameLevel) {
+            const time = snapping ? snapPlayhead(raw, keyframes, duration) : raw;
+            return { time, frame: time };
+         }
          // At frame level the frame grid replaces keyframe snapping, since every legal cut sits on it.
-         if (frameLevel) return restingTime(raw, Math.max(0, Math.floor(raw / frameStep + 0.001) * frameStep), frameStep, lastFrame, duration);
-         return snapping ? snapPlayhead(raw, keyframes, duration) : raw;
+         const time = restingTime(raw, frames.nearest(raw), frameStep, frames.last, duration);
+         // Coming from inside a clip, its end shows the last frame that is kept.
+         const side = raw < time && document.clips.some((clip) => clip.end === time) ? ("end" as const) : ("start" as const);
+         return { time, frame: side === "end" ? frames.step(time, -1) : time, side };
       },
-      [pointAt, frameLevel, frameStep, lastFrame, duration, snapping, keyframes]
+      [pointAt, frameLevel, frameStep, frames, duration, snapping, keyframes, document]
    );
    const scrubTo = (clientX: number) => {
       const raw = pointAt(clientX);
-      const target = scrubTarget(clientX);
+      const { time: target, frame, side } = scrubTarget(clientX);
       const end = drawn.start + drawn.length;
       // A frame can start just outside the view, which would hide the playhead.
       if (frameLevel && ((raw >= drawn.start && raw <= end) || raw === duration)) {
          const outside = Math.min(0, target - drawn.start) + Math.max(0, target - end);
-         if (outside !== 0 && Math.abs(outside) <= frameStep)
+         if (outside !== 0 && Math.abs(outside) <= frames.end(target) - frames.start(target))
             setView((current) => ({ ...current, start: constrainViewStart(outside < 0 ? target : target - current.length, current.length, duration) }));
       }
-      onSeek(target, false, false, frameLevel ? "start" : undefined, raw);
+      onSeek(target, false, false, side, raw, frame);
    };
    const x = useCallback((point: number) => `${((point - drawn.start) / drawn.length) * 100}%`, [drawn.start, drawn.length]);
    const startDrag = useCallback(
@@ -425,21 +435,22 @@ export function Timeline({
          if (!current) return;
          current.lastClientX = clientX;
          const raw = pointAt(clientX);
-         const time = resolveBoundary(current.original, current.id, current.side, frameLevel ? quantizeToFrame(raw, frameStep, 0, duration) : raw, {
+         const original = current.original.clips.find((clip) => clip.id === current.id)!;
+         const time = resolveBoundary(current.original, current.id, current.side, frameLevel ? frames.nearest(raw) : raw, {
             duration,
-            frameStep,
+            frameStep: frames.floor(original, current.side),
             snapping: frameLevel ? false : snapping,
             keyframes,
          });
          const next = trimClip(current.original, current.id, current.side, time, duration);
          const after = next.clips.find((clip) => clip.id === current.id)![current.side];
-         if (after !== current.original.clips.find((clip) => clip.id === current.id)![current.side]) setDragMoved(true);
+         if (after !== original[current.side]) setDragMoved(true);
          draftRef.current = next;
          setDraft(next);
          onDraft(next);
          onSeek(after, true, false, current.side);
       },
-      [pointAt, frameLevel, frameStep, duration, snapping, keyframes, onDraft, onSeek]
+      [pointAt, frameLevel, frames, duration, snapping, keyframes, onDraft, onSeek]
    );
    const applyPan = (clientX: number) => {
       const active = panning.current;
@@ -622,10 +633,10 @@ export function Timeline({
                                  const direction = event.key === "ArrowLeft" ? -1 : 1;
                                  const target = stepBoundary(document, clip.id, side, direction, {
                                     duration,
-                                    frameStep,
+                                    frameStep: frames.floor(clip, side),
                                     snapping: snapping && !frameLevel,
                                     keyframes,
-                                    step: event.shiftKey ? 1 : frameStep,
+                                    step: event.shiftKey ? 1 : Math.abs(frames.step(clip[side], direction) - clip[side]),
                                  });
                                  const next = trimClip(document, clip.id, side, target, duration);
                                  keyboardGesture.current ??= crypto.randomUUID();
@@ -666,6 +677,7 @@ export function Timeline({
          drawn.start,
          drawn.length,
          frameStep,
+         frames,
          frameLevel,
          duration,
          document,
@@ -782,13 +794,13 @@ export function Timeline({
                   length={drawn.length}
                   width={viewportWidth}
                   disabled={playing || !!dragging}
-                  timeAt={scrubTarget}
+                  targetAt={scrubTarget}
                />
             )}
             <TimelinePlayhead
                clock={clock}
                clips={visible.clips}
-               lastFrame={lastFrame}
+               frames={frames}
                duration={duration}
                frameStep={frameStep}
                playing={playing}
@@ -811,12 +823,12 @@ export function Timeline({
                   if (!dragged) return null;
                   const original = dragging.original.clips.find((item) => item.id === dragging.id);
                   const delta = dragged.end - dragged.start - (original ? original.end - original.start : 0);
-                  const frames = Math.round(Math.abs(delta) / frameStep);
+                  const moved = original ? frames.count(original[dragging.side], dragged[dragging.side]) : 0;
                   const percent = clamp(((drawEdge - drawn.start) / drawn.length) * 100, 4, 96);
                   return (
                      <div className="drag-duration" style={{ left: `${percent}%` }} aria-hidden="true">
                         {delta < -timeEpsilon ? "−" : "+"}
-                        {frameLevel ? `${frames} ${frames === 1 ? "frame" : "frames"}` : formatTime(Math.abs(delta))}
+                        {frameLevel ? `${moved} ${moved === 1 ? "frame" : "frames"}` : formatTime(Math.abs(delta))}
                      </div>
                   );
                })()}
@@ -854,6 +866,7 @@ export function Timeline({
          <TimelineOverview
             clips={visible.clips}
             clock={clock}
+            frames={frames}
             duration={duration}
             start={drawn.start}
             length={drawn.length}

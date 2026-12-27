@@ -18,7 +18,7 @@ export function SkimLine({
    length,
    width,
    disabled,
-   timeAt,
+   targetAt,
 }: {
    viewport: RefObject<HTMLDivElement | null>;
    skimmer: Skimmer;
@@ -26,18 +26,18 @@ export function SkimLine({
    length: number;
    width: number;
    disabled: boolean;
-   /** The time a click at this position goes to. */
-   timeAt: (clientX: number) => number;
+   /** The time a click at this position goes to, and the frame it shows. */
+   targetAt: (clientX: number) => { time: number; frame: number };
 }) {
    const line = useRef<HTMLSpanElement>(null);
    const pointer = useRef({ x: 0, active: false });
    const place = useEffectEvent((fades = false) => {
-      const time = timeAt(pointer.current.x);
+      const { time, frame } = targetAt(pointer.current.x);
       const ratio = window.devicePixelRatio || 1;
       // Between two device pixels a line this thin blurs and changes brightness as it moves.
       const x = Math.round(((time - start) / length) * width * ratio) / ratio;
       line.current!.style.transform = `translateX(${x}px)`;
-      skimmer.show(time, fades);
+      skimmer.show(frame, fades);
    });
    const enter = useEffectEvent((fades: boolean) => {
       if (!line.current) return;
@@ -95,7 +95,7 @@ export function SkimLine({
    // Zooming and panning move the timeline under a pointer that stays still.
    useLayoutEffect(() => {
       if (pointer.current.active) place();
-   }, [start, length, width, timeAt]);
+   }, [start, length, width, targetAt]);
    useEffect(() => {
       const timer = window.setTimeout(() => skimmer.prepare({ start, end: start + length, width }), viewSettleMs);
       return () => window.clearTimeout(timer);
