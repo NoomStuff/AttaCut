@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type RefObject } from "react";
 import { clamp, formatTime } from "../../../shared/time";
 import type { Clip } from "../../../shared/types";
+import type { FrameGrid } from "../editor/frameGrid";
 import { frameSettle, restingTime } from "../editor/timelineView";
 import { pointerSmoothingMs, useSmoothValue } from "../lib/motion";
 import type { PlaybackClock } from "../playback/clock";
@@ -10,7 +11,7 @@ import { useClock } from "../playback/clock";
 export function TimelinePlayhead({
    clock,
    clips,
-   lastFrame,
+   frames,
    duration,
    frameStep,
    playing,
@@ -27,7 +28,7 @@ export function TimelinePlayhead({
 }: {
    clock: PlaybackClock;
    clips: Clip[];
-   lastFrame: number;
+   frames: FrameGrid;
    duration: number;
    frameStep: number;
    playing: boolean;
@@ -50,28 +51,32 @@ export function TimelinePlayhead({
    if (resolved !== null && resolved - time !== frameOffset) setFrameOffset(resolved - time);
    // Refs are read during render, which stays fresh because every clock change re-renders this leaf.
    const pointerDriven = scrubbingRef.current !== null || dragRef.current !== null;
-   // During playback the playhead snaps to the clock, since a gliding playhead would land after the content it points at.
-   // Small jumps snap too, so frame stepping stays 1:1, unless a seek asks to glide.
-   const drawTime = useSmoothValue(dragging ? (dragBoundary ?? 0) : time, {
-      ...(dragging
-         ? { snap: () => true }
-         : {
-              ...(pointerDriven ? { follow: pointerSmoothingMs } : { duration: 170, jump: Math.max(frameStep * 1.5, 0.05), glide: clock.getGlide }),
-              snap: () => playing,
-           }),
-      key: dragging && dragKey ? "drag:" + dragKey : (scrubbingRef.current ?? "idle"),
-   });
    // Zooming in eases the line onto the start of the frame it shows, so it's already in place once frames can be told apart.
-   // A clip's end is a place of its own: the frame shown there is the one before it.
    const settle = playing || dragging ? 0 : frameSettle(drawnLength, frameStep);
-   const atEnd = frameOffset < 0 && clips.some((clip) => clip.end === time);
-   const toFrame = settle > 0 && !atEnd ? restingTime(time, resolved ?? Math.round(time / frameStep) * frameStep, frameStep, lastFrame, duration) - time : 0;
-   const lineTime = drawTime + toFrame * settle;
-   const pastLast = !dragSide && time + toFrame > lastFrame;
+   const motion = {
+      ...(pointerDriven ? { follow: pointerSmoothingMs } : { duration: 170 }),
+      key: dragging && dragKey ? "drag:" + dragKey : "idle",
+   };
+   const drawTime = useSmoothValue(dragging ? (dragBoundary ?? 0) : time, {
+      ...motion,
+      // During playback the playhead snaps to the clock, since a gliding playhead would land after the content it points at.
+      snap: () => playing || dragging,
+      // Small jumps snap too, unless a seek asks to glide or frames can be told apart.
+      ...(!pointerDriven && settle === 0 && { jump: Math.max(frameStep * 1.5, 0.05), glide: clock.getGlide }),
+   });
+   // The playhead can also rest on a frame's end, still showing that frame. It stays there when an undo moves the clip's end away.
+   const atEnd = (frameOffset < 0 && clips.some((clip) => clip.end === time)) || frames.endsAt(time, resolved);
+   // The first frame also shows during the sound before it, which has its own place to rest.
+   const shown = resolved === null || time < frames.first ? frames.nearest(time) : resolved;
+   const target = time + (settle > 0 && !atEnd ? restingTime(time, shown, frameStep, frames.last, duration) - time : 0);
+   const pastLast = !dragSide && target > frames.last;
    const endsHere = dragSide ? dragSide === "end" : atEnd || pastLast;
-   const frameStart = pastLast || (endsHere && lineTime > lastFrame + frameStep / 2) ? lastFrame : endsHere ? lineTime - frameStep : lineTime;
-   const frameEnd = frameStart >= lastFrame - frameStep / 2 ? duration : frameStart + frameStep;
-   const frameOpacity = playing ? 0 : clamp((frameStep * pxPerSecond - 18) / 16, 0, 1);
+   const inFrame = endsHere ? frames.step(target, -1) : target;
+   // The band's edges are measured from the line and move like it, so all three arrive together. Playback folds the band into the line.
+   const lineTime = drawTime + useSmoothValue(target - time, motion) * settle;
+   const frameStart = lineTime + useSmoothValue(playing ? 0 : frames.start(inFrame) - target, motion);
+   const frameEnd = lineTime + useSmoothValue(playing ? 0 : frames.end(inFrame) - target, motion);
+   const frameOpacity = useSmoothValue(playing ? 0 : 1, { duration: 170 }) * clamp((frameStep * pxPerSecond - 18) / 16, 0, 1);
    const percent = (seconds: number) => `${((seconds - drawnStart) / drawnLength) * 100}%`;
    return (
       <>
@@ -89,7 +94,7 @@ export function TimelinePlayhead({
             </div>
          )}
          <div className="timeline-time" aria-label="Playback time">
-            <time>{formatTime(settle === 1 ? time + toFrame : time)}</time>
+            <time>{formatTime(settle === 1 ? target : time)}</time>
             <span>/</span>
             <time>{formatTime(duration)}</time>
          </div>

@@ -30,7 +30,7 @@ import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { preloaded } from "./lib/preloaded";
 import { useKeyframes } from "./lib/keyframes";
-import { useLastFrame } from "./lib/lastFrame";
+import { useFrameGrid } from "./lib/frameGrid";
 import { useEndCard } from "./lib/endCard";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
@@ -171,7 +171,7 @@ export default function App() {
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
-   const lastFrame = useLastFrame(source, frameStep);
+   const frames = useFrameGrid(source, frameStep);
    const waveform = useWaveform({ source, audioIndices, video });
    const foundEndCard = useEndCard(loading ? null : source, video);
    const endCard = foundEndCard && rangesInClips(editor.document.clips, [foundEndCard]).length ? foundEndCard : null;
@@ -371,7 +371,7 @@ export default function App() {
                         viewRequest={viewRequest}
                         onZoom={onZoomReport}
                         keyframes={keyframes}
-                        lastFrame={lastFrame}
+                        frames={frames}
                         snapping={snapping}
                         playing={playing || playWhenReady}
                         trimAnimating={trimAnimating}
