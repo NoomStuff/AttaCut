@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { expect } from "@playwright/test";
 import { test, configureIpc, mediaBinary, waitForVideo } from "./app.mjs";
 
@@ -157,6 +157,107 @@ test("an end card is marked, cut off in one click and brought back by one undo",
    await end.focus();
    for (let step = 0; step < 5; step++) await page.keyboard.press("Shift+ArrowLeft");
    await expect(mark).toHaveCount(0);
+});
+
+test("the export panel offers the same cut for the other end cards in the folder", async ({ launchApp, profile }, testInfo) => {
+   const folder = join(profile, "saved");
+   mkdirSync(folder);
+   for (const name of ["a.mp4", "b.mp4", "c.mp4", "d.mp4"]) copyFileSync(endCardFixture, join(folder, name));
+   copyFileSync(gapsFixture, join(folder, "plain.mp4"));
+   const trims = () => readdirSync(folder).filter((name) => name.includes("(Trim)"));
+   const app = await launchApp(profile, join(folder, "b.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   const cut = page.getByRole("button", { name: "Cut off end card", exact: true });
+   const panel = page.getByRole("dialog", { name: "Export video" });
+   const offer = page.getByRole("button", { name: /^Cut .* in this folder$/ });
+   await expect(cut).toBeVisible();
+   // Nothing is offered while the open video still has its own.
+   await page.keyboard.press("ControlOrMeta+e");
+   await expect(panel.getByRole("button", { name: "Export video", exact: true })).toBeEnabled();
+   await page.waitForTimeout(500);
+   await expect(offer).toHaveCount(0);
+   await page.keyboard.press("Escape");
+   await expect(panel).toHaveCount(0);
+
+   await cut.click();
+   await page.keyboard.press("ControlOrMeta+e");
+   await expect(offer).toHaveText("Cut 3 more end cards in this folder");
+   await panel.screenshot({ path: testInfo.outputPath("end-card-offer.png") });
+   await offer.click();
+   const overview = page.getByRole("dialog", { name: "Cut off end cards" });
+   const pairs = overview.locator(".end-card-pair");
+   await expect(pairs).toHaveCount(4);
+   await expect(overview.locator("img")).toHaveCount(8);
+   await page.keyboard.press("Escape");
+   await expect(overview).toHaveCount(0);
+   await expect(panel).toBeVisible();
+   await offer.click();
+   await overview.getByRole("button", { name: "Cut off the end card of c.mp4" }).click();
+   await expect(overview.getByRole("button", { name: "Export 3 videos" })).toBeEnabled();
+   // The names follow a pattern that only counts for this export.
+   const names = overview.getByRole("combobox", { name: "Video names" });
+   await overview.getByRole("button", { name: "Video names" }).click();
+   await names.fill("no/slash");
+   await expect(overview.getByRole("button", { name: "Export 3 videos" })).toBeDisabled();
+   await page.keyboard.press("Escape");
+   await overview.getByRole("button", { name: "Video names" }).click();
+   await expect(names).toHaveValue("{source} (Trim)");
+   await names.fill("{source} (Trim) ");
+   await names.press("End");
+   await names.pressSequentially("{clip n");
+   await expect(page.getByRole("option")).toHaveText(["Clip number{n}"]);
+   await page.keyboard.press("Enter");
+   await expect(names).toHaveValue("{source} (Trim) {n}");
+   await page.keyboard.press("Enter");
+   await expect(names).toHaveCount(0);
+   await overview.screenshot({ path: testInfo.outputPath("end-card-overview.png") });
+   await page.keyboard.press("Enter");
+   await expect(page.getByText("3 videos exported")).toBeVisible();
+   expect(trims().sort()).toEqual(["a (Trim) 2.mp4", "b (Trim) 1.mp4", "d (Trim) 3.mp4"]);
+   await page.keyboard.press("ControlOrMeta+e");
+   await expect(panel).toBeVisible();
+   await expect(offer).toHaveCount(0);
+});
+
+test("cutting end cards from a folder asks before replacing the originals", async ({ launchApp, profile }) => {
+   const folder = join(profile, "saved");
+   mkdirSync(folder);
+   const names = ["a.mp4", "b.mp4", "c.mp4"];
+   for (const name of names) copyFileSync(endCardFixture, join(folder, name));
+   const original = statSync(endCardFixture).size;
+   const replaced = () => names.filter((name) => statSync(join(folder, name), { throwIfNoEntry: false })?.size !== original);
+   const app = await launchApp(profile, join(folder, "b.mp4"));
+   const page = await app.firstWindow();
+   await waitForVideo(page);
+   await page.getByRole("button", { name: "Cut off end card", exact: true }).click();
+   await page.keyboard.press("ControlOrMeta+e");
+   await page.getByRole("button", { name: "Cut 2 more end cards in this folder" }).click();
+   const overview = page.getByRole("dialog", { name: "Cut off end cards" });
+   const rename = async (pattern) => {
+      await overview.getByRole("button", { name: "Video names" }).click();
+      await overview.getByRole("combobox", { name: "Video names" }).fill(pattern);
+      await page.keyboard.press("Enter");
+   };
+   await rename("Meme");
+   await expect(overview.getByRole("img", { name: /export to the same file name/ })).toBeVisible();
+   await rename("{source}");
+   await expect(overview.getByRole("img", { name: "Will replace 3 original videos" })).toBeVisible();
+   await overview.getByRole("button", { name: "Export 3 videos" }).click();
+   const question = page.getByRole("dialog", { name: "Replace 3 original videos?" });
+   const confirm = question.getByRole("button", { name: "Replace originals and export" });
+   await expect(confirm).toBeDisabled();
+   await question.getByRole("button", { name: "Cancel" }).click();
+   await expect(question).toHaveCount(0);
+   expect(replaced()).toEqual([]);
+   await overview.getByRole("button", { name: "Export 3 videos" }).click();
+   await question.getByRole("checkbox").check();
+   await confirm.click();
+   await expect(page.getByText("3 videos exported")).toBeVisible();
+   expect(readdirSync(folder).sort()).toEqual(names);
+   expect(replaced()).toEqual(names);
+   await waitForVideo(page);
+   await expect(page.getByText("Your timeline was reset")).toHaveCount(0);
 });
 
 const clipboard = (app) => app.evaluate(({ clipboard }) => clipboard.readText());

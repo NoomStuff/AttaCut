@@ -5,6 +5,29 @@
 .export-section {
    padding: 0.75rem 1rem 1rem;
 }
+.export-end-cards {
+   display: flex;
+   gap: 0.75rem;
+   align-items: center;
+   width: 100%;
+   min-height: 2.75rem;
+   padding: 0.5rem 1rem;
+   color: var(--text);
+   font-size: var(--font-md);
+   font-weight: 600;
+   text-align: left;
+   transition: background-color var(--fade);
+   animation: export-summary-in 180ms ease-out;
+}
+.export-end-cards:hover {
+   background: var(--card-hover);
+   transition-duration: 0ms;
+}
+.export-end-cards > svg:last-child {
+   margin-left: auto;
+   color: var(--muted);
+   font-size: 0.625rem;
+}
 .export-options {
    animation: tab-in 150ms var(--ease-out);
 }
@@ -199,6 +222,13 @@
 }
 .export-list-heading > span:first-child {
    flex: 1;
+}
+/* The label sits exactly where "Clips" does for a single video. */
+.export-list-heading > .warned-field {
+   margin-left: -0.625rem;
+}
+.export-list-heading .name-pattern {
+   font-size: inherit;
 }
 .export-list-heading > span:last-child,
 .export-row time {

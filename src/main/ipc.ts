@@ -26,12 +26,13 @@ import { videoExtensions } from "./media/formats.ts";
 import { fetchAvailableUpdate, updateEndpoints, type UpdateManager } from "./update-manager.ts";
 import type { SourceSession } from "./source-session.ts";
 import type { ExportService } from "./exports.ts";
+import type { EndCards } from "./end-cards";
 import type { Storage } from "./storage.ts";
 import type { RecentFiles } from "./recent.ts";
 import type { FolderNeighbors, MediaSource } from "../shared/media.ts";
 import type { SourceProbe } from "./source-probe.ts";
 import type { Thumbnails } from "./thumbnails.ts";
-import { folderNeighbors } from "./folder.ts";
+import { folderNeighbors, nearbyVideos } from "./folder.ts";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 
@@ -43,6 +44,7 @@ export function registerIpc({
    sourceProbe,
    thumbnails,
    exportsService,
+   endCards,
    takeInitialFile,
    onFlushed,
    updates,
@@ -59,6 +61,7 @@ export function registerIpc({
    sourceProbe: SourceProbe;
    thumbnails: Thumbnails;
    exportsService: ExportService;
+   endCards: EndCards;
    takeInitialFile: () => string | null;
    onFlushed: (proceed?: boolean) => void;
    updates: UpdateManager;
@@ -322,6 +325,15 @@ export function registerIpc({
    handle("source:ranges", ({ sourceId, requestId, detection }) => sourceSession.detectRanges(sourceId, requestId, detection));
    handle("source:cancel-detection", (requestId) => sourceSession.cancelDetection(requestId));
    handle("source:end-card", (id) => sourceSession.endCard(id));
+   handle("end-cards:nearby", (path) => nearbyVideos(path));
+   handle("end-cards:check", ({ path, skipCut }) => endCards.check(path, skipCut));
+   handle("end-cards:stills", (id) => endCards.stills(id));
+   handle("end-cards:plan", ({ ids, open, pattern }) => endCards.plan(ids, { path: getSource(open.sourceId).path, request: open, pattern }));
+   handle("end-cards:cut", ({ id, approval }) => {
+      if (exportsService.running) throw new Error("An export is already running.");
+      return endCards.start(id, approval);
+   });
+   handle("end-cards:clear", () => endCards.clear());
    handle("clipboard:write", (text) => clipboard.writeText(text));
    handle("audio:scrub", (request) => {
       const source = sourceWithAudio(request.sourceId, request.streamIndices);
@@ -421,15 +433,25 @@ export function registerIpc({
       if (request) return exportsService.prepare(getSource(request.sourceId), request);
       exportsService.discardEarly();
    });
-   handle("export:start", (request) => exportsService.start(request.id, request.approval));
-   handle("export:cancel", () => exportsService.cancel());
-   handle("export:retry", (value) => exportsService.retry(value));
+   handle("export:start", (request) => {
+      if (endCards.running) throw new Error("An export is already running.");
+      return exportsService.start(request.id, request.approval);
+   });
+   handle("export:cancel", () => {
+      exportsService.cancel();
+      endCards.cancel();
+   });
+   handle("export:retry", (value) => {
+      if (exportsService.running || endCards.running) throw new Error("This export cannot be retried now.");
+      return endCards.current?.id === value ? endCards.retry() : exportsService.retry(value);
+   });
    handle("export:recovered", async () => {
       const recovered = await takeRecoveredExports();
       for (const item of recovered) recoveredOutputs.add(item.path);
       return recovered;
    });
-   const completedOutput = (path: string) => !!exportsService.current?.items.some((item) => item.outputPath === path && item.status === "completed");
+   const completedOutput = (path: string) =>
+      [exportsService.current, endCards.current].some((job) => job?.items.some((item) => item.outputPath === path && item.status === "completed"));
    handle("output:open", async (path) => {
       if (!completedOutput(path)) throw new Error("Exported file not found.");
       const failure = await shell.openPath(path);

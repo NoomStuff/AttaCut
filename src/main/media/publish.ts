@@ -1,5 +1,5 @@
 import { link, open, rename, rm, stat, utimes } from "node:fs/promises";
-import { samePath, statOrNull } from "../files";
+import { sameFile, samePath, statOrNull } from "../files";
 import { createReadStream } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -195,7 +195,7 @@ export async function protectSource(source: string, destination: string, replace
    const output = await statOrNull(destination);
    const replacing = samePath(source, destination);
    if (replacing && !replaceSource) throw new Error("Confirm replacing the source video before exporting.");
-   if (!replacing && output && original && output.dev === original.dev && output.ino === original.ino)
+   if (!replacing && output && original && (await sameFile(source, destination)))
       throw new Error("This filename is linked to the source video. Choose a different filename.");
    if (output && !output.isFile()) throw new Error("An output filename belongs to a folder. Choose a different filename.");
    return replacing;

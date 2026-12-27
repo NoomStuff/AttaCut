@@ -1,6 +1,6 @@
 import { faArrowUpFromBracket } from "@fortawesome/free-solid-svg-icons";
 import { substantialEncoding } from "../../../shared/export-policy";
-import type { ExportPlan, Preferences } from "../../../shared/types";
+import type { ExportPlan } from "../../../shared/types";
 import { Button, Modal } from "./Controls";
 
 interface Question {
@@ -10,12 +10,24 @@ interface Question {
 }
 
 /** Asks about the most consequential part of the plan. The dialog lists the rest below it. */
-function question(plan: ExportPlan, reencodes: boolean, target: string, trash: string): Question {
+function question(plan: ExportPlan, originals: number, reencodes: boolean, target: string, trash: string): Question {
    if (plan.directoryMissing)
       return {
          title: "Create output folder?",
          body: `This folder does not exist. Create it and export ${target}?`,
          confirm: "Create folder and export",
+      };
+   if (originals > 1)
+      return {
+         title: `Replace ${originals} original videos?`,
+         body: `The exports take the place of these videos, and the originals move to the ${trash}.${plan.existingPaths.length > originals ? " The other listed files are replaced too." : ""}`,
+         confirm: "Replace originals and export",
+      };
+   if (originals && !plan.sourcePath)
+      return {
+         title: "Replace original video?",
+         body: `The export takes the place of this video, and the original moves to the ${trash}.${plan.existingPaths.length > 1 ? " The other listed files are replaced too." : ""}`,
+         confirm: "Replace original and export",
       };
    if (plan.sourcePath)
       return {
@@ -46,10 +58,10 @@ function question(plan: ExportPlan, reencodes: boolean, target: string, trash: s
 
 export function ExportConfirmation({
    plan,
+   originals = plan.sourcePath ? 1 : 0,
    leftOutAudio,
-   mode,
+   target,
    trash,
-   count,
    starting,
    replaceSource,
    onReplaceSource,
@@ -57,11 +69,13 @@ export function ExportConfirmation({
    onConfirm,
 }: {
    plan: ExportPlan;
+   /** How many of the replaced files are a video that is being exported. */
+   originals?: number;
    leftOutAudio: string | null;
-   mode: Preferences["exportMode"];
+   /** What is exported, like "the clips". */
+   target: string;
    /** What this system calls the place replaced files go. */
    trash: string;
-   count: number;
    starting: boolean;
    replaceSource: boolean;
    onReplaceSource: (value: boolean) => void;
@@ -70,7 +84,7 @@ export function ExportConfirmation({
 }) {
    const reencodes = plan.items.some(substantialEncoding);
    const changes = [...new Set(plan.items.flatMap((item) => item.changes ?? []))];
-   const { title, body, confirm } = question(plan, reencodes, mode === "combined" ? "the video" : count === 1 ? "the clip" : "the clips", trash);
+   const { title, body, confirm } = question(plan, originals, reencodes, target, trash);
    const paths = plan.directoryMissing ? [plan.directory] : plan.existingPaths;
    return (
       <Modal closeDisabled={starting} title={title} onClose={onCancel} className="export-confirmation">
@@ -92,10 +106,10 @@ export function ExportConfirmation({
                   ))}
                </div>
             )}
-            {plan.sourcePath && (
+            {originals > 0 && (
                <label className="export-source-confirm">
                   <input type="checkbox" checked={replaceSource} disabled={starting} onChange={(event) => onReplaceSource(event.target.checked)} />I understand
-                  this replaces the original video
+                  this replaces the original {originals > 1 ? "videos" : "video"}
                </label>
             )}
          </div>
@@ -104,9 +118,9 @@ export function ExportConfirmation({
                Cancel
             </Button>
             <Button
-               variant={plan.sourcePath || plan.existingPaths.length || reencodes || changes.length ? "danger" : "primary"}
+               variant={originals || plan.existingPaths.length || reencodes || changes.length ? "danger" : "primary"}
                icon={faArrowUpFromBracket}
-               disabled={starting || (!!plan.sourcePath && !replaceSource)}
+               disabled={starting || (originals > 0 && !replaceSource)}
                onClick={onConfirm}
             >
                {starting ? "Exporting…" : confirm}

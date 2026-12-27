@@ -334,7 +334,11 @@ export function useEditorCommands({
       cutEndCard: resolvedCommand(() => {
          if (!available() || !endCard) return;
          const next = removeRanges(editor.document, [endCard], minimumClipLength());
-         return next.clips.length ? () => editing.carve(next) : undefined;
+         if (!next.clips.length) return;
+         return () => {
+            animateTrim();
+            commit(next);
+         };
       }),
       copyChapters: {
          enabled: () => available() && editor.document.clips.length > 0,

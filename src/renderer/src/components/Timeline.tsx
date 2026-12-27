@@ -785,7 +785,7 @@ export function Timeline({
                />
             )}
             {track}
-            {endCard && <EndCardMark range={endCard} clips={visible.clips} x={x} pxPerSecond={pxPerSecond} />}
+            <EndCardMark range={endCard} clips={visible.clips} x={x} pxPerSecond={pxPerSecond} />
             {skimmer && (
                <SkimLine
                   viewport={viewport}
