@@ -17,6 +17,17 @@ async function folderVideos(directory: string): Promise<string[]> {
       .map((name) => join(directory, name));
 }
 
+/** A folder can hold thousands of videos, so a look through it stays close to where it started. */
+const nearbyLimit = 100;
+/** The videos closest to `path` in its folder, in order and without itself. */
+export async function nearbyVideos(path: string): Promise<string[]> {
+   const fullPath = resolve(path);
+   const files = await folderVideos(dirname(fullPath));
+   const index = files.findIndex((file) => pathKey(file) === pathKey(fullPath));
+   const first = Math.max(0, Math.min(index - nearbyLimit / 2, files.length - nearbyLimit));
+   return files.slice(first, first + nearbyLimit).filter((_, position) => first + position !== index);
+}
+
 /**
  * The videos before and after `path` in its folder. A path missing from the listing, like a
  * file renamed a moment ago, still gets the neighbors it would sort between.

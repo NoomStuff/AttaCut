@@ -9,6 +9,7 @@ import { pruneCache } from "./media/cache.ts";
 import { configureIndexCache } from "./media/probe.ts";
 import { mediaCore } from "./media/core.ts";
 import { ExportService } from "./exports.ts";
+import { EndCards } from "./end-cards";
 import { Storage } from "./storage.ts";
 import { isProjectPath } from "../shared/project";
 import { SnapshotStore } from "./media/snapshot.ts";
@@ -134,14 +135,22 @@ async function start(): Promise<void> {
    // The test harness maps an inactive window for compositing. Hiding it again stops Linux screenshot capture and OffscreenCanvas presentation under Xvfb.
    const testing = !isPackagedApp() && process.env["ATTACUT_TESTING"] === "1" ? new IpcTestAdapter() : null;
    let onExportProgress: ((job: ExportJob) => void) | null = null;
+   const reportJob = (job: ExportJob) => {
+      if (!window.isDestroyed()) window.webContents.send(IpcEvents.jobProgress, job);
+      onExportProgress?.(job);
+   };
    const exportsService = new ExportService(
-      (job) => {
-         if (!window.isDestroyed()) window.webContents.send(IpcEvents.jobProgress, job);
-         onExportProgress?.(job);
-      },
+      reportJob,
       testing ? (signal) => testing.invoke("test:export-item", () => undefined, signal) : undefined,
       (source) => sourceSession.retainMedia(source)
    );
+   const endCards = new EndCards(sourceProbe, () => storage.preferences, reportJob);
+   const exporting = () => exportsService.running || endCards.running;
+   const cancelExports = () => {
+      exportsService.cancel();
+      endCards.cancel();
+   };
+   const exportsIdle = () => Promise.all([exportsService.waitForIdle(), endCards.waitForIdle()]);
    // Test runs must not fill the real Recycle Bin, so their replaced files land in the profile.
    const testTrash = process.env["ATTACUT_TEST_TRASH"];
    configureTrash(
@@ -288,13 +297,13 @@ async function start(): Promise<void> {
       sourceProbe.cancelPrefetch();
       sourceSession.dispose();
       exportsService.cancelPlanning();
-      exportsService.cancel();
+      endCards.clear();
+      cancelExports();
       // Killed children get a bounded window for their cleanup handlers, so temporary
       // export folders are removed instead of stranded beside the user's output.
-      return Promise.race([
-         Promise.all([exportsService.waitForIdle(), sourceSession.waitForWaveformIdle()]),
-         new Promise((resolve) => setTimeout(resolve, limit)),
-      ]).catch(() => undefined);
+      return Promise.race([Promise.all([exportsIdle(), sourceSession.waitForWaveformIdle()]), new Promise((resolve) => setTimeout(resolve, limit))]).catch(
+         () => undefined
+      );
    };
    window.on("close", (event) => {
       if (confirmedClose) return;
@@ -302,7 +311,7 @@ async function start(): Promise<void> {
       if (closing) return;
       closing = true;
       void (async () => {
-         if (exportsService.running) {
+         if (exporting()) {
             const { response } = await dialog.showMessageBox(window, {
                type: "question",
                message: "Cancel the unfinished export and close?",
@@ -315,10 +324,10 @@ async function start(): Promise<void> {
          }
          // The renderer may still ask about an unsaved project, so it stays visible until then.
          if (!(await flushRenderer())) return;
-         if (exportsService.running) {
+         if (exporting()) {
             await fadeForExit(window);
-            exportsService.cancel();
-            await exportsService.waitForIdle();
+            cancelExports();
+            await exportsIdle();
          }
          await storage.flush();
          confirmedClose = true;
@@ -408,10 +417,10 @@ async function start(): Promise<void> {
          onExportProgress = (job) => {
             if (job.running) installing(exportPercent(job), "export");
          };
-         while (exportsService.running && !cancelled) {
-            installing(exportPercent(exportsService.current), "export");
+         while (exporting() && !cancelled) {
+            installing(exportPercent(endCards.running ? endCards.current : exportsService.current), "export");
             await Promise.race([
-               exportsService.waitForIdle(),
+               exportsIdle(),
                new Promise<void>((resolve) => {
                   wake = resolve;
                }),
@@ -461,6 +470,7 @@ async function start(): Promise<void> {
       sourceProbe,
       thumbnails,
       exportsService,
+      endCards,
       takeInitialFile: () => {
          rendererReady = true;
          const file = pendingFile;

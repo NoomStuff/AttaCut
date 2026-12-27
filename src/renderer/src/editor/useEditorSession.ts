@@ -38,6 +38,8 @@ export interface OpenOptions {
    confirm?: boolean;
    autoPlay?: boolean;
    reloading?: boolean;
+   /** An export just took the file's place, so an edit that no longer fits is expected. */
+   replaced?: boolean;
    /** Set when stepping through a folder: the stage slides that way, and the file stays out of recent files. */
    step?: -1 | 1;
 }
@@ -164,7 +166,7 @@ export function useEditorSession({
       }
    };
    const openPath = async (path: string, options: OpenOptions = {}) => {
-      const { playbackAudio = preferences.playbackAudio, confirm = true, reloading = false, step: direction } = options;
+      const { playbackAudio = preferences.playbackAudio, confirm = true, reloading = false, replaced = false, step: direction } = options;
       let saved = options.saved;
       const autoPlay = options.autoPlay ?? (!saved && preferences.autoPlay);
       if (confirm && !(await confirmProject())) {
@@ -236,7 +238,8 @@ export function useEditorSession({
             saved && (reloading || (saved.size === media.size && saved.modified === media.modified)) && saved.clips.every((item) => item.end <= media.duration)
                ? saved
                : undefined;
-         if (saved && !validSaved) notices.show({ text: "The original file was changed. Your timeline was reset.", tone: "warning", sticky: true });
+         if (saved && !validSaved && !replaced)
+            notices.show({ text: "The original file was changed. Your timeline was reset.", tone: "warning", sticky: true });
          if (media.statedDuration !== undefined)
             notices.show({
                text: `"${media.name}" is incomplete. It stops at ${formatTime(media.duration, 0)} instead of ${formatTime(media.statedDuration, 0)}.`,
@@ -431,11 +434,14 @@ export function useEditorSession({
       },
       onJob: (updated) => {
          onJob(updated);
-         if (updated.running || !updated.replacesSource || updated.sourceId !== replacingSourceId.current) return;
+         const replaced = replacingSourceId.current;
+         // An export of several videos belongs to none of them.
+         if (updated.running || !updated.replacesSource || !replaced || (updated.sourceId ?? replaced) !== replaced) return;
          replacingSourceId.current = null;
          const current = sourceRef.current;
-         if (!current || current.id !== updated.sourceId) return;
-         if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path)) void openPath(current.path, { confirm: false });
+         if (current?.id !== replaced) return;
+         if (updated.items.some((item) => item.status === "completed" && item.outputPath === current.path))
+            void openPath(current.path, { confirm: false, replaced: true });
          else playback.source(current, clock.get());
       },
       onOpenFile: (path) => {

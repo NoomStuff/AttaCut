@@ -8,7 +8,14 @@
    pointer-events: none;
    border-left: 2px dashed color-mix(in srgb, var(--text) 80%, transparent);
    background: color-mix(in srgb, var(--surface) 60%, transparent);
-   animation: end-card-arrive 240ms ease-out;
+   transition: opacity 240ms ease-out;
+   @starting-style {
+      opacity: 0;
+   }
+}
+.end-card.closing {
+   opacity: 0;
+   transition-duration: 160ms;
 }
 /* Sits on the cut, and moves left of it when the end handle needs the room. */
 .end-card > span {
@@ -30,12 +37,11 @@
    background: var(--surface);
    box-shadow: 0 0 0 1px var(--line);
 }
+/* Brought back by a drag, it stays disabled until the handle is let go. */
+.end-card .icon-button:disabled {
+   opacity: 1;
+}
 .end-card .icon-button:is(:hover, :focus-visible):not(:disabled) {
    color: var(--accent-text);
    background: var(--text);
-}
-@keyframes end-card-arrive {
-   from {
-      opacity: 0;
-   }
 }

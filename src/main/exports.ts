@@ -185,10 +185,10 @@ export class ExportService {
       const names = outputNames(source, settings);
       const conflictFor = async (path: string): Promise<Omit<DestinationConflict, "clipId">> => {
          const replacing = await protectSource(source.path, path, true, hasSnapshot(source));
-         if (!replacing && !(await exists(path))) return { conflict: null, danger: false };
+         if (!replacing && !(await exists(path))) return { conflict: null, danger: false, source: false };
          const problem = await replacementProblem(path);
-         if (problem) return { conflict: problem.message, danger: true };
-         return replacing ? { conflict: "Will replace the source video", danger: true } : { conflict: "Will replace an existing file", danger: false };
+         if (problem) return { conflict: problem.message, danger: true, source: replacing };
+         return { conflict: replacing ? "Will replace the source video" : "Will replace an existing file", danger: replacing, source: replacing };
       };
       if (settings.mode === "combined") return { items: [{ clipId: null, ...(await conflictFor(join(directoryPath, names[0]!))) }] };
       const sorted = [...settings.items].sort((a, b) => a.clip.start - b.clip.start);
@@ -616,7 +616,7 @@ async function exists(path: string): Promise<boolean> {
    return (await statOrNull(path)) !== null;
 }
 /** Keep large clip batches from issuing hundreds of filesystem requests at once. */
-async function mapConcurrent<T, R>(items: T[], visit: (item: T, index: number) => Promise<R>, concurrency = 16): Promise<R[]> {
+export async function mapConcurrent<T, R>(items: T[], visit: (item: T, index: number) => Promise<R>, concurrency = 16): Promise<R[]> {
    const results = new Array<R>(items.length);
    let next = 0;
    await Promise.all(

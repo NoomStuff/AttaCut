@@ -22,6 +22,12 @@ export function samePath(a: string, b: string): boolean {
    return pathKey(resolve(a)) === pathKey(resolve(b));
 }
 
+/** Whether two paths are links to one file. Windows file ids don't fit a number, and rounding makes different files look the same. */
+export async function sameFile(a: string, b: string): Promise<boolean> {
+   const [first, second] = await Promise.all([a, b].map((path) => stat(path, { bigint: true }).catch(() => null)));
+   return !!first && !!second && first.dev === second.dev && first.ino === second.ino;
+}
+
 /** Copy through a sibling temporary so readers never see a partial file. */
 export async function copyAtomically(from: string, to: string): Promise<void> {
    await copyFile(from, `${to}.tmp`);

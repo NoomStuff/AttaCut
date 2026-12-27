@@ -29,6 +29,12 @@ interface IpcResponses {
    "source:ranges": Result<"detectRanges">;
    "source:cancel-detection": void;
    "source:end-card": Result<"endCard">;
+   "end-cards:nearby": Result<"nearbyVideos">;
+   "end-cards:check": Result<"checkEndCard">;
+   "end-cards:stills": Result<"endCardStills">;
+   "end-cards:plan": Result<"planEndCards">;
+   "end-cards:cut": Result<"cutEndCards">;
+   "end-cards:clear": void;
    "clipboard:write": void;
    "directory:choose": string | null;
    "preferences:save": void;

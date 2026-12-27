@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { Clip, MediaSource } from "../../../shared/types";
@@ -6,6 +6,8 @@ import { applyNamePattern, duplicateNames, filenameError, filenameWarning, hasNa
 import type { NamePatternContext } from "../../../shared/filename";
 import { DropdownSelect } from "./DropdownSelect";
 import { WarnedField } from "./FieldWarning";
+import { PatternInput } from "./PatternInput";
+import type { PatternInputHandle } from "./PatternInput";
 
 export function PatternEditor({
    label,
@@ -28,31 +30,8 @@ export function PatternEditor({
    source: MediaSource | null;
    clips: Clip[];
 }) {
-   const input = useRef<HTMLInputElement>(null);
+   const input = useRef<PatternInputHandle>(null);
    const warningId = useId();
-   // Uncontrolled on purpose, so the browser's undo stack covers typing and inserted tokens.
-   useEffect(() => {
-      const element = input.current;
-      if (element && document.activeElement !== element && element.value !== value) element.value = value;
-   }, [value]);
-   const insert = (token: string) => {
-      const element = input.current;
-      if (!element) {
-         onChange(value + token);
-         return;
-      }
-      element.focus();
-      // execCommand keeps the insert on the native undo stack, so Ctrl+Z removes it.
-      const start = element.selectionStart ?? value.length;
-      const end = element.selectionEnd ?? start;
-      element.setSelectionRange(start, end);
-      if (!document.execCommand("insertText", false, token)) {
-         const next = value.slice(0, start) + token + value.slice(end);
-         element.value = next;
-         onChange(next);
-         element.setSelectionRange(start + token.length, start + token.length);
-      }
-   };
    const date = new Date();
    const stem = source && hasNameToken(value) ? source.name.slice(0, -source.extension.length) : null;
    const total = source?.duration ?? 0;
@@ -96,18 +75,18 @@ export function PatternEditor({
          </div>
          <div className="pattern-body">
             <WarnedField message={warning} tone={error ? "danger" : "warning"} id={warningId}>
-               <input
+               <PatternInput
                   ref={input}
                   aria-label={ariaLabel}
-                  defaultValue={value}
+                  value={value}
+                  onChange={onChange}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={warning ? warningId : undefined}
-                  onInput={(event) => onChange(event.currentTarget.value)}
                />
             </WarnedField>
             <div className="pattern-tokens" role="group" aria-label={`Insert into ${ariaLabel}`}>
                {nameTokens.map((entry) => (
-                  <button key={entry.token} type="button" title={entry.description} onClick={() => insert(entry.token)}>
+                  <button key={entry.token} type="button" title={entry.description} onClick={() => input.current?.insert(entry.token)}>
                      {entry.label}
                   </button>
                ))}

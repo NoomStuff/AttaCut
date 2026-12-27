@@ -1,0 +1,51 @@
+.name-pattern,
+.name-pattern-field input {
+   height: 2rem;
+   min-height: 0;
+   padding: 0 0.625rem;
+   border-radius: var(--radius-control);
+   font-size: var(--font-sm);
+}
+.name-pattern {
+   display: flex;
+   gap: 0.5rem;
+   align-items: center;
+   min-width: 0;
+   color: var(--muted);
+   transition:
+      background-color var(--fade),
+      color var(--fade);
+}
+.name-pattern > span {
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.name-pattern > svg {
+   flex: none;
+   font-size: 0.625rem;
+}
+.name-pattern:hover:not(:disabled) {
+   color: var(--text);
+   background: var(--surface-hover);
+   transition-duration: 0ms;
+}
+.name-pattern[data-invalid] {
+   color: var(--danger);
+}
+.name-pattern-field {
+   display: flex;
+   flex: 1;
+   min-width: 0;
+}
+.warned-field:has(> .name-pattern) {
+   flex: 0 1 auto;
+}
+.name-pattern:has(+ .field-warning[data-state="visible"]) {
+   padding-right: 2rem;
+}
+/* The label starts at the edge of its dialog, so the message opens away from it. */
+.name-pattern + .field-warning > .field-warning-tooltip {
+   right: auto;
+   left: 0;
+}

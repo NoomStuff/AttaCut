@@ -101,7 +101,7 @@ export function JobProgress({
                <div className="job-summary">
                   <FontAwesomeIcon className="job-summary-icon" icon={faCheck} />
                   <div className="job-summary-text">
-                     <strong>{completed.length === 1 ? "Video exported" : `${completed.length} clips exported`}</strong>
+                     <strong>{completed.length === 1 ? "Video exported" : `${completed.length} ${job.sourceId ? "clips" : "videos"} exported`}</strong>
                      <small title={names}>{names}</small>
                   </div>
                   <Dismiss label="Dismiss export status" onClick={dismissSuccess} />
