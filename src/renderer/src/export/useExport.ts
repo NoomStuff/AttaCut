@@ -365,7 +365,9 @@ export function useExport({
    const startEndCards = async (plan: EndCardPlan, approved: boolean) => {
       if (plan.sourcePath) await onBeforeSourceReplace();
       try {
-         started(await window.desktop.cutEndCards(plan.id, approved ? approvalFor(plan, plan.originals.length > 0) : undefined), plan.directory);
+         const job = await window.desktop.cutEndCards(plan.id, approved ? approvalFor(plan, plan.originals.length > 0) : undefined);
+         started(job, plan.directory);
+         return job;
       } catch (value) {
          if (plan.sourcePath) onSourceReplaceStartFailed();
          throw value;

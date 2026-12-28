@@ -176,7 +176,7 @@ export default function App() {
    const waveform = useWaveform({ source, audioIndices, video });
    const foundEndCard = useEndCard(loading ? null : source, video);
    const endCard = foundEndCard && rangesInClips(editor.document.clips, [foundEndCard]).length ? foundEndCard : null;
-   const endCardRest = useEndCardRest(source, !!foundEndCard);
+   const endCardRest = useEndCardRest(source, !!foundEndCard, panel === "export");
    const skimmer = useSkimmer(source, video, preferences.skimming);
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
@@ -478,10 +478,8 @@ export default function App() {
                      preferences={preferences}
                      onPreferences={setPreferences}
                      onClose={closePanel}
-                     onStarted={(started) => {
-                        if (!started.sourceId) endCardRest.forget();
-                        receiveJob(started, true);
-                     }}
+                     onStarted={(started) => receiveJob(started, true)}
+                     onEndCardsDone={endCardRest.forget}
                      onBeforeSourceReplace={beforeSourceReplace}
                      onSourceReplaceStartFailed={sourceReplaceStartFailed}
                      onHelp={(topic) => {

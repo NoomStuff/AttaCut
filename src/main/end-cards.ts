@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { audioStreams } from "../shared/media";
 import { resolveAudioSelection } from "../shared/audio-selection";
@@ -6,17 +7,21 @@ import { containerChoices } from "../shared/export-format";
 import { applyNamePattern } from "../shared/filename";
 import type { EndCardPlan, EndCardStills, EndCardVideo, ExportApproval, ExportJob, JobItem, PlanRequest, Preferences } from "../shared/types";
 import { ExportService, mapConcurrent } from "./exports";
+import type { EndCardStarts } from "./end-card-starts";
 import { appFailure } from "./failure";
 import { pathKey } from "./files";
 import { mediaCore } from "./media/core";
 import { detectEndCard } from "./media/end-card";
 import type { ProbedSource } from "./media/probe";
-import type { SourceProbe } from "./source-probe";
+import { fileIdentity, type SourceProbe } from "./source-probe";
+import { keepPrivate } from "./app-log";
 
 interface Video {
    id: string;
    source: ProbedSource;
    end: number;
+   /** The file as it was found. */
+   identity: string;
 }
 /** What the export panel asks for the video in the editor. The other videos are saved the same way. */
 export interface OpenExport {
@@ -38,6 +43,7 @@ const planLanes = 4;
 /** Cuts the end cards off other videos in the folder. Every file goes through the same detection, plan and checks as the video in the editor. */
 export class EndCards {
    private readonly videos = new Map<string, Video>();
+   private readonly starts: EndCardStarts;
    private readonly probe: SourceProbe;
    private readonly preferences: () => Preferences;
    private readonly emit: (job: ExportJob) => void;
@@ -52,8 +58,9 @@ export class EndCards {
    private cancelled = false;
    private completion = Promise.resolve();
 
-   constructor(probe: SourceProbe, preferences: () => Preferences, emit: (job: ExportJob) => void) {
+   constructor(probe: SourceProbe, starts: EndCardStarts, preferences: () => Preferences, emit: (job: ExportJob) => void) {
       this.probe = probe;
+      this.starts = starts;
       this.preferences = preferences;
       this.emit = emit;
    }
@@ -66,17 +73,44 @@ export class EndCards {
    /** Null when the video has no end card. `skipCut` also leaves out a video whose trimmed file is already there. */
    async check(path: string, skipCut: boolean): Promise<EndCardVideo | null> {
       const { signal } = this.lookup;
-      const source = await this.probe.warm(path, signal);
-      const end = await detectEndCard(source, signal);
-      if (end === null) return null;
-      const video: Video = { id: randomUUID(), source, end };
+      // The running export takes care of these.
+      if (skipCut && this.exporting(path)) return null;
+      const identity = fileIdentity(await stat(path));
+      const video = this.held(path, identity) ?? (await this.find(path, identity, signal));
+      if (!video) return null;
       if (skipCut) {
-         const { items } = await this.exports.checkDestinations(source, this.request(video));
+         const { items } = await this.exports.checkDestinations(video.source, this.request(video));
          if (items.some((item) => item.conflict && !item.source)) return null;
       }
       signal.throwIfAborted();
-      this.videos.set(video.id, video);
-      return { id: video.id, path: source.path, name: source.name };
+      // Two checks of one file can run at once. It keeps one id.
+      const { id, source } = this.held(path, identity) ?? video;
+      if (id === video.id) this.videos.set(id, video);
+      return { id, path: source.path, name: source.name };
+   }
+   private held(path: string, identity: string): Video | undefined {
+      return [...this.videos.values()].find((video) => video.identity === identity && pathKey(video.source.path) === pathKey(path));
+   }
+   private async find(path: string, identity: string, signal: AbortSignal): Promise<Video | null> {
+      const known = await this.starts.get(path, identity);
+      if (known === null) return null;
+      const read = async () => {
+         const source = await this.probe.look(path, signal);
+         return { source, end: known ?? (await detectEndCard(source, signal)) };
+      };
+      const { source, end } = await read().catch((error: unknown) => {
+         // The error can name the file, and it goes to the log.
+         keepPrivate(path, "video");
+         throw error;
+      });
+      if (known === undefined) this.starts.set(path, identity, end);
+      if (end === null) return null;
+      keepPrivate(source.path, "video");
+      return { id: randomUUID(), source, end, identity };
+   }
+   private exporting(path: string): boolean {
+      if (!this.job?.running) return false;
+      return this.job.items.some(({ id, status }) => status !== "completed" && pathKey(this.batch?.videos.get(id)?.source.path ?? "") === pathKey(path));
    }
    /** The last frame that stays and the page that goes. */
    async stills(id: string): Promise<EndCardStills> {

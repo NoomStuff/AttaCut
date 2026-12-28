@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ExportApproval, ExportJob, PlanRequest, Preferences } from "../shared/types";
+import { EndCardStarts } from "./end-card-starts";
 import { EndCards, type OpenExport } from "./end-cards";
 import { detectEndCard } from "./media/end-card";
 import { exportCuts } from "./media/cut";
@@ -37,7 +38,7 @@ async function fixture(names: string[], pattern = "{source} (Trim)") {
    folders.push(directory);
    for (const name of names) await writeFile(join(directory, name), name);
    const probe = {
-      warm: async (path: string) =>
+      look: async (path: string) =>
          ({
             id: path,
             path,
@@ -60,6 +61,7 @@ async function fixture(names: string[], pattern = "{source} (Trim)") {
    const jobs: ExportJob[] = [];
    const cards = new EndCards(
       probe,
+      new EndCardStarts(join(directory, "stored", "end-cards.json"), 1),
       () => preferences,
       (job) => jobs.push(job)
    );
@@ -100,6 +102,37 @@ it("leaves out videos that were cut before and never replaces a file nobody was 
    await cards.waitForIdle();
    expect(await readFile(at("b (Trim).mp4"), "utf8")).toBe("made meanwhile");
    expect(cards.current?.items[0]).toMatchObject({ status: "failed", error: expect.stringContaining("was added to the folder") });
+});
+
+it("reads a file again only after it changed", async () => {
+   const { at, cards } = await fixture(["a.mp4", "plain.mp4"]);
+   const look = () => Promise.all(["a.mp4", "plain.mp4"].map((name) => cards.check(at(name), false)));
+   expect((await look()).map((video) => video?.name)).toEqual(["a.mp4", undefined]);
+   cards.clear();
+   expect((await look()).map((video) => video?.name)).toEqual(["a.mp4", undefined]);
+   expect(detectEndCard).toHaveBeenCalledTimes(2);
+   await writeFile(at("plain.mp4"), "something longer");
+   await look();
+   expect(detectEndCard).toHaveBeenCalledTimes(3);
+});
+
+it("keeps one id for a file until it changes, also when it is checked twice at once", async () => {
+   const { at, cards } = await fixture(["a.mp4", "b.mp4"]);
+   const [first, second] = await Promise.all([cards.check(at("b.mp4"), false), cards.check(at("b.mp4"), true)]);
+   expect(second!.id).toBe(first!.id);
+   expect((await cards.check(at("b.mp4"), true))!.id).toBe(first!.id);
+   await writeFile(at("b.mp4"), "something longer");
+   expect((await cards.check(at("b.mp4"), true))!.id).not.toBe(first!.id);
+});
+
+it("doesn't offer what a running export still has to cut", async () => {
+   const { at, cards, find, open, begin } = await fixture(["a.mp4", "b.mp4", "c.mp4"]);
+   const ids = await find("b.mp4", "c.mp4");
+   await begin(ids, open);
+   expect(await cards.check(at("c.mp4"), true)).toBeNull();
+   cards.cancel();
+   await cards.waitForIdle();
+   expect((await cards.check(at("c.mp4"), true))!.id).toBe(ids[1]);
 });
 
 it("replaces originals only after that was confirmed", async () => {

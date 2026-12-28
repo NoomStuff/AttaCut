@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { faArrowUpFromBracket } from "@fortawesome/free-solid-svg-icons";
 import { needsApproval } from "../../../shared/export-policy";
 import type { EndCardPlan, EndCardStills, EndCardVideo } from "../../../shared/types";
+import type { EndCardLook } from "../lib/endCardRest";
 import { errorText } from "../lib/errors";
 import { Button, Modal } from "./Controls";
 import { ExportConfirmation } from "./ExportConfirmation";
@@ -31,29 +32,30 @@ export function EndCardWall({
    onClose,
 }: {
    videos: EndCardVideo[];
-   looking: boolean;
+   looking: EndCardLook["looking"];
    pattern: string;
    patternError: string | null;
    onPattern: (value: string | null) => void;
    /** What this system calls the place replaced files go. */
    trash: string;
    plan: (ids: string[]) => Promise<EndCardPlan>;
-   onStart: (plan: EndCardPlan, approved: boolean) => Promise<void>;
+   onStart: (plan: EndCardPlan, approved: boolean, left: string[]) => Promise<void>;
    onClose: () => void;
 }) {
    const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
    const [starting, setStarting] = useState(false);
    const [error, setError] = useState<string | null>(null);
    const chosen = videos.filter((video) => !left.has(video.id)).map((video) => video.id);
-   const ready = !looking && chosen.length > 0 && !patternError && !starting;
+   const ready = chosen.length > 0 && !patternError && !starting;
    const [confirmation, setConfirmation] = useState<EndCardPlan | null>(null);
    const [replaceOriginals, setReplaceOriginals] = useState(false);
    const [warning, setWarning] = useState<NameWarning | null>(null);
    const check = useEffectEvent(() => plan(chosen));
-   const checking = ready && !confirmation;
+   // Every new find would check all of them again. Export checks them too, so until the look is done only that does.
+   const checking = ready && !looking && !confirmation;
    const selection = JSON.stringify([chosen, pattern]);
-   // An error describes the videos and names it was about.
-   useEffect(() => setError(null), [selection]);
+   // An error describes the videos and names it was about. New finds don't answer it.
+   useEffect(() => setError(null), [left, pattern]);
    // The last answer stays while a new one is on its way, so the warning doesn't blink on every letter.
    useEffect(() => {
       if (!checking) return;
@@ -84,7 +86,7 @@ export function EndCardWall({
             setStarting(false);
             return;
          }
-         await onStart(next, !!approved);
+         await onStart(next, !!approved, [...left]);
       } catch (value) {
          setConfirmation(null);
          setError(errorText(value));
@@ -126,6 +128,11 @@ export function EndCardWall({
                   disabled={starting}
                   onChange={onPattern}
                />
+               {looking && (
+                  <p className="end-card-look">
+                     Looking for more: {looking.done.toLocaleString()} of {looking.total.toLocaleString()} checked
+                  </p>
+               )}
                <Button variant="primary" icon={faArrowUpFromBracket} disabled={!ready} onClick={() => void start()}>
                   {chosen.length === 1 ? "Export 1 video" : `Export ${chosen.length} videos`}
                </Button>

@@ -7,9 +7,11 @@ import { SourceSession } from "./source-session.ts";
 import { SourceProbe } from "./source-probe";
 import { pruneCache } from "./media/cache.ts";
 import { configureIndexCache } from "./media/probe.ts";
+import { endCardRules } from "./media/end-card";
 import { mediaCore } from "./media/core.ts";
 import { ExportService } from "./exports.ts";
 import { EndCards } from "./end-cards";
+import { EndCardStarts } from "./end-card-starts";
 import { Storage } from "./storage.ts";
 import { isProjectPath } from "../shared/project";
 import { SnapshotStore } from "./media/snapshot.ts";
@@ -144,7 +146,12 @@ async function start(): Promise<void> {
       testing ? (signal) => testing.invoke("test:export-item", () => undefined, signal) : undefined,
       (source) => sourceSession.retainMedia(source)
    );
-   const endCards = new EndCards(sourceProbe, () => storage.preferences, reportJob);
+   const endCards = new EndCards(
+      sourceProbe,
+      new EndCardStarts(join(app.getPath("userData"), "end-cards.json"), endCardRules),
+      () => storage.preferences,
+      reportJob
+   );
    const exporting = () => exportsService.running || endCards.running;
    const cancelExports = () => {
       exportsService.cancel();
