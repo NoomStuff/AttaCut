@@ -45,6 +45,25 @@ it("includes the fade of a page that arrives from black, but not black the clip 
    expect(found(video((x, y, time) => (time < cut + 0.5 ? [0, 0, 0] : page(navy)(x, y, time)), 4.5))).toBe(cut + 0.5);
 });
 
+it("finds the few frames of a page that an earlier trim left behind", () => {
+   expect(found(video(page(navy), 0.5))).toBe(cut);
+   expect(found(video(page(navy), 1 / rate))).toBe(cut);
+});
+
+/** CapCut's logo at the brightness it has a moment after it appears. */
+const growing =
+   (grown: (seconds: number) => number): Paint =>
+   (x, y, time) => {
+      const value = logo(x, y) ? Math.round(240 * grown(time - cut - 2 / rate)) : 0;
+      return [value, value, value];
+   };
+const steps = [0.09, 0.2, 0.32, 0.36, 0.53, 0.65, 0.73, 0.77, 0.8, 0.84, 0.85, 0.86, 0.87, 0.9, 0.92, 0.94];
+const capcut = growing((seconds) => (seconds < -0.001 ? 0 : (steps[Math.round(seconds * rate)] ?? 1)));
+
+it("finds CapCut's logo by the way it is drawn, with its black opening", () => {
+   expect(found(video(capcut, 2 + 1 / rate))).toBe(cut);
+});
+
 it("finds a dimmed freeze of the last frame, with a black frame in between or not", () => {
    expect(found(video(dimmed(0.24), 4, still))).toBe(cut);
    expect(found(video((x, y, time) => (time < cut + 0.02 ? [0, 0, 0] : dimmed(0.24)(x, y, time)), 4, still))).toBe(cut);
@@ -63,7 +82,23 @@ it.each<[string, SmallFrame[]]>([
    ["a pause menu wider than a logo", video((x, y, time) => (y > 6 && y < 26 && y % 3 === 0 ? white : dimmed(0.24)(x, y, time)), 4, still)],
    ["a dimmed scene that keeps moving", video((x, y, time) => dimmed(0.24)((x + Math.floor(time * 8)) % 32, y, time), 4, still)],
    ["a page that stays for ten seconds", video(page(navy), 10)],
-   ["a leftover of an already trimmed page", video(page(navy), 0.5)],
+   ["a flash of navy without a logo", video(() => navy, 0.2)],
+   ["a navy page that a dark scene fades into", video(page(navy), 0.3, () => [12, 12, 20])],
+   [
+      "a white logo on black that is there at once",
+      video(
+         growing((seconds) => (seconds < -0.001 ? 0 : 1)),
+         2 + 1 / rate
+      ),
+   ],
+   [
+      "a white title that fades in on black",
+      video(
+         growing((seconds) => Math.max(0, Math.min(1, seconds))),
+         2 + 1 / rate
+      ),
+   ],
+   ["CapCut's animation held for longer", video(capcut, 3.5)],
    ["a video that is only the page", video(page(navy), 3, page(navy))],
 ])("leaves %s alone", (_, frames) => {
    expect(found(frames)).toBeNull();

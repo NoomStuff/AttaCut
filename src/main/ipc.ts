@@ -32,7 +32,7 @@ import type { RecentFiles } from "./recent.ts";
 import type { FolderNeighbors, MediaSource } from "../shared/media.ts";
 import type { SourceProbe } from "./source-probe.ts";
 import type { Thumbnails } from "./thumbnails.ts";
-import { folderNeighbors, nearbyVideos } from "./folder.ts";
+import { folderNeighbors, folderVideos } from "./folder.ts";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 
@@ -325,7 +325,7 @@ export function registerIpc({
    handle("source:ranges", ({ sourceId, requestId, detection }) => sourceSession.detectRanges(sourceId, requestId, detection));
    handle("source:cancel-detection", (requestId) => sourceSession.cancelDetection(requestId));
    handle("source:end-card", (id) => sourceSession.endCard(id));
-   handle("end-cards:nearby", (path) => nearbyVideos(path));
+   handle("end-cards:folder", (path) => folderVideos(dirname(path)));
    handle("end-cards:check", ({ path, skipCut }) => endCards.check(path, skipCut));
    handle("end-cards:stills", (id) => endCards.stills(id));
    handle("end-cards:plan", ({ ids, open, pattern }) => endCards.plan(ids, { path: getSource(open.sourceId).path, request: open, pattern }));

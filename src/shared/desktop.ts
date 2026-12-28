@@ -86,10 +86,10 @@ export interface DesktopApi {
    autoDetectCuts(request: { sourceId: string; requestId: string; threshold: number }): Promise<number[]>;
    detectRanges(request: { sourceId: string; requestId: string; detection: RangeDetection }): Promise<DetectedRange[]>;
    cancelDetection(requestId: string): Promise<void>;
-   /** Where a branded page that TikTok or Instagram added to the end starts, or null. */
+   /** Where a branded page that TikTok, Instagram or CapCut added to the end starts, or null. */
    endCard(sourceId: string): Promise<number | null>;
-   /** The videos closest to this one in its folder. */
-   nearbyVideos(path: string): Promise<string[]>;
+   /** The videos in this one's folder, itself included, in order. */
+   folderVideos(path: string): Promise<string[]>;
    /** Looks for an end card in a file. Null when there is none, or with `skipCut` when its trimmed file already exists. */
    checkEndCard(path: string, skipCut: boolean): Promise<EndCardVideo | null>;
    endCardStills(id: string): Promise<EndCardStills>;

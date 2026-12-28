@@ -29,7 +29,7 @@ interface IpcResponses {
    "source:ranges": Result<"detectRanges">;
    "source:cancel-detection": void;
    "source:end-card": Result<"endCard">;
-   "end-cards:nearby": Result<"nearbyVideos">;
+   "end-cards:folder": Result<"folderVideos">;
    "end-cards:check": Result<"checkEndCard">;
    "end-cards:stills": Result<"endCardStills">;
    "end-cards:plan": Result<"planEndCards">;

@@ -7,7 +7,7 @@ import { waitForWork } from "./media/shared-work";
 import type { Stats } from "node:fs";
 import { keepPrivate } from "./app-log";
 
-function fileIdentity(info: Stats): string {
+export function fileIdentity(info: Stats): string {
    return JSON.stringify([info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs, info.birthtimeMs]);
 }
 
@@ -52,6 +52,14 @@ export class SourceProbe {
       } finally {
          if (this.neighbors.get(fullPath) === work) this.neighbors.delete(fullPath);
       }
+   }
+
+   /**
+    * Probes one of the many files in a folder. It stays out of the metadata cache and the private names, which only
+    * have room for the files someone works with.
+    */
+   async look(path: string, signal: AbortSignal): Promise<ProbedSource> {
+      return probeSource(resolve(path), signal);
    }
 
    async open(path: string, signal?: AbortSignal): Promise<ProbedSource> {

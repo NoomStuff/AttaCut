@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { probeSource } from "../../src/main/media/probe";
 import { detectEndCard } from "../../src/main/media/end-card";
@@ -197,6 +197,15 @@ for (const offset of [0, 7]) {
    assert.ok(start !== null && Math.abs(start - 3) < 0.00001, `offset ${offset}: ${start}`);
    console.log(`PASS end card: exact first frame with ${offset}s timestamp offset`);
 }
+const unshown = resolve("work/scenes/end-card-unshown.mp4");
+await runMedia("ffmpeg", [...ffmpegBase, "-i", resolve("work/scenes/end-card-0.mkv"), "-c", "copy", unshown]);
+const file = await readFile(unshown);
+// Ends the edit list one frame early, so the last frame in the table never shows.
+const shown = file.indexOf("elst") + 12;
+file.writeUInt32BE(file.readUInt32BE(shown) - 40, shown);
+await writeFile(unshown, file);
+assert.equal(await detectEndCard(await probeSource(unshown), new AbortController().signal), 3);
+console.log("PASS end card: a last frame that never shows");
 for (const path of [resolve("work/scenes/hard-cuts-0.mkv"), continuous, fade])
    assert.equal(await detectEndCard(await probeSource(path), new AbortController().signal), null, path);
 console.log("PASS end card: ordinary endings are left alone");

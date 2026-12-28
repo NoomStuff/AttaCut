@@ -5,6 +5,12 @@
 .end-card-wall .inline-error {
    margin-top: 0.75rem;
 }
+.end-card-look {
+   margin: 0 0 0 auto;
+   color: var(--muted);
+   font-size: var(--font-sm);
+   font-variant-numeric: tabular-nums;
+}
 /* The label lines up with the videos above it. */
 .end-card-wall > .modal-footer {
    justify-content: space-between;

@@ -44,7 +44,7 @@ export const ipcRequestSchemas = {
    }),
    "source:cancel-detection": z.string().uuid(),
    "source:end-card": z.string(),
-   "end-cards:nearby": z.string().min(1),
+   "end-cards:folder": z.string().min(1),
    "end-cards:check": z.object({ path: z.string().min(1), skipCut: z.boolean() }),
    "end-cards:stills": z.string(),
    "end-cards:plan": z.object({ ids: z.array(z.string()).min(1), open: planRequestSchema, pattern: z.string().min(1) }),

@@ -38,8 +38,16 @@ function streamLabel(stream: MediaStream, index: number): string {
    return `${kind}${detail ? ` · ${detail}` : ""} (${stream.codec})`;
 }
 
-export function ExportPanel(props: ExportOptions & { windows: boolean; endCards: EndCardLook | null; onHelp?: (topic: HelpTab) => void }) {
-   const { source, windows, endCards, onClose, onHelp } = props;
+export function ExportPanel(
+   props: ExportOptions & {
+      windows: boolean;
+      endCards: EndCardLook | null;
+      /** These videos were exported or left out, so they aren't offered again. */
+      onEndCardsDone: (exported: string[], left: string[]) => void;
+      onHelp?: (topic: HelpTab) => void;
+   }
+) {
+   const { source, windows, endCards, onEndCardsDone, onClose, onHelp } = props;
    const {
       sourceAudio,
       otherStreams,
@@ -357,7 +365,7 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; endCards:
                      <FontAwesomeIcon icon={faScissors} />
                      <span>
                         {endCards?.looking
-                           ? "Cut more end cards in this folder"
+                           ? `Cut more end cards in this folder (${others.length} so far)`
                            : `Cut ${others.length} more end ${others.length === 1 ? "card" : "cards"} in this folder`}
                      </span>
                      <FontAwesomeIcon icon={faChevronRight} />
@@ -411,7 +419,13 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; endCards:
                onPattern={setCombinedPattern}
                trash={trash}
                plan={planEndCards}
-               onStart={startEndCards}
+               onStart={async (plan, approved, left) => {
+                  const job = await startEndCards(plan, approved);
+                  onEndCardsDone(
+                     job.items.map(({ id }) => id),
+                     left
+                  );
+               }}
                onClose={() => setReviewing(false)}
             />
          )}
