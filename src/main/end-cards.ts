@@ -11,7 +11,6 @@ import { pathKey } from "./files";
 import { mediaCore } from "./media/core";
 import { detectEndCard } from "./media/end-card";
 import type { ProbedSource } from "./media/probe";
-import { replacementProblem } from "./media/publish";
 import type { SourceProbe } from "./source-probe";
 
 interface Video {
@@ -113,16 +112,16 @@ export class EndCards {
       const sources = new Set([...videos.values()].map(({ source }) => pathKey(source.path)));
       const taken = existingPaths.find((path) => !originals.includes(path) && sources.has(pathKey(path)));
       if (taken) throw new Error(`"${basename(taken)}" would replace another video of this export. Change the video names.`);
-      const problems = await mapConcurrent(existingPaths, replacementProblem);
       const plan: EndCardPlan = {
          ...plans[0]!,
          id: randomUUID(),
          sourceId: open.request.sourceId,
          items: plans.flatMap(({ items }) => items),
          existingPaths,
+         backupPaths: plans.flatMap((plan) => plan.backupPaths),
          sourcePath: originals.find((path) => pathKey(path) === pathKey(open.path)) ?? null,
          originals,
-         problem: problems.find((problem) => problem)?.message ?? null,
+         problem: plans.find(({ problem }) => problem)?.problem ?? null,
       };
       if (attempt === this.planning) this.planned = { videos, open, plan, approval: {} };
       return plan;

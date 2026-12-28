@@ -13,7 +13,7 @@ import { EndCards } from "./end-cards";
 import { Storage } from "./storage.ts";
 import { isProjectPath } from "../shared/project";
 import { SnapshotStore } from "./media/snapshot.ts";
-import { configureTrash } from "./media/publish.ts";
+import { configureTrash } from "./media/trash.ts";
 import { configureWorkJournal, WorkJournal } from "./media/work-journal.ts";
 import { windowsShell } from "./windows-shell.ts";
 import { IpcEvents } from "../shared/ipc.ts";
@@ -153,6 +153,7 @@ async function start(): Promise<void> {
    const exportsIdle = () => Promise.all([exportsService.waitForIdle(), endCards.waitForIdle()]);
    // Test runs must not fill the real Recycle Bin, so their replaced files land in the profile.
    const testTrash = process.env["ATTACUT_TEST_TRASH"];
+   const copies = resolve(app.getPath("userData"), "test-videos");
    configureTrash(
       testing
          ? {
@@ -161,10 +162,12 @@ async function start(): Promise<void> {
                  await mkdir(bin, { recursive: true });
                  await rename(path, join(bin, `${randomUUID()}-${basename(path)}`));
               },
-              support: async () => (testTrash === "removable" ? "removable" : "yes"),
+              support: async (path) => (testTrash && !path.startsWith(copies) ? "removable" : "yes"),
+              ...(testTrash === "copied" ? { copies } : {}),
            }
          : {
               move: (path) => shell.trashItem(path),
+              copies: app.getPath("videos"),
               ...(process.platform === "win32" ? { support: (path: string, size: number) => windowsShell.trashSupport(path, size) } : {}),
            }
    );

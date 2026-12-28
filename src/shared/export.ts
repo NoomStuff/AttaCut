@@ -64,6 +64,10 @@ export interface ExportPlan {
    mode: "separate" | "combined";
    directoryMissing: boolean;
    existingPaths: string[];
+   /** Existing files on a drive without a trash, which are copied to this computer's trash before they are replaced. */
+   backupPaths: string[];
+   /** Why a file can't be replaced, like one that no trash can hold. */
+   problem: string | null;
    sourcePath: string | null;
 }
 export interface DestinationConflict {
@@ -80,7 +84,7 @@ export interface ExportDestinations {
 }
 export type CutReport = Pick<ExportPlanItem, "clip" | "method" | "encodedSeconds" | "message" | "changes" | "duration" | "streams">;
 type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
-export type ExportStage = "copying" | "encoding" | "checking" | "saving";
+export type ExportStage = "copying" | "encoding" | "checking" | "saving" | "backup";
 export interface JobItem {
    stage?: ExportStage;
    duration?: number;
@@ -105,8 +109,6 @@ export interface EndCardVideo {
 export interface EndCardPlan extends ExportPlan {
    /** Videos whose own file is replaced, also listed in `existingPaths`. */
    originals: string[];
-   /** Why a file can't be replaced, like a drive without a Recycle Bin. */
-   problem: string | null;
 }
 /** Data URLs of the last frame that stays and of the end card itself. */
 export interface EndCardStills {

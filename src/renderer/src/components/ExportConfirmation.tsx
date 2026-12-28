@@ -83,6 +83,7 @@ export function ExportConfirmation({
    onConfirm: () => void;
 }) {
    const reencodes = plan.items.some(substantialEncoding);
+   const backups = plan.backupPaths.length;
    const changes = [...new Set(plan.items.flatMap((item) => item.changes ?? []))];
    const { title, body, confirm } = question(plan, originals, reencodes, target, trash);
    const paths = plan.directoryMissing ? [plan.directory] : plan.existingPaths;
@@ -90,6 +91,13 @@ export function ExportConfirmation({
       <Modal closeDisabled={starting} title={title} onClose={onCancel} className="export-confirmation">
          <div className="modal-body">
             <p>{body}</p>
+            {backups > 0 && (
+               <p>
+                  {backups > 1
+                     ? `Files on a drive that can't keep deleted files are copied to this PC's ${trash} first. That can take a while, and restoring them puts them in your Videos folder.`
+                     : `Its drive can't keep deleted files, so it's copied to this PC's ${trash} first. That can take a while, and restoring it puts it in your Videos folder.`}
+               </p>
+            )}
             {reencodes && (
                <p>
                   Part of the video will be re-encoded, which takes longer and can lower its quality. Turn on Force lossless export under Advanced to avoid it.

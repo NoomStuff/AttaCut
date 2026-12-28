@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { localMediaEnv } from "../../../scripts/provision-media.ts";
 import { mediaCore } from "../../../src/main/media/core.ts";
-import { configureTrash } from "../../../src/main/media/publish.ts";
+import { configureTrash } from "../../../src/main/media/trash.ts";
 import { randomClips, randomOptions, smallerCases } from "./cases.ts";
 import type { Case } from "./cases.ts";
 import { attempt, openSource } from "./attempt.ts";
