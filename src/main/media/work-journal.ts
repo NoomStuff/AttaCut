@@ -4,7 +4,7 @@ import { z } from "zod";
 import { statOrNull } from "../files";
 import type { RecoveredExport } from "../../shared/export";
 import { errorText, log } from "../app-log";
-import { configurePublishJournal, publishNew, removeTemporary } from "./publish";
+import { publishNew, removeTemporary } from "./place";
 
 const entrySchema = z.object({
    folder: z.string(),
@@ -110,7 +110,6 @@ async function settle(entry: Entry): Promise<RecoveredExport | "done" | "keep"> 
 let current: WorkJournal | null = null;
 export function configureWorkJournal(journal: WorkJournal | null): void {
    current = journal;
-   configurePublishJournal(journal);
 }
 export function workJournal(): WorkJournal | null {
    return current;

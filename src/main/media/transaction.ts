@@ -1,6 +1,6 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { removeTemporary } from "./publish";
+import { removeTemporary } from "./place";
 import { workJournal } from "./work-journal";
 import { errorText, log } from "../app-log";
 

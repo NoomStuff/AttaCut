@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { configureTrash } from "../../src/main/media/publish.ts";
+import { configureTrash } from "../../src/main/media/trash.ts";
 import { attempt } from "./random-cuts/attempt.ts";
 import type { Case } from "./random-cuts/cases.ts";
 import type { SourceSpec } from "./random-cuts/source.ts";

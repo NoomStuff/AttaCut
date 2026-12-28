@@ -7,7 +7,13 @@ import { Button } from "./Controls";
 import { errorText } from "../lib/errors";
 import { explainExportError } from "../lib/exportErrors";
 
-const stageLabels: Partial<Record<ExportStage, string>> = { checking: "Checking", saving: "Saving", encoding: "Encoding", copying: "Copying" };
+const stageLabels: Partial<Record<ExportStage, string>> = {
+   checking: "Checking",
+   saving: "Saving",
+   encoding: "Encoding",
+   copying: "Copying",
+   backup: "Backing up",
+};
 
 export function JobProgress({
    job,
