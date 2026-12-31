@@ -347,7 +347,9 @@ async function compareAudio(reference: Reference, output: string, info: Details,
    const written = await packets(output);
    for (const [index, stream] of before.entries()) {
       const result = after[index]!;
-      await compareHearing(reference, output, stream, index, clips, add);
+      // FFmpeg gives some AC-3 packets of a program stream a time one packet late, so their times cannot be judged.
+      const timed = !/\.(mpg|vob)$/i.test(reference.path);
+      if (timed) await compareHearing(reference, output, stream, index, clips, add);
       // MP4 edit lists count whole milliseconds.
       const slack = tick(stream) + tick(result) + tick(reference.video) + 0.001;
       if (losslessAudio(stream.codec_name)) {
@@ -365,7 +367,7 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       const muted = Number(result["start_time"]) - (copies[0]?.pts ?? 0);
       if (copies.length && !expected.mp4 && stream.codec_name !== "opus" && muted > slack)
          add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
-      const drift = slippedSound(result, copies, clips, slack);
+      const drift = timed && slippedSound(result, copies, clips, slack);
       if (drift)
          add(
             "audio drift",
@@ -403,7 +405,7 @@ async function compareAudio(reference: Reference, output: string, info: Details,
  */
 function slippedSound(stream: Stream, copies: Packet[], clips: Clip[], slack: number): { time: number; late: number } | null {
    // Matroska rounds lengths to milliseconds, which adds up over a clip, so only codecs with packets of one known length count.
-   const samples = { aac: 1024, mp3: 1152, mp2: 1152, ac3: 1536 }[stream.codec_name];
+   const samples = { aac: String(stream["profile"]).startsWith("HE-AAC") ? 2048 : 1024, mp3: 1152, mp2: 1152, ac3: 1536 }[stream.codec_name];
    if (!samples) return null;
    const length = samples / Number(stream.sample_rate);
    let played = copies[0]?.pts ?? 0;
@@ -419,7 +421,10 @@ function slippedSound(stream: Stream, copies: Packet[], clips: Clip[], slack: nu
 /** Listens to the start and the end of the export, as decoded sound. The packets in between are checked one by one. */
 async function compareHearing(reference: Reference, output: string, stream: Stream, index: number, clips: Clip[], add: Add): Promise<void> {
    const track = ofType(reference.details, "audio").indexOf(stream);
-   const begins = reference.packets.find((packet) => packet.stream === stream.index)?.pts ?? Infinity;
+   const opening = reference.packets.find((packet) => packet.stream === stream.index);
+   const begins = opening?.pts ?? Infinity;
+   // Copied sound moves by up to half a packet where clips join, in samples at 8 kHz.
+   const hearable = Math.max(12, (opening?.duration ?? 0) * 500 + 1) * 8;
    // The first packets after a cut lack the one they overlap with.
    const edge = 0.08;
    const last = clips.at(-1)!;
@@ -438,8 +443,6 @@ async function compareHearing(reference: Reference, output: string, stream: Stre
          );
    }
 }
-/** Copied sound moves by up to half a packet where clips join: 12 ms, in samples at 8 kHz. */
-const hearable = 12 * 8;
 /** How far one recording lies behind another, in samples, or null when there is nothing to hear. */
 function bestShift(want: Float32Array, have: Float32Array, count: number): { shift: number; likeness: number } | null {
    const reach = Math.min(800, Math.floor(count / 4));

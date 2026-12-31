@@ -1030,6 +1030,15 @@ static void progress(Export *e, int64_t position) {
    }
 }
 
+/** Samples in a sound packet, or 0 when only decoding tells. */
+static int packet_samples(AVCodecParameters *p, int size) {
+   int samples = av_get_audio_frame_duration2(p, size);
+   /* FLAC names its smallest and largest block, which are the same in practice. */
+   if (samples <= 0 && p->codec_id == AV_CODEC_ID_FLAC && p->extradata_size >= 4 && !memcmp(p->extradata, p->extradata + 2, 2))
+      samples = p->extradata[0] << 8 | p->extradata[1];
+   return FFMAX(samples, 0);
+}
+
 /**
  * Copies a sound packet of a clip. Packets do not end where clips do, and many players join them back to back without a
  * look at their times. So a join takes the packets that bring the sound closest to the picture, half a packet off at
@@ -1039,14 +1048,16 @@ static void copy_audio(Export *e, const Clip *clip, AudioTrack *track, const AVP
    AVRational base = e->input->streams[track->source]->time_base;
    AVCodecParameters *p = e->output->streams[track->output]->codecpar;
    AVRational sample = {1, FFMAX(p->sample_rate, 1)};
-   int samples = av_get_audio_frame_duration2(p, packet->size);
+   int samples = packet_samples(p, packet->size);
    int64_t length = samples > 0 ? samples : av_rescale_q(packet->duration, base, sample);
+   /* A fragmented MP4 stretches the packet before a gap over all of it. */
+   int64_t duration = samples > 0 ? FFMIN(packet->duration, av_rescale_q_rnd(samples, sample, base, AV_ROUND_UP)) : packet->duration;
    int64_t time = av_rescale_q(packet->pts - start + moved, base, sample);
    int64_t opening = av_rescale_q(moved, base, sample), closing = av_rescale_q(finish - start + moved, base, sample);
    bool follows = track->played != AV_NOPTS_VALUE && llabs(time - track->played) <= length;
    if (first_clip) {
       /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
-      if (e->mp4 ? packet->pts + 2 * packet->duration <= start : packet->pts < start) return;
+      if (e->mp4 ? packet->pts + 2 * duration <= start : packet->pts < start) return;
    } else if (!track->begun && time + length / 2 < (follows ? track->played : opening)) return;
    if (!clip->last && follows && track->played + length / 2 >= closing) return;
    track->begun = true;
@@ -1054,8 +1065,7 @@ static void copy_audio(Export *e, const Clip *clip, AudioTrack *track, const AVP
    AVPacket *copy = av_packet_clone(packet);
    copy->pts += moved - start;
    copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - start;
-   /* A fragmented MP4 stretches the packet before a gap over all of it. */
-   if (samples > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, sample, base, AV_ROUND_UP));
+   copy->duration = duration;
    write_packet(e, copy, track->output, base);
    av_packet_free(&copy);
 }
@@ -1339,10 +1349,36 @@ static void measure_reorder(Export *e, const Json *clips) {
    e->retimer.step = step == INT64_MAX || step < 1 ? 1 : step;
 }
 
-void op_export(Request *request) {
+/**
+ * Room to leave for an MP4 header at the start of the file, or 0 to have the muxer move everything over once the header is
+ * known, which reads and writes the whole export again. Counts a full table entry for every packet, so it is more than the
+ * header takes. Only for exports where that stays under 1% of the file.
+ */
+static int64_t header_space(const Export *e, const Json *clips) {
+   int64_t size = e->input->pb ? avio_size(e->input->pb) : -1;
+   int64_t frames = json_int(e->args, "frames", 0);
+   if (size <= 0 || e->input->duration <= 0 || frames <= 0) return 0;
+   double seconds = (double)e->total * av_q2d(e->video_base);
+   double expected = (double)size * seconds * AV_TIME_BASE / (double)e->input->duration;
+   enum { SIZE = 4, TIME = 8, ORDER = 8, KEY = 4, CHUNK = 20 };
+   double space = 1 << 16;
+   space += (double)frames * (SIZE + TIME + ORDER + KEY + CHUNK);
+   for (int i = 0; i < e->audio_count; i++) {
+      const AudioTrack *track = &e->audio[i];
+      const AVCodecParameters *p = e->input->streams[track->source]->codecpar;
+      int samples = track->encoder && track->encoder->frame_size > 0 ? track->encoder->frame_size : p->frame_size > 0 ? p->frame_size : 1024;
+      space += (seconds * p->sample_rate / samples + 4.0 * (double)json_length(clips)) * (SIZE + TIME + CHUNK);
+   }
+   for (unsigned i = 0; i < e->input->nb_streams; i++)
+      if (e->map[i] >= 0) space += e->input->streams[i]->attached_pic.size;
+   return expected >= 32 << 20 && space < expected / 100 ? (int64_t)space : 0;
+}
+
+/** False when the room left for the header turned out too small and nothing was sent. */
+static bool run_export(Request *request, bool reserve) {
    const char *path = json_string(request->args, "path");
    const char *output = json_string(request->args, "output");
-   if (!path || !output) return send_error(request, "Missing path or output");
+   if (!path || !output) return send_error(request, "Missing path or output"), true;
    Export *e = calloc(1, sizeof *e);
    e->request = request;
    e->args = request->args;
@@ -1353,8 +1389,9 @@ void op_export(Request *request) {
    e->input = open_source(request, path);
    if (!e->input) {
       free(e);
-      return;
+      return true;
    }
+   bool retry = false;
    e->video = (int)json_int(request->args, "video", primary_video_index(e->input));
    const Json *video_config = json_get(request->args, "videoOptions");
    e->encoder_config = json_get(video_config, "encoder");
@@ -1389,6 +1426,16 @@ void op_export(Request *request) {
       for (const Json *item = muxer ? muxer->child : NULL; item; item = item->next)
          if (item->type == JSON_STRING) av_dict_set(&options, item->key, item->string, 0);
       if (e->mp4 && e->drop_timecode) av_dict_set(&options, "write_tmcd", "0", 0);
+      static const char faststart[] = "+faststart";
+      const char *flags = json_string(muxer, "movflags");
+      reserve = reserve && e->mp4 && flags && !strncmp(flags, faststart, sizeof faststart - 1);
+      int64_t space = reserve ? header_space(e, clips) : 0;
+      reserve = space > 0;
+      if (reserve) {
+         const char *others = flags + sizeof faststart - 1;
+         av_dict_set(&options, "movflags", *others ? others : NULL, 0);
+         av_dict_set_int(&options, "moov_size", space, 0);
+      }
       if (!e->error[0]) {
          code = avformat_write_header(e->output, &options);
          if (code < 0) fail_av(e, code, "Could not start the export");
@@ -1432,6 +1479,7 @@ void op_export(Request *request) {
       for (int i = 0; i < e->audio_count; i++)
          if (e->audio[i].encode) encode_audio(e, &e->audio[i], true);
       code = av_write_trailer(e->output);
+      retry = code < 0 && reserve && !e->error[0] && !request_cancelled(request);
       if (code < 0) fail_av(e, code, "Could not finish the export");
    }
    queue_clear(&e->held);
@@ -1453,6 +1501,10 @@ void op_export(Request *request) {
    av_packet_free(&e->packet);
    av_frame_free(&e->frame);
    free(e->parameter_sets);
+   if (retry) {
+      free(e);
+      return false;
+   }
    if (request_cancelled(request)) send_error(request, "Cancelled");
    else if (e->error[0]) send_error(request, "%s", e->error);
    else {
@@ -1468,4 +1520,9 @@ void op_export(Request *request) {
       str_free(&json);
    }
    free(e);
+   return true;
+}
+
+void op_export(Request *request) {
+   if (!run_export(request, true)) run_export(request, false);
 }

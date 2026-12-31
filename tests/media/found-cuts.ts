@@ -267,6 +267,11 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       source: { container: ".mkv", frames: 240, audio: [{ codec: "aac", late: 0, early: 0 }] },
       cut: { clips: Array.from({ length: 21 }, (_, index) => ({ first: index * 11, last: index * 11 + 5, nudge: 0 })), combined: true },
    },
+   ...(["aac", "libmp3lame", "flac"] as const).map((codec) => ({
+      name: `Sound that starts late in a recording that hides it, as ${codec}`,
+      source: { fragmented: true, audio: [{ codec, late: 1.2, early: 0 }] },
+      cut: { clips: [{ first: 33, last: 80, nudge: 0 }], lossless: codec === "flac" },
+   })),
    {
       name: "Sound that stays with the picture over many joined clips",
       source: { audio: [{ codec: "aac", late: 0, early: 0 }] },

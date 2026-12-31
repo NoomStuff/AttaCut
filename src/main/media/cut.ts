@@ -352,6 +352,7 @@ function exportJob(source: ProbedSource, cuts: CutAnalysis[], output: string, ex
       data: containerKeepsData(extension) ? of("data").map((stream) => stream.index) : [],
       covers: source.streams.filter((stream) => stream.attachedPicture && kept(stream)).map((stream) => stream.index),
       attachments: of("attachment").map((stream) => stream.index),
+      frames: cuts.reduce((sum, cut) => sum + (cut.frameCount ?? 0), 0),
       chapters: options.chapters ?? (whole ? source.chapters : clipChapters(source, cuts)),
       ...(flags ? { muxerOptions: { movflags: flags } } : {}),
       clips: cuts.map((cut) => ({

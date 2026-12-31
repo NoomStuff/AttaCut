@@ -216,20 +216,6 @@ static bool read_moov(const char *path, int64_t size, PacketTable *out, PacketTa
    return ok;
 }
 
-int64_t mov_frames_end(const char *path) {
-   int64_t size, modified, end = AV_NOPTS_VALUE;
-   PacketTable frames, lead, tail;
-   table_init(&frames);
-   table_init(&lead);
-   table_init(&tail);
-   if (file_identity(path, &size, &modified) && read_moov(path, size, &frames, &lead, &tail))
-      end = frames.pts[frames.count - 1] + FFMAX(frames.duration[frames.count - 1], 1);
-   table_free(&frames);
-   table_free(&lead);
-   table_free(&tail);
-   return end;
-}
-
 /** Every packet of one stream, demuxed from the start. Other streams are discarded by the demuxer. */
 static bool scan_packets(Request *request, AVFormatContext *format, int index, PacketTable *out) {
    read_only(format, index);
@@ -298,7 +284,8 @@ static bool build_index(Request *request, SourceIndex *index) {
    AVRational rate = video->avg_frame_rate.num ? video->avg_frame_rate : video->r_frame_rate;
    int64_t frame_duration = rate.num ? av_rescale_q(1, av_inv_q(rate), video->time_base) : 0;
    bool mov = strstr(name, "mov") || strstr(name, "mp4"), matroska = strstr(name, "matroska") != NULL;
-   if (!(mov && read_moov(index->path, index->size, &index->frames, &index->lead, &index->tail))) {
+   index->listed = mov && read_moov(index->path, index->size, &index->frames, &index->lead, &index->tail);
+   if (!index->listed) {
       table_free(&index->frames);
       table_free(&index->lead);
       table_free(&index->tail);
@@ -315,11 +302,7 @@ static bool build_index(Request *request, SourceIndex *index) {
    return false;
 }
 
-/** Drops an index from the cache. Callers hold the lock. */
-static void forget(SourceIndex *index) {
-   SourceIndex **at = &cache;
-   while (*at != index) at = &(*at)->next;
-   *at = index->next;
+static void free_index(SourceIndex *index) {
    table_free(&index->frames);
    table_free(&index->lead);
    table_free(&index->tail);
@@ -327,10 +310,34 @@ static void forget(SourceIndex *index) {
    free(index);
 }
 
+/** Drops an index from the cache. Callers hold the lock. */
+static void forget(SourceIndex *index) {
+   SourceIndex **at = &cache;
+   while (*at != index) at = &(*at)->next;
+   *at = index->next;
+   free_index(index);
+}
+
 static SourceIndex *cached(const char *path, int64_t size, int64_t modified) {
    for (SourceIndex *index = cache; index; index = index->next)
       if (!strcmp(index->path, path) && index->size == size && index->modified == modified) return index;
    return NULL;
+}
+
+static SourceIndex *new_index(const char *path, int64_t size, int64_t modified) {
+   SourceIndex *index = calloc(1, sizeof *index);
+   if (!index) abort();
+   *index = (SourceIndex){.path = strdup(path), .size = size, .modified = modified};
+   table_init(&index->frames);
+   table_init(&index->lead);
+   table_init(&index->tail);
+   return index;
+}
+
+/** Callers hold the lock. */
+static void remember(SourceIndex *index) {
+   index->next = cache;
+   cache = index;
 }
 
 SourceIndex *index_acquire(Request *request, const char *path) {
@@ -344,6 +351,7 @@ SourceIndex *index_acquire(Request *request, const char *path) {
    while ((index = cached(path, size, modified)) && !index->ready) pthread_cond_wait(&cache_changed, &cache_lock);
    if (index) {
       index->users++;
+      index->spare = false;
       pthread_mutex_unlock(&cache_lock);
       return index;
    }
@@ -353,13 +361,9 @@ SourceIndex *index_acquire(Request *request, const char *path) {
    for (SourceIndex *item = cache; item; item = item->next, count++)
       if (!item->users) oldest = item;
    if (count >= 8 && oldest) forget(oldest);
-   index = calloc(1, sizeof *index);
-   if (!index) abort();
-   *index = (SourceIndex){.path = strdup(path), .size = size, .modified = modified, .users = 1, .next = cache};
-   table_init(&index->frames);
-   table_init(&index->lead);
-   table_init(&index->tail);
-   cache = index;
+   index = new_index(path, size, modified);
+   index->users = 1;
+   remember(index);
    pthread_mutex_unlock(&cache_lock);
 
    bool built = build_index(request, index);
@@ -369,6 +373,46 @@ SourceIndex *index_acquire(Request *request, const char *path) {
    pthread_cond_broadcast(&cache_changed);
    pthread_mutex_unlock(&cache_lock);
    return built ? index : NULL;
+}
+
+static SourceIndex *spare_index(void) {
+   SourceIndex *index = cache;
+   while (index && !(index->spare && !index->users)) index = index->next;
+   return index;
+}
+
+void *read_header(void *path) {
+   int64_t size, modified;
+   if (!file_identity(path, &size, &modified)) return NULL;
+   pthread_mutex_lock(&cache_lock);
+   bool known = cached(path, size, modified) != NULL;
+   pthread_mutex_unlock(&cache_lock);
+   if (known) return NULL;
+   SourceIndex *index = new_index(path, size, modified);
+   index->ready = index->listed = index->spare = read_moov(path, size, &index->frames, &index->lead, &index->tail);
+   if (index->ready) return index;
+   free_index(index);
+   return NULL;
+}
+
+int64_t keep_header(const char *path, int stream, SourceIndex *header) {
+   int64_t size, modified, end = AV_NOPTS_VALUE;
+   bool found = file_identity(path, &size, &modified);
+   pthread_mutex_lock(&cache_lock);
+   if (header && stream >= 0 && !cached(header->path, header->size, header->modified)) {
+      /* Looking through a folder must not push out the index of the open recording, so only the last one read ahead stays. */
+      SourceIndex *spare = spare_index();
+      if (spare) forget(spare);
+      header->stream = stream;
+      remember(header);
+   } else if (header) free_index(header);
+   const SourceIndex *index = found ? cached(path, size, modified) : NULL;
+   if (index && index->ready && index->listed) {
+      size_t last = index->frames.count - 1;
+      end = index->frames.pts[last] + FFMAX(index->frames.duration[last], 1);
+   }
+   pthread_mutex_unlock(&cache_lock);
+   return end;
 }
 
 void index_release(SourceIndex *index) {
