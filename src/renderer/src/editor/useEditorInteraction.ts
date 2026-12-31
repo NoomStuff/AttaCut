@@ -62,9 +62,11 @@ export function useEditorInteraction({
       setCarved(document.clips);
       commit(document);
    };
-   const seek = (time: number, preservePriority = false, glide = false, side?: "start" | "end", hover?: number) => {
+   const seek = (time: number, preservePriority = false, glide = false, side?: "start" | "end", hover?: number, frame?: number) => {
       if (!source) return;
       const target = clamp(time, 0, source.duration);
+      // Going from one side of a frame to the other keeps the picture, so a sound would suggest a change that isn't there.
+      const sameFrame = frame !== undefined && frame === clock.getFrame();
       // Target with the raw pointer time: a quantized frame can land on a join, where only the hovered side says which clip is under the pointer.
       if (!trimmingRef.current && !preservePriority) {
          priority.move(editor.document, clamp(hover ?? target, 0, source.duration));
@@ -76,7 +78,7 @@ export function useEditorInteraction({
       if (resume) playback.request(true);
       seeker.seek(target, preferences.keepPlaying, glide, side ? (side === "end" ? -1 : 0) : undefined);
       // Playing video already has audio, so scrub bursts only run while paused.
-      if (!resume && video.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
+      if (!resume && !sameFrame && video.paused && preferences.audioScrub) scrubber.scrub(target, muted ? 0 : preferences.volume, side);
    };
    const alignResolvedBoundary = useCallback(
       (times: Map<number, number>) => {

@@ -1,11 +1,15 @@
+import { useState } from "react";
 import { useExport, type ExportOptions } from "../export/useExport";
+import type { EndCardLook } from "../lib/endCardRest";
+import { EndCardWall } from "./EndCardWall";
+import { NamePattern } from "./NamePattern";
 import type { HelpTab } from "./HelpPanel";
 import { containerNames } from "../../../shared/export-format";
 import type { ContainerChoice } from "../../../shared/export-format";
 import type { MediaStream } from "../../../shared/types";
 import { formatTime } from "../../../shared/time";
 import { normalizeFilename } from "../../../shared/filename";
-import { faArrowUpFromBracket, faCircleExclamation, faCircleInfo, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpFromBracket, faChevronRight, faCircleExclamation, faCircleInfo, faScissors, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { AdvancedSection } from "./AdvancedSection";
 import { ExportConfirmation } from "./ExportConfirmation";
 import { WarnedField } from "./FieldWarning";
@@ -34,8 +38,16 @@ function streamLabel(stream: MediaStream, index: number): string {
    return `${kind}${detail ? ` · ${detail}` : ""} (${stream.codec})`;
 }
 
-export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: (topic: HelpTab) => void }) {
-   const { source, windows, onClose, onHelp } = props;
+export function ExportPanel(
+   props: ExportOptions & {
+      windows: boolean;
+      endCards: EndCardLook | null;
+      /** These videos were exported or left out, so they aren't offered again. */
+      onEndCardsDone: (exported: string[], left: string[]) => void;
+      onHelp?: (topic: HelpTab) => void;
+   }
+) {
+   const { source, windows, endCards, onEndCardsDone, onClose, onHelp } = props;
    const {
       sourceAudio,
       otherStreams,
@@ -84,7 +96,15 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
       selectedCount,
       valid,
       start,
+      planEndCards,
+      startEndCards,
+      combinedPattern,
+      setCombinedPattern,
+      combinedPatternError,
+      clipPattern,
+      setClipPattern,
    } = useExport(props);
+   const [reviewing, setReviewing] = useState(false);
    const includedIds = new Set(rows.filter((row) => row.included).map((row) => row.clip.id));
    const checked = analysis?.filter((item) => includedIds.has(item.clip.id)) ?? [];
    const leftOutAudio = describeLeftOutAudio(sourceAudio.length, audioTracks.length);
@@ -99,6 +119,8 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
            })
          : null;
    const ready = !starting && valid && note?.tone !== "problem";
+   const others = endCards?.others ?? [];
+   const trash = windows ? "Recycle Bin" : "Trash";
    const exported = new Map(checked.map((item) => [item.clip.id, item.clip]));
    const keptOther = otherStreams.filter((stream) => !excludedStreams.includes(stream.index));
    const formatLabel = (value: ContainerChoice) =>
@@ -229,7 +251,11 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
                   {rows.length > 1 && (
                      <div className="card">
                         <div className="export-list-heading">
-                           <span>Clips</span>
+                           {mode === "separate" ? (
+                              <NamePattern label="Clip names" value={clipPattern} disabled={starting} onChange={setClipPattern} />
+                           ) : (
+                              <span>Clips</span>
+                           )}
                            {mode === "separate" &&
                               choices.length > 0 &&
                               formatPicker({
@@ -334,6 +360,17 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
                      </div>
                   )}
                </AdvancedSection>
+               {others.length > 0 && mode === "combined" && ready && analysis && (
+                  <button type="button" className="card export-end-cards" onClick={() => setReviewing(true)}>
+                     <FontAwesomeIcon icon={faScissors} />
+                     <span>
+                        {endCards?.looking
+                           ? `Cut more end cards in this folder (${others.length} so far)`
+                           : `Cut ${others.length} more end ${others.length === 1 ? "card" : "cards"} in this folder`}
+                     </span>
+                     <FontAwesomeIcon icon={faChevronRight} />
+                  </button>
+               )}
                {error && (
                   <div className="inline-error" role="alert">
                      {error}
@@ -373,13 +410,31 @@ export function ExportPanel(props: ExportOptions & { windows: boolean; onHelp?: 
                </Button>
             </div>
          </Modal>
+         {reviewing && endCards && (
+            <EndCardWall
+               videos={endCards.open ? [endCards.open, ...others] : others}
+               looking={endCards.looking}
+               pattern={combinedPattern}
+               patternError={combinedPatternError}
+               onPattern={setCombinedPattern}
+               trash={trash}
+               plan={planEndCards}
+               onStart={async (plan, approved, left) => {
+                  const job = await startEndCards(plan, approved);
+                  onEndCardsDone(
+                     job.items.map(({ id }) => id),
+                     left
+                  );
+               }}
+               onClose={() => setReviewing(false)}
+            />
+         )}
          {confirmation && (
             <ExportConfirmation
                plan={confirmation}
                leftOutAudio={leftOutAudio}
-               mode={mode}
-               trash={windows ? "Recycle Bin" : "Trash"}
-               count={selectedCount}
+               target={mode === "combined" ? "the video" : selectedCount === 1 ? "the clip" : "the clips"}
+               trash={trash}
                starting={starting}
                replaceSource={replaceSourceChecked}
                onReplaceSource={setReplaceSourceChecked}

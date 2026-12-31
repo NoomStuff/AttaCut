@@ -3,11 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTemporaryOutput } from "./transaction";
-import { publishOutput, removeTemporary } from "./publish";
-import type * as Publish from "./publish";
+import { removeTemporary } from "./place";
+import type * as Place from "./place";
+import { publishOutput } from "./publish";
 
-vi.mock("./publish", async (original) => ({
-   ...(await original<typeof Publish>()),
+vi.mock("./place", async (original) => ({
+   ...(await original<typeof Place>()),
    removeTemporary: vi.fn(async () => {
       throw new Error("Cleanup denied");
    }),

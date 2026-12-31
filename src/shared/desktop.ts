@@ -4,7 +4,19 @@ import type { ProjectOutline, SavedSession } from "./editing";
 import type { SessionInput } from "./session-codec";
 import type { DetectedRange, FolderNeighbors, MediaSource, RangeDetection, ScrubAudio, SourceFileStatus } from "./media";
 import type { RecentEntry } from "./recent";
-import type { PlanRequest, AnalyzeRequest, ExportApproval, ExportPlan, ExportDestinations, CutReport, ExportJob, RecoveredExport } from "./export";
+import type {
+   PlanRequest,
+   AnalyzeRequest,
+   ExportApproval,
+   ExportPlan,
+   ExportDestinations,
+   CutReport,
+   ExportJob,
+   RecoveredExport,
+   EndCardPlan,
+   EndCardStills,
+   EndCardVideo,
+} from "./export";
 import type { RendererError } from "./bug-report";
 export interface Bootstrap {
    warning: string | null;
@@ -74,8 +86,18 @@ export interface DesktopApi {
    autoDetectCuts(request: { sourceId: string; requestId: string; threshold: number }): Promise<number[]>;
    detectRanges(request: { sourceId: string; requestId: string; detection: RangeDetection }): Promise<DetectedRange[]>;
    cancelDetection(requestId: string): Promise<void>;
-   /** Where a branded page that TikTok or Instagram added to the end starts, or null. */
+   /** Where a branded page that TikTok, Instagram or CapCut added to the end starts, or null. */
    endCard(sourceId: string): Promise<number | null>;
+   /** The videos in this one's folder, itself included, in order. */
+   folderVideos(path: string): Promise<string[]>;
+   /** Looks for an end card in a file. Null when there is none, or with `skipCut` when its trimmed file already exists. */
+   checkEndCard(path: string, skipCut: boolean): Promise<EndCardVideo | null>;
+   endCardStills(id: string): Promise<EndCardStills>;
+   /** What saving the checked videos without their end cards would do. `open` is what the export panel asks for the open video. The others follow its folder and format, and `pattern` names them. */
+   planEndCards(ids: string[], open: PlanRequest, pattern: string): Promise<EndCardPlan>;
+   cutEndCards(planId: string, approval?: ExportApproval): Promise<ExportJob>;
+   /** Stops looking and forgets what was found. */
+   clearEndCards(): Promise<void>;
    writeClipboard(text: string): Promise<void>;
    scrubAudio(sourceId: string, streamIndices: number[], time?: number): Promise<ScrubAudio | null>;
    cancelScrub(): Promise<void>;

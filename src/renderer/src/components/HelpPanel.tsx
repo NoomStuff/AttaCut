@@ -171,7 +171,7 @@ const topics: { id: HelpTab; label: string; body: ReactNode }[] = [
             <h3>When AttaCut asks first</h3>
             <p>
                If a cut needs a large section encoded again, you confirm the quality change first. Replacing a file also asks, and the old file goes to the
-               Recycle Bin or Trash.
+               Recycle Bin or Trash. If its drive doesn't have one, like most USB sticks, AttaCut copies the old file to your computer's first.
             </p>
          </>
       ),

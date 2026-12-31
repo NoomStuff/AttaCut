@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { configureTrash } from "../../src/main/media/publish";
+import { configureTrash } from "../../src/main/media/trash";
 import { resolve, join } from "node:path";
 import { ffmpegBase, runMedia } from "../media-cli.ts";
 import { probeSource } from "../../src/main/media/probe";

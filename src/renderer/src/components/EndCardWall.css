@@ -1,0 +1,77 @@
+.end-card-wall.modal {
+   --modal-width: 58rem;
+   height: fit-content;
+}
+.end-card-wall .inline-error {
+   margin-top: 0.75rem;
+}
+.end-card-look {
+   margin: 0 0 0 auto;
+   color: var(--muted);
+   font-size: var(--font-sm);
+   font-variant-numeric: tabular-nums;
+}
+/* The label lines up with the videos above it. */
+.end-card-wall > .modal-footer {
+   justify-content: space-between;
+   padding-left: 0.875rem;
+}
+.end-card-wall .name-pattern-field {
+   max-width: 24rem;
+}
+.end-card-pairs {
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+   gap: 0.75rem;
+}
+.end-card-pair {
+   position: relative;
+   display: grid;
+   grid-template-columns: 1fr 1fr;
+   height: 8.25rem;
+   padding: 0;
+   overflow: hidden;
+   border: 0;
+   border-radius: 0.75rem;
+   background: var(--slot);
+   animation: end-card-pair-in 200ms var(--ease-out);
+}
+.end-card-pair span {
+   min-width: 0;
+   overflow: hidden;
+}
+.end-card-pair img {
+   display: block;
+   width: 100%;
+   height: 100%;
+   object-fit: cover;
+   animation: end-card-pair-in 160ms ease-out;
+}
+/* The same dashed cut as on the timeline. */
+.end-card-pair::after {
+   content: "";
+   position: absolute;
+   inset: 0 auto 0 calc(50% - 1px);
+   border-left: 2px dashed var(--text);
+}
+.end-card-pair span + span {
+   opacity: 0.35;
+   transition: opacity 140ms ease-out;
+}
+.end-card-pair[aria-pressed="false"]::after {
+   opacity: 0;
+}
+.end-card-pair[aria-pressed="false"] span + span {
+   opacity: 1;
+}
+.end-card-pair[aria-pressed="false"] {
+   opacity: 0.45;
+}
+.end-card-pair:hover {
+   box-shadow: 0 0 0 2px var(--slot-ring);
+}
+@keyframes end-card-pair-in {
+   from {
+      opacity: 0;
+   }
+}

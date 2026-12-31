@@ -6,6 +6,7 @@ import { lowerBound } from "../../shared/sorted";
 import { copyLargeFile } from "../files.ts";
 import { withTemporaryOutput } from "./transaction";
 import { exportPublishOptions, publishOutput } from "./publish.ts";
+import type { BackupOptions } from "./trash.ts";
 import type { ProbedSource, PacketPoint } from "./probe.ts";
 import { assertSourceUnchanged, frameAt, frameIndex, framesEnd, packetWindow, readPath } from "./probe.ts";
 import { MediaCore, mediaCore } from "./core.ts";
@@ -407,7 +408,7 @@ export async function makeCuts(
    });
 }
 
-export interface PublishTarget {
+export interface PublishTarget extends BackupOptions {
    overwrite?: boolean;
    replaceSource?: boolean;
    onStage?: (stage: ExportStage) => void;
@@ -418,7 +419,14 @@ export async function publishCuts(source: ProbedSource, output: string, destinat
    await assertSourceUnchanged(source);
    options.onStage?.("saving");
    options.onProgress?.(0.98);
-   await publishOutput(output, destination, options.overwrite, source.path, options.replaceSource, exportPublishOptions(source));
+   await publishOutput(output, destination, options.overwrite, source.path, options.replaceSource, {
+      ...exportPublishOptions(source),
+      signal: options.signal,
+      onBackup: (fraction) => {
+         options.onStage?.("backup");
+         options.onBackup?.(fraction);
+      },
+   });
    options.onProgress?.(1);
 }
 

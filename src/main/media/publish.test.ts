@@ -2,8 +2,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as streams from "node:stream/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { configurePublishJournal, configureTrash, copyFileTimes, publishOutput } from "./publish";
+import { appendFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { copyFileTimes } from "./place";
+import { publishOutput } from "./publish";
+import type { PublishOptions } from "./publish";
+import { configureTrash } from "./trash";
+import type { Trash } from "./trash";
+import { configureWorkJournal, WorkJournal } from "./work-journal";
 
 vi.mock("node:fs/promises", async (original) => ({ ...(await original<typeof fs>()), link: vi.fn() }));
 vi.mock("node:stream/promises", async (original) => ({ ...(await original<typeof streams>()), pipeline: vi.fn() }));
@@ -89,9 +95,11 @@ it("records a replacement before trashing and keeps the new file nearby when it 
       });
       await fs.writeFile(destination, "existing original");
       const steps: string[] = [];
-      configurePublishJournal({
-         publishing: async (_folder, temporary, target) => void steps.push(`journal ${temporary === source} ${target === destination}`),
-      });
+      const journal = new WorkJournal(`${destination}.journal`);
+      vi.spyOn(journal, "publishing").mockImplementation(
+         async (_folder, temporary, target) => void steps.push(`journal ${temporary === source} ${target === destination}`)
+      );
+      configureWorkJournal(journal);
       configureTrash(async (path) => {
          steps.push("trash");
          await fs.rm(path);
@@ -100,7 +108,7 @@ it("records a replacement before trashing and keeps the new file nearby when it 
          await expect(publishOutput(source, destination, true, undefined, false, { trash: true })).rejects.toThrow('so it was saved as "output (2)"');
       } finally {
          configureTrash(null);
-         configurePublishJournal(null);
+         configureWorkJournal(null);
       }
       expect(steps).toEqual(["journal true true", "trash"]);
       expect(await fs.readFile(`${destination} (2)`, "utf8")).toBe("verified media");
@@ -153,4 +161,103 @@ it.each([
       expect(move).not.toHaveBeenCalled();
       expect(await fs.readFile(destination, "utf8")).toBe("existing original");
    });
+});
+
+/** A destination on a drive without a trash, next to a computer that has one. */
+async function backupFixture(
+   work: (paths: { source: string; destination: string; copies: string; bin: { name: string; text: string }[] }) => Promise<void>,
+   overrides: Partial<Trash> = {}
+) {
+   const actual = await vi.importActual<typeof fs>("node:fs/promises");
+   const actualStreams = await vi.importActual<typeof streams>("node:stream/promises");
+   vi.mocked(fs.link).mockImplementation(actual.link);
+   vi.mocked(streams.pipeline).mockImplementation(actualStreams.pipeline);
+   await fixture(async (source, destination) => {
+      const copies = `${destination}-videos`;
+      await fs.mkdir(copies);
+      await fs.writeFile(destination, "existing original");
+      const bin: { name: string; text: string }[] = [];
+      configureTrash({
+         copies,
+         support: async (path) => (path.startsWith(copies) ? "yes" : "removable"),
+         move: async (path) => {
+            bin.push({ name: basename(path), text: await fs.readFile(path, "utf8") });
+            await fs.rm(path);
+         },
+         ...overrides,
+      });
+      try {
+         await work({ source, destination, copies, bin });
+      } finally {
+         configureTrash(null);
+      }
+   });
+}
+const replace = (source: string, destination: string, options: PublishOptions = {}) =>
+   publishOutput(source, destination, true, undefined, false, { trash: true, ...options });
+
+it("copies a file from a drive without a trash to this computer's trash before replacing it", async () => {
+   await backupFixture(async ({ source, destination, copies, bin }) => {
+      const progress: number[] = [];
+      await replace(source, destination, { onBackup: (fraction) => progress.push(fraction) });
+      expect(bin).toEqual([{ name: "output", text: "existing original" }]);
+      expect(await fs.readFile(destination, "utf8")).toBe("verified media");
+      expect(await fs.readdir(copies)).toEqual([]);
+      expect(progress.at(-1)).toBe(1);
+   });
+});
+
+it("never takes the place of a file that is already in the folder copies go through", async () => {
+   await backupFixture(async ({ source, destination, copies, bin }) => {
+      await fs.writeFile(join(copies, "output"), "unrelated video");
+      await replace(source, destination);
+      expect(bin).toEqual([{ name: "output (2)", text: "existing original" }]);
+      expect(await fs.readFile(join(copies, "output"), "utf8")).toBe("unrelated video");
+   });
+});
+
+it.each<[string, Partial<Trash>, string]>([
+   ["can't keep it", { support: async () => "size" }, "can't keep it either"],
+   ["refuses the copy", { move: async () => Promise.reject(new Error("denied")) }, "couldn't put a copy"],
+])("leaves a file alone when this computer's trash %s", async (_reason, overrides, message) => {
+   await backupFixture(async ({ source, destination, copies }) => {
+      const refused = replace(source, destination);
+      await expect(refused).rejects.toThrow(message);
+      await expect(refused).rejects.toMatchObject({ code: "ETRASH" });
+      expect(await fs.readFile(destination, "utf8")).toBe("existing original");
+      expect(await fs.readdir(copies)).toEqual([]);
+   }, overrides);
+});
+
+it("leaves a file alone when copying it is cancelled or it changes on the way", async () => {
+   await backupFixture(async ({ source, destination, copies, bin }) => {
+      const cancel = new AbortController();
+      const cancelled = replace(source, destination, { signal: cancel.signal, onBackup: () => cancel.abort() });
+      await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+      expect(await fs.readFile(destination, "utf8")).toBe("existing original");
+      const changed = replace(source, destination, { onBackup: (fraction) => void (fraction === 1 && appendFileSync(destination, " and more")) });
+      await expect(changed).rejects.toThrow("changed while AttaCut was copying it");
+      expect(await fs.readFile(destination, "utf8")).toBe("existing original and more");
+      expect(bin).toEqual([]);
+      expect(await fs.readdir(copies)).toEqual([]);
+   });
+});
+
+it("copies to this computer when a move to the trash fails on a system that can't tell ahead", async () => {
+   const bin: string[] = [];
+   await backupFixture(
+      async ({ source, destination }) => {
+         await replace(source, destination);
+         expect(bin).toEqual(["existing original"]);
+         expect(await fs.readFile(destination, "utf8")).toBe("verified media");
+      },
+      {
+         support: undefined,
+         move: async (path: string) => {
+            if (!path.includes("-videos")) throw new Error("Trash is not supported here");
+            bin.push(await fs.readFile(path, "utf8"));
+            await fs.rm(path);
+         },
+      } as unknown as Partial<Trash>
+   );
 });

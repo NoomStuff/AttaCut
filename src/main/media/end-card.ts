@@ -9,6 +9,9 @@ export interface SmallFrame {
 }
 type Color = readonly [number, number, number];
 
+/** Results are kept between sessions. Raise this when a change here or in detect.c can find other cards, so every file is looked at again. */
+export const endCardRules = 1;
+
 const size = 32;
 const frameBytes = 8 + size * size * 3;
 /** Long enough for the longest card and some of the clip before it. */
@@ -16,7 +19,12 @@ const tailSeconds = 5.5;
 /** Files with rare keyframes would decode far more than the ending. */
 const longestLead = 20;
 /** The avatar page lasts about 2 seconds and the others 4. People also save clips someone already trimmed partway into a card. */
-const cardSeconds = { navy: { shortest: 1.5, longest: 4.6 }, freeze: { shortest: 3.5, longest: 4.6 } };
+const cardSeconds = {
+   navy: { shortest: 1.5, longest: 4.6 },
+   sliver: { shortest: 0, longest: 1.5 },
+   freeze: { shortest: 3.5, longest: 4.6 },
+   capcut: { shortest: 1.9, longest: 2.2 },
+};
 
 const offsets = Array.from({ length: size * size }, (_, index) => ({ at: index * 3, x: index % size, y: Math.floor(index / size) }));
 const area = (inside: (x: number, y: number) => boolean) => offsets.filter(({ x, y }) => inside(x, y)).map(({ at }) => at);
@@ -24,6 +32,7 @@ const sides = area((x) => x < 3 || x >= size - 3);
 /** Where every logo and name sits. */
 const middle = area((x, y) => Math.max(Math.abs(x - 15.5), Math.abs(y - 15.5)) < 8);
 const surround = area((x, y) => Math.max(Math.abs(x - 15.5), Math.abs(y - 15.5)) > 8);
+const everywhere = area(() => true);
 
 const channels = [0, 1, 2] as const;
 const peak = ({ pixels }: SmallFrame, area: number[]) => area.reduce((most, at) => Math.max(most, pixels[at]!, pixels[at + 1]!, pixels[at + 2]!), 0);
@@ -52,6 +61,56 @@ function navyPage(frames: SmallFrame[]): number | null {
    if (!fading) return start;
    // The fade opens on one black frame.
    return faded > 0 && peak(frames[faded - 1]!, middle) <= 5 ? faded - 1 : faded;
+}
+
+/** The few frames of a TikTok page that a trim by hand left behind. Without its length as proof, the page has to be plainer and cut in hard. */
+function navySliver(frames: SmallFrame[]): number | null {
+   const last = frames.length - 1;
+   const isPage = (frame: SmallFrame) => share(frame, sides, navy) >= 0.98 && share(frame, everywhere, navy) > 0.8 && peak(frame, middle) >= 200;
+   let start = frames.length;
+   while (start > 0 && isPage(frames[start - 1]!)) start--;
+   return start > 0 && start <= last && share(frames[start - 1]!, sides, navy) < 0.25 && peak(frames[start - 1]!, everywhere) > 60 ? start : null;
+}
+
+/** How much of CapCut's logo is drawn, by seconds since its first visible frame. Every export plays the same animation. */
+const capcutInk = [
+   [0, 0.09],
+   [0.1, 0.36],
+   [0.2, 0.73],
+   [0.3, 0.84],
+   [0.4, 0.87],
+   [0.5, 0.94],
+   [0.7, 0.99],
+   [1, 1],
+   [1.5, 1],
+   [1.9, 1],
+] as const;
+
+/** CapCut cuts to black and draws its white logo. The way the logo grows tells it apart from credits and captions on black. */
+function capcutLogo(frames: SmallFrame[]): number | null {
+   const last = frames.length - 1;
+   const black = 16;
+   const inks = frames.map(({ pixels }) =>
+      everywhere.reduce((sum, at) => {
+         const light = Math.max(pixels[at]!, pixels[at + 1]!, pixels[at + 2]!);
+         return light > black ? sum + light : sum;
+      }, 0)
+   );
+   const full = inks[last]!;
+   if (!full || peak(frames[last]!, surround) > black) return null;
+   let first = last;
+   while (first > 0 && inks[first - 1]! > 0 && peak(frames[first - 1]!, surround) <= black) first--;
+   const drawnAt = (time: number) => {
+      const next = frames.findIndex((frame) => frame.time >= time);
+      if (next <= 0) return inks[next === 0 ? 0 : last]! / full;
+      const [before, after] = [frames[next - 1]!.time, frames[next]!.time];
+      return (inks[next - 1]! + ((inks[next]! - inks[next - 1]!) * (time - before)) / (after - before)) / full;
+   };
+   if (capcutInk.some(([seconds, ink]) => Math.abs(drawnAt(frames[first]!.time + seconds) - ink) > 0.15)) return null;
+   // The page opens on two or three black frames. Any black before those belongs to the clip.
+   let start = first;
+   while (start > 0 && !inks[start - 1] && frames[first]!.time - frames[start - 1]!.time < 0.11) start--;
+   return start < first ? start : null;
 }
 
 /** Instagram freezes the last frame at about a quarter of its brightness, with its logo in the middle. */
@@ -83,7 +142,9 @@ export function endCardStart(frames: SmallFrame[]): SmallFrame | null {
    if (frames.length < 2) return null;
    for (const [index, limits] of [
       [navyPage(frames), cardSeconds.navy],
+      [navySliver(frames), cardSeconds.sliver],
       [dimmedFreeze(frames), cardSeconds.freeze],
+      [capcutLogo(frames), cardSeconds.capcut],
    ] as const) {
       // A card needs a clip before it.
       if (!index) continue;
@@ -116,7 +177,7 @@ export async function detectEndCard(source: ProbedSource, signal: AbortSignal): 
    const key = keys.findLast((ticks) => ticks <= from) ?? frames[0]!;
    if (secondsAt(source.clock, from - key) > longestLead) return null;
    const [ending] = await framesFrom(source, last, signal);
-   // Every card is dark at its sides.
-   if (!ending || peak(ending, sides) > 90) return null;
+   // Every card is dark at its sides. A file can list a last frame that never shows, which says nothing about its ending.
+   if (ending && peak(ending, sides) > 90) return null;
    return endCardStart(await framesFrom(source, from, signal))?.time ?? null;
 }

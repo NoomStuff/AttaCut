@@ -30,8 +30,9 @@ import { useSkimmer } from "./skim/useSkimmer";
 import { prefetchModules } from "./lib/prefetch";
 import { preloaded } from "./lib/preloaded";
 import { useKeyframes } from "./lib/keyframes";
-import { useLastFrame } from "./lib/lastFrame";
+import { useFrameGrid } from "./lib/frameGrid";
 import { useEndCard } from "./lib/endCard";
+import { useEndCardRest } from "./lib/endCardRest";
 import { useWaveform } from "./lib/waveform";
 import { useTemporarySnapping } from "./lib/temporarySnapping";
 import { useFullscreen } from "./lib/fullscreen";
@@ -171,10 +172,11 @@ export default function App() {
    const { keyframes, reading: readingKeys } = useKeyframes({ source, snapping, loading, onError: notices.error });
    const editing = useEditorInteraction({ session, snapping, keyframes, onError: showEditProblem });
    const { timelineDocument, trimAnimating, setTrimming, remember, commit, seek, frameStep, setBoundary } = editing;
-   const lastFrame = useLastFrame(source, frameStep);
+   const frames = useFrameGrid(source, frameStep);
    const waveform = useWaveform({ source, audioIndices, video });
    const foundEndCard = useEndCard(loading ? null : source, video);
    const endCard = foundEndCard && rangesInClips(editor.document.clips, [foundEndCard]).length ? foundEndCard : null;
+   const endCardRest = useEndCardRest(source, !!foundEndCard, panel === "export");
    const skimmer = useSkimmer(source, video, preferences.skimming);
    useAppearance(preferences);
    // A panel's exit fade can outlive it; closing only clears the panel that is still current.
@@ -371,7 +373,7 @@ export default function App() {
                         viewRequest={viewRequest}
                         onZoom={onZoomReport}
                         keyframes={keyframes}
-                        lastFrame={lastFrame}
+                        frames={frames}
                         snapping={snapping}
                         playing={playing || playWhenReady}
                         trimAnimating={trimAnimating}
@@ -470,12 +472,14 @@ export default function App() {
                      draft={exportDraft}
                      onDraft={setExportDraft}
                      source={source}
+                     endCards={foundEndCard && !endCard ? endCardRest.found : null}
                      clips={editor.document.clips}
                      windows={platform === "win32"}
                      preferences={preferences}
                      onPreferences={setPreferences}
                      onClose={closePanel}
                      onStarted={(started) => receiveJob(started, true)}
+                     onEndCardsDone={endCardRest.forget}
                      onBeforeSourceReplace={beforeSourceReplace}
                      onSourceReplaceStartFailed={sourceReplaceStartFailed}
                      onHelp={(topic) => {

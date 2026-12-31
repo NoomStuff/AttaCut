@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { dirname, extname, join, parse, resolve } from "node:path";
 import type { SourceMedia } from "./probe.ts";
-import { removeTemporary } from "./publish.ts";
+import { removeTemporary } from "./place.ts";
 
 export type Snapshot = SourceMedia & { kind: "link" | "clone" };
 

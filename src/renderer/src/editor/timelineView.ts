@@ -76,7 +76,3 @@ export function restingTime(time: number, frame: number, frameStep: number, last
    if (time >= duration - frameStep / 2) return duration;
    return time <= lastFrame + frameStep / 2 ? lastFrame : time;
 }
-
-export function quantizeToFrame(value: number, frameStep: number, min: number, max: number): number {
-   return clamp(Math.round(value / frameStep) * frameStep, min, max);
-}

@@ -1,13 +1,16 @@
 import { audioStreams } from "../../../shared/media";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { substantialEncoding } from "../../../shared/export-policy";
+import { approvalFor, needsApproval } from "../../../shared/export-policy";
 import { applyNamePattern, duplicateNames, filenameError, filenameWarning, normalizeFilename } from "../../../shared/filename";
 import { containerChoices, exportExtensionFor } from "../../../shared/export-format";
 import type { ContainerChoice } from "../../../shared/export-format";
-import type { Clip, ExportJob, ExportPlan, CutReport, MediaSource, MediaStream, Preferences } from "../../../shared/types";
+import type { Clip, EndCardPlan, ExportJob, ExportPlan, CutReport, MediaSource, MediaStream, Preferences } from "../../../shared/types";
 import { chosenDirectory, rememberDirectory } from "./directories";
 import { errorText, isCancellation } from "../lib/errors";
 import { rememberAudioSelection, resolveAudioSelection } from "../playback/audioSelection";
+
+/** Patterns typed in the export panel. They name this export only, and null follows the one from settings. */
+type NamePatterns = Record<Preferences["exportMode"], string | null>;
 
 export interface ExportDraft {
    sourceId: string;
@@ -17,6 +20,7 @@ export interface ExportDraft {
    excludedStreams: number[];
    name: string;
    nameAltered: boolean;
+   patterns: NamePatterns;
    rows: { clipId: string; included: boolean; name: string; altered: boolean; container?: ContainerChoice }[];
 }
 
@@ -96,12 +100,17 @@ export function useExport({
    // it is edited by hand, and clearing a field hands the name back to the template. So a
    // template change in settings reaches every name that was never touched.
    const [openedAt] = useState(() => new Date());
+   const [patterns, setPatterns] = useState<NamePatterns>(saved?.patterns ?? { combined: null, separate: null });
+   const combinedPattern = patterns.combined ?? preferences.combinedNamePattern;
+   const clipPattern = patterns.separate ?? preferences.clipNamePattern;
+   const setCombinedPattern = (combined: string | null) => setPatterns((current) => ({ ...current, combined }));
+   const setClipPattern = (separate: string | null) => setPatterns((current) => ({ ...current, separate }));
    const patternDefaults = { source: sourceStem, total: source.duration, date: openedAt };
-   const generatedCombined = () =>
-      applyNamePattern(preferences.combinedNamePattern, {
+   const generatedCombined = (count = 1) =>
+      applyNamePattern(combinedPattern, {
          ...patternDefaults,
          index: 0,
-         count: 1,
+         count,
          start: Math.min(...clips.map((clip) => clip.start)),
          end: Math.max(...clips.map((clip) => clip.end)),
       });
@@ -128,7 +137,7 @@ export function useExport({
                altered: state?.name !== null && state?.name !== undefined && state.name.trim() !== "",
                name:
                   state?.name ??
-                  applyNamePattern(preferences.clipNamePattern, {
+                  applyNamePattern(clipPattern, {
                      source: sourceStem,
                      total: source.duration,
                      date: openedAt,
@@ -139,7 +148,7 @@ export function useExport({
                   }),
             };
          }),
-      [clips, rowStates, usable, container, preferences.clipNamePattern, sourceStem, source.duration, openedAt]
+      [clips, rowStates, usable, container, clipPattern, sourceStem, source.duration, openedAt]
    );
    const updateRow = (id: string, change: Partial<RowState>) =>
       setRowStates((current) => ({
@@ -173,6 +182,7 @@ export function useExport({
          excludedStreams,
          name,
          nameAltered,
+         patterns,
          rows: rows.map(({ clip, included, name, altered, container: format, ownContainer }) => ({
             clipId: clip.id,
             included,
@@ -181,7 +191,7 @@ export function useExport({
             ...(ownContainer ? { container: format } : {}),
          })),
       });
-   }, [source.id, directory, mode, clips.length, preferences.exportMode, audioTracks, excludedStreams, name, nameAltered, rows, onDraft]);
+   }, [source.id, directory, mode, clips.length, preferences.exportMode, audioTracks, excludedStreams, name, nameAltered, patterns, rows, onDraft]);
    // A single clip requires combined mode but must not overwrite the multi-clip preference.
    useEffect(() => {
       if (!singleTarget) onPreferences((current) => (current.exportMode === mode ? current : { ...current, exportMode: mode }));
@@ -340,6 +350,29 @@ export function useExport({
       return () => window.clearTimeout(timer);
    }, [request, valid]);
    useEffect(() => () => void window.desktop.prepareExport(null), []);
+   const started = (job: ExportJob, directory: string) => {
+      onPreferences((current) => ({
+         ...current,
+         outputDirectory: chosenDirectory(directory, source.directory),
+         recentDirectories: rememberDirectory(current.recentDirectories, directory, source.directory),
+      }));
+      onStarted(job);
+      onClose();
+   };
+   /** The open video as set up here, together with others that only lose their end card. */
+   const planEndCards = (ids: string[]) =>
+      window.desktop.planEndCards(ids, nameAltered ? request : { ...request, name: generatedCombined(ids.length) }, combinedPattern);
+   const startEndCards = async (plan: EndCardPlan, approved: boolean) => {
+      if (plan.sourcePath) await onBeforeSourceReplace();
+      try {
+         const job = await window.desktop.cutEndCards(plan.id, approved ? approvalFor(plan, plan.originals.length > 0) : undefined);
+         started(job, plan.directory);
+         return job;
+      } catch (value) {
+         if (plan.sourcePath) onSourceReplaceStartFailed();
+         throw value;
+      }
+   };
    const start = async (approved?: ExportPlan) => {
       if (!valid || starting) return;
       setStarting(true);
@@ -349,10 +382,7 @@ export function useExport({
          const plan = approved ?? (await window.desktop.planExport(request));
          const unsupported = plan.items.find((item) => item.method === "unsupported");
          if (unsupported) throw new Error(unsupported.message);
-         if (
-            !approved &&
-            (plan.directoryMissing || plan.existingPaths.length || plan.items.some(substantialEncoding) || plan.items.some((item) => item.changes?.length))
-         ) {
+         if (!approved && needsApproval(plan)) {
             setConfirmation(plan);
             setReplaceSourceChecked(false);
             setStarting(false);
@@ -362,26 +392,9 @@ export function useExport({
             sourceReleased = true;
             await onBeforeSourceReplace();
          }
-         const job = await window.desktop.startExport(
-            plan.id,
-            approved
-               ? {
-                    createDirectory: plan.directoryMissing,
-                    overwrite: plan.existingPaths.length > 0,
-                    replaceSource: !!plan.sourcePath,
-                    substantialEncoding: plan.items.some(substantialEncoding),
-                    mediaChanges: plan.items.some((item) => item.changes?.length),
-                 }
-               : undefined
-         );
+         const job = await window.desktop.startExport(plan.id, approved ? approvalFor(plan) : undefined);
          setConfirmation(null);
-         onPreferences((current) => ({
-            ...current,
-            outputDirectory: chosenDirectory(plan.directory, source.directory),
-            recentDirectories: rememberDirectory(current.recentDirectories, plan.directory, source.directory),
-         }));
-         onStarted(job);
-         onClose();
+         started(job, plan.directory);
       } catch (value) {
          if (sourceReleased) onSourceReplaceStartFailed();
          setConfirmation(null);
@@ -437,5 +450,12 @@ export function useExport({
       selectedCount,
       valid,
       start,
+      planEndCards,
+      startEndCards,
+      combinedPattern,
+      setCombinedPattern,
+      combinedPatternError: filenameError(generatedCombined()),
+      clipPattern,
+      setClipPattern,
    };
 }

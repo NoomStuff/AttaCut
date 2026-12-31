@@ -64,6 +64,10 @@ export interface ExportPlan {
    mode: "separate" | "combined";
    directoryMissing: boolean;
    existingPaths: string[];
+   /** Existing files on a drive without a trash, which are copied to this computer's trash before they are replaced. */
+   backupPaths: string[];
+   /** Why a file can't be replaced, like one that no trash can hold. */
+   problem: string | null;
    sourcePath: string | null;
 }
 export interface DestinationConflict {
@@ -72,13 +76,15 @@ export interface DestinationConflict {
    conflict: string | null;
    /** Conflicts that would destroy the source or another output are dangerous, not just notable. */
    danger: boolean;
+   /** The file in the way is the source itself. */
+   source: boolean;
 }
 export interface ExportDestinations {
    items: DestinationConflict[];
 }
 export type CutReport = Pick<ExportPlanItem, "clip" | "method" | "encodedSeconds" | "message" | "changes" | "duration" | "streams">;
 type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
-export type ExportStage = "copying" | "encoding" | "checking" | "saving";
+export type ExportStage = "copying" | "encoding" | "checking" | "saving" | "backup";
 export interface JobItem {
    stage?: ExportStage;
    duration?: number;
@@ -93,6 +99,22 @@ export interface JobItem {
    error: string | null;
    failure?: AppFailure;
 }
+/** A video in the folder that ends in a page an app added. */
+export interface EndCardVideo {
+   id: string;
+   path: string;
+   name: string;
+}
+/** One plan for all chosen videos. `sourcePath` is the open video when its own file is replaced. */
+export interface EndCardPlan extends ExportPlan {
+   /** Videos whose own file is replaced, also listed in `existingPaths`. */
+   originals: string[];
+}
+/** Data URLs of the last frame that stays and of the end card itself. */
+export interface EndCardStills {
+   kept: string;
+   card: string;
+}
 /** A finished export a crash left out of place, which the next start put at its destination. */
 export interface RecoveredExport {
    path: string;
@@ -100,7 +122,8 @@ export interface RecoveredExport {
 }
 export interface ExportJob {
    id: string;
-   sourceId: string;
+   /** Null when the files come from several videos. */
+   sourceId: string | null;
    replacesSource: boolean;
    directory: string;
    items: JobItem[];

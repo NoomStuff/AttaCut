@@ -22,7 +22,8 @@ import { analyzeCut, exportCuts, makeCuts, publishCuts } from "./media/cut.ts";
 import type { CutAnalysis } from "./media/cut.ts";
 import type { ProbedSource } from "./media/probe.ts";
 import { hasSnapshot } from "./media/probe.ts";
-import { protectSource, replacementProblem } from "./media/publish.ts";
+import { protectSource } from "./media/publish.ts";
+import { replacementRoute } from "./media/trash.ts";
 import { windowsShell } from "./windows-shell.ts";
 import { onFatDrive } from "./media/file-system.ts";
 import { duplicateNames, filenameError, outputFilename } from "../shared/filename";
@@ -185,10 +186,10 @@ export class ExportService {
       const names = outputNames(source, settings);
       const conflictFor = async (path: string): Promise<Omit<DestinationConflict, "clipId">> => {
          const replacing = await protectSource(source.path, path, true, hasSnapshot(source));
-         if (!replacing && !(await exists(path))) return { conflict: null, danger: false };
-         const problem = await replacementProblem(path);
-         if (problem) return { conflict: problem.message, danger: true };
-         return replacing ? { conflict: "Will replace the source video", danger: true } : { conflict: "Will replace an existing file", danger: false };
+         if (!replacing && !(await exists(path))) return { conflict: null, danger: false, source: false };
+         const { problem } = await replacementRoute(path);
+         if (problem) return { conflict: problem.message, danger: true, source: replacing };
+         return { conflict: replacing ? "Will replace the source video" : "Will replace an existing file", danger: replacing, source: replacing };
       };
       if (settings.mode === "combined") return { items: [{ clipId: null, ...(await conflictFor(join(directoryPath, names[0]!))) }] };
       const sorted = [...settings.items].sort((a, b) => a.clip.start - b.clip.start);
@@ -268,6 +269,7 @@ export class ExportService {
          if (destinations[index]!.source) sourcePath = item.outputPath;
          if (destinations[index]!.exists) existingPaths.push(item.outputPath);
       });
+      const routes = await mapConcurrent(existingPaths, replacementRoute);
       const plan: ExportPlan = {
          id: randomUUID(),
          sourceId: source.id,
@@ -276,6 +278,8 @@ export class ExportService {
          mode: settings.mode,
          directoryMissing: !directory,
          existingPaths,
+         backupPaths: existingPaths.filter((_, index) => routes[index]!.copies && !routes[index]!.problem),
+         problem: routes.find(({ problem }) => problem)?.problem?.message ?? null,
          sourcePath,
       };
       signal.throwIfAborted();
@@ -465,10 +469,14 @@ export class ExportService {
                hasSnapshot(stored.source)
             );
             // Refuse before encoding anything: these checks fail the same way after minutes of work.
-            if (await exists(item.outputPath)) {
-               const problem = await replacementProblem(item.outputPath);
-               if (problem) throw problem;
-            }
+            const route = (await exists(item.outputPath)) ? await replacementRoute(item.outputPath) : null;
+            if (route?.problem) throw route.problem;
+            // Copying the old file off its drive can take longer than the export, so it gets half of the bar.
+            const share = route?.copies ? 0.5 : 1;
+            const advance = (value: number) => {
+               item.progress = Math.max(item.progress, Math.min(0.99, value));
+               if (performance.now() - this.reported >= progressMs) this.report(job);
+            };
             await assertSpaceFor(stored.source, item, stored.plan.directory);
             const cuts = stored.analyses.get(item.id)!;
             const options = {
@@ -484,10 +492,8 @@ export class ExportService {
                ...cutSettings(stored.output, stored.chapters),
                overwrite: !!stored.approval?.overwrite && stored.plan.existingPaths.includes(item.outputPath),
                replaceSource: !!stored.approval?.replaceSource && item.outputPath === stored.plan.sourcePath,
-               onProgress: (value: number) => {
-                  item.progress = Math.max(item.progress, Math.min(0.99, value));
-                  if (performance.now() - this.reported >= progressMs) this.report(job);
-               },
+               onProgress: (value: number) => advance(value * share),
+               onBackup: (value: number) => advance(share + value * (1 - share)),
             };
             const early = stored.early?.get(item.id);
             const saved = await early?.publish((output) => publishCuts(stored.source, output, item.outputPath, options), options, signal);
@@ -616,7 +622,7 @@ async function exists(path: string): Promise<boolean> {
    return (await statOrNull(path)) !== null;
 }
 /** Keep large clip batches from issuing hundreds of filesystem requests at once. */
-async function mapConcurrent<T, R>(items: T[], visit: (item: T, index: number) => Promise<R>, concurrency = 16): Promise<R[]> {
+export async function mapConcurrent<T, R>(items: T[], visit: (item: T, index: number) => Promise<R>, concurrency = 16): Promise<R[]> {
    const results = new Array<R>(items.length);
    let next = 0;
    await Promise.all(

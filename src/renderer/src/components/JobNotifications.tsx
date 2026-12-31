@@ -67,7 +67,7 @@ export function JobNotifications({
                         onDismiss={() => onDismiss(job.id)}
                         onError={onError}
                         onRetry={onRetry}
-                        {...(job.sourceId === sourceId ? { onLocate, onReload } : {})}
+                        {...(job.sourceId && job.sourceId === sourceId ? { onLocate, onReload } : {})}
                         retryAvailable={currentJob?.id === job.id && !currentJob.running}
                      />
                   </div>

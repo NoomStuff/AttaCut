@@ -7,7 +7,13 @@ import { Button } from "./Controls";
 import { errorText } from "../lib/errors";
 import { explainExportError } from "../lib/exportErrors";
 
-const stageLabels: Partial<Record<ExportStage, string>> = { checking: "Checking", saving: "Saving", encoding: "Encoding", copying: "Copying" };
+const stageLabels: Partial<Record<ExportStage, string>> = {
+   checking: "Checking",
+   saving: "Saving",
+   encoding: "Encoding",
+   copying: "Copying",
+   backup: "Backing up",
+};
 
 export function JobProgress({
    job,
@@ -101,7 +107,7 @@ export function JobProgress({
                <div className="job-summary">
                   <FontAwesomeIcon className="job-summary-icon" icon={faCheck} />
                   <div className="job-summary-text">
-                     <strong>{completed.length === 1 ? "Video exported" : `${completed.length} clips exported`}</strong>
+                     <strong>{completed.length === 1 ? "Video exported" : `${completed.length} ${job.sourceId ? "clips" : "videos"} exported`}</strong>
                      <small title={names}>{names}</small>
                   </div>
                   <Dismiss label="Dismiss export status" onClick={dismissSuccess} />

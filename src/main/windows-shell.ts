@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 function Arg($value) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value)) }
 function Trashable($path, [long]$size) {
    $root = [IO.Path]::GetPathRoot($path)
+   if ($root.StartsWith('\\')) { return 'no:Network' }
    $drive = [IO.DriveInfo]::new($root)
    if ($drive.DriveType -ne 'Fixed') { return 'no:' + $drive.DriveType }
    $volume = [regex]::Match((& mountvol $root /L | Out-String), '\{[^}]+\}').Value
