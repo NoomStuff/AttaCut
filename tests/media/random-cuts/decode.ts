@@ -59,7 +59,7 @@ export async function packets(path: string): Promise<Packet[]> {
       ...["-v", "error", "-show_packets", "-show_data_hash", "md5", "-show_entries", "packet=stream_index,pts_time,dts_time,duration_time,flags,data_hash"],
       ...["-of", "compact=p=0", path],
    ]);
-   return text
+   const list = text
       .split(/\r?\n/)
       .filter((line) => line.startsWith("stream_index"))
       .map((line) => {
@@ -73,6 +73,20 @@ export async function packets(path: string): Promise<Packet[]> {
             hash: fields["data_hash"]!,
          };
       });
+   if (/\.(mpg|vob)$/i.test(path)) correctLateSound(list);
+   return list;
+}
+/** FFmpeg gives some AC-3 packets of a program stream a time one packet late, up to one that repeats the time before it. */
+function correctLateSound(list: Packet[]): void {
+   for (const stream of new Set(list.map((packet) => packet.stream))) {
+      const track = list.filter((packet) => packet.stream === stream);
+      for (let index = 1; index < track.length; index++) {
+         const { pts, duration } = track[index - 1]!;
+         if (!duration || Math.abs(track[index]!.pts - pts - 2 * duration) > 0.001) continue;
+         const repeat = track.findIndex((packet, at) => at > index && Math.abs(packet.pts - track[at - 1]!.pts) < 0.001);
+         if (repeat > 0 && repeat - index <= 16) for (const packet of track.slice(index, repeat)) packet.pts -= duration;
+      }
+   }
 }
 
 function ffmpeg(args: string[]) {
