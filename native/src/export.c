@@ -113,6 +113,10 @@ typedef struct {
    int64_t played;
    /** The current clip has copied sound. Which packet it starts with is settled once, so rounded times never leave a hole later on. */
    bool begun;
+   /** Where the packet after the last one read should start, or AV_NOPTS_VALUE after a seek. */
+   int64_t expected;
+   /** How many packets in a row were a packet late. */
+   int late;
    AVRational base;
 } AudioTrack;
 
@@ -1030,6 +1034,22 @@ static void progress(Export *e, int64_t position) {
    }
 }
 
+/**
+ * When the header of a sound frame is split over two packs of a program stream, FFmpeg gives that frame the time of the one
+ * after it, and the frames up to the next stored time follow. Those times are exactly one packet late. A lasting gap stays.
+ */
+static void correct_late_sound(AudioTrack *track, const AVStream *stream, AVPacket *packet) {
+   if (packet->pts == AV_NOPTS_VALUE || packet->duration <= 0) return;
+   int64_t late = packet->pts - track->expected, rounding = av_rescale_q(1, (AVRational){1, 1000}, stream->time_base);
+   enum { LONGEST = 16 };
+   if (track->expected != AV_NOPTS_VALUE && llabs(late - packet->duration) <= rounding && track->late < LONGEST) {
+      track->late++;
+      packet->pts -= late;
+      if (packet->dts != AV_NOPTS_VALUE) packet->dts -= late;
+   } else track->late = 0;
+   track->expected = packet->pts + packet->duration;
+}
+
 /** Samples in a sound packet, or 0 when only decoding tells. */
 static int packet_samples(AVCodecParameters *p, int size) {
    int samples = av_get_audio_frame_duration2(p, size);
@@ -1162,6 +1182,7 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    int64_t target = first_key - back;
    bool from_start = target <= video_start;
    int flags = e->input->iformat->flags;
+   bool program_stream = !strcmp(e->input->iformat->name, "mpeg");
    allow_seeking(e);
    /* A file that was just opened is at its start already. */
    bool byte_start = from_start && e->reading && rewind_input(e);
@@ -1170,6 +1191,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
    for (int i = 0; i < e->audio_count; i++) {
       e->audio[i].begun = false;
+      e->audio[i].expected = AV_NOPTS_VALUE;
+      e->audio[i].late = 0;
       if (e->audio[i].decoder) {
          avcodec_flush_buffers(e->audio[i].decoder);
          e->audio[i].next = AV_NOPTS_VALUE;
@@ -1197,6 +1220,8 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
          break;
       }
       int index = packet->stream_index;
+      for (int i = 0; program_stream && i < e->audio_count; i++)
+         if (e->audio[i].source == index) correct_late_sound(&e->audio[i], e->input->streams[index], packet);
       if (packet->dts != AV_NOPTS_VALUE && av_rescale_q(packet->dts, e->input->streams[index]->time_base, e->video_base) > clip->end + one_second)
          trailing = false;
       if (index == e->video) {

@@ -347,9 +347,8 @@ async function compareAudio(reference: Reference, output: string, info: Details,
    const written = await packets(output);
    for (const [index, stream] of before.entries()) {
       const result = after[index]!;
-      // FFmpeg gives some AC-3 packets of a program stream a time one packet late, so their times cannot be judged.
-      const timed = !/\.(mpg|vob)$/i.test(reference.path);
-      if (timed) await compareHearing(reference, output, stream, index, clips, add);
+      // FFmpeg puts sound at the wrong time after a seek in a program stream, so there is nothing to compare with.
+      if (!/\.(mpg|vob)$/i.test(reference.path)) await compareHearing(reference, output, stream, index, clips, add);
       // MP4 edit lists count whole milliseconds.
       const slack = tick(stream) + tick(result) + tick(reference.video) + 0.001;
       if (losslessAudio(stream.codec_name)) {
@@ -367,7 +366,7 @@ async function compareAudio(reference: Reference, output: string, info: Details,
       const muted = Number(result["start_time"]) - (copies[0]?.pts ?? 0);
       if (copies.length && !expected.mp4 && stream.codec_name !== "opus" && muted > slack)
          add("audio muted", `Audio ${index + 1} starts with ${muted.toFixed(3)}s muted.`);
-      const drift = timed && slippedSound(result, copies, clips, slack);
+      const drift = slippedSound(result, copies, clips, slack);
       if (drift)
          add(
             "audio drift",

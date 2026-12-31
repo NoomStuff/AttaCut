@@ -273,6 +273,27 @@ const found: { name: string; source?: Partial<SourceSpec>; cut: Partial<Case> & 
       cut: { clips: [{ first: 33, last: 80, nudge: 0 }], lossless: codec === "flac" },
    })),
    {
+      name: "AC-3 from a program stream where a header is split over two packs",
+      source: {
+         codec: "mpeg2video",
+         container: ".mpg",
+         rate: "50",
+         frames: 180,
+         gop: 12,
+         audio: [
+            { codec: "ac3", late: 0.685, early: 0 },
+            { codec: "ac3", late: 0, early: 0 },
+         ],
+      },
+      cut: {
+         clips: [
+            { first: 127, last: 131, nudge: 0 },
+            { first: 153, last: 154, nudge: 0 },
+         ],
+         combined: true,
+      },
+   },
+   {
       name: "Sound that stays with the picture over many joined clips",
       source: { audio: [{ codec: "aac", late: 0, early: 0 }] },
       cut: { clips: Array.from({ length: 9 }, (_, index) => ({ first: index * 10, last: index * 10 + 7, nudge: 0 })), combined: true },
