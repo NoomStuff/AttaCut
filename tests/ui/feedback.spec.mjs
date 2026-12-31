@@ -80,6 +80,7 @@ test("the start screen drops a missing file, and a project that didn't open leav
 });
 
 test("the maximize button still matches the window after a reload", async ({ launchApp, profile }) => {
+   test.skip(process.platform !== "win32", "Other systems draw their own window buttons.");
    const app = await launchApp(profile);
    const page = await app.firstWindow();
    await page.getByRole("button", { name: "Maximize window", exact: true }).click();
