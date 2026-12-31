@@ -170,9 +170,14 @@ static int64_t missing_from(AVFormatContext *format, int video) {
 void op_probe(Request *request) {
    const char *path = json_string(request->args, "path");
    if (!path) return send_error(request, "Missing path");
+   pthread_t thread;
+   void *header = NULL;
+   bool ahead = !pthread_create(&thread, NULL, read_header, (void *)path);
    AVFormatContext *format = open_source(request, path);
+   int video = format ? primary_video_index(format) : -1;
+   if (ahead) pthread_join(thread, &header);
+   int64_t frames_end = keep_header(path, video, header);
    if (!format) return;
-   int video = primary_video_index(format);
    Hdr hdr = {0};
    if (video >= 0) {
       AVCodecParameters *p = format->streams[video]->codecpar;
@@ -193,6 +198,9 @@ void op_probe(Request *request) {
       int64_t scanned = scanned_duration(request, format);
       if (scanned > 0) duration = scanned;
    }
+   /* libav adds up the lengths of the frames in decode order, which falls short of the last ones shown when a trim left out others. */
+   if (duration > 0 && frames_end != AV_NOPTS_VALUE && format->streams[video]->codecpar->video_delay > 0)
+      duration = FFMAX(duration, av_rescale_q(frames_end, format->streams[video]->time_base, AV_TIME_BASE_Q) - known_time(format->start_time));
    if (request_cancelled(request)) {
       avformat_close_input(&format);
       return send_error(request, "Cancelled");

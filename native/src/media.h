@@ -72,6 +72,12 @@ typedef struct SourceIndex {
    PacketTable frames;
    /** Frames an MP4 edit list hides before the first visible one, from the last hidden keyframe on. */
    PacketTable lead;
+   /** Frames an MP4 edit list hides after the last visible one, up to the first hidden keyframe. */
+   PacketTable tail;
+   /** Read from an MP4 header, which says how long its frames are. */
+   bool listed;
+   /** Read ahead by a probe, and nothing asked for it yet. */
+   bool spare;
    /** Built. Until then the entry only stops other requests from starting the same work. */
    bool ready;
    /** Read from one end of the file to the other just now, so the client keeps the table for the next time. */
@@ -86,6 +92,13 @@ typedef struct SourceIndex {
  */
 SourceIndex *index_acquire(Request *request, const char *path);
 void index_release(SourceIndex *index);
+/** Reads the frames an MP4 header lists, on a thread of its own while the file opens. NULL when they are known or not simply listed. */
+void *read_header(void *path);
+/**
+ * Keeps what read_header returned for the request that asks for the index next. Returns where the last visible frame of the
+ * file ends in its own ticks, or AV_NOPTS_VALUE when its header does not tell.
+ */
+int64_t keep_header(const char *path, int stream, SourceIndex *header);
 /** Packets between two presentation times, read by seeking; uses the index when it is built. */
 bool read_window(Request *request, const char *path, int stream, int64_t from, int64_t to, PacketTable *out);
 

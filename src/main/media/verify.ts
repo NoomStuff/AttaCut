@@ -45,11 +45,6 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
    // A timecode kept as a tag becomes a track in MP4-family outputs.
    const addsTimecode = !source.streams.some((stream) => stream.timecodeTrack);
    const quiet = quietTracks(core, source, cuts, signal);
-   const silentStart = async (stream: MediaStream) => {
-      let silent = 0;
-      while (silent < cuts.length && (await quietTracks(core, source, [cuts[silent]!], signal)(stream))) silent++;
-      return silent;
-   };
    for (const type of new Set([...expected, ...actual.streams].map((stream) => stream.type))) {
       const wanted = expected.filter((stream) => stream.type === type);
       const after = actual.streams.filter((stream) => stream.type === type && !stream.chapterTrack && !(addsTimecode && stream.timecodeTrack));
@@ -104,9 +99,12 @@ async function verifyStructure(core: MediaCore, source: ProbedSource, cuts: CutA
             );
          if (type === "audio" && stream.startTime !== undefined && result.startTime !== undefined) {
             const actualStart = Math.max(0, result.startTime);
-            const slack = Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.0001;
-            const moved = (expectedStart: number) => Math.abs(expectedStart - actualStart) > slack;
-            if (moved(firstSound(stream.startTime, cuts)) && !(await quiet(stream)) && moved(firstSound(stream.startTime, cuts, await silentStart(stream))))
+            // MP4 stores where a track starts in whole milliseconds.
+            const slack = Math.max(audioPacketDuration(stream, copiedAudio), ratio(stream.timeBase), ratio(result.timeBase)) * 2 + 0.001;
+            const late = actualStart - firstSound(stream.startTime, cuts);
+            // A source can hold a gap that its start time does not tell, such as a microphone that was switched on later.
+            const silent = async () => quietTracks(core, source, cutsUntil(cuts, actualStart - slack), signal)(stream);
+            if (Math.abs(late) > slack && !(await quiet(stream)) && (late < 0 || !(await silent())))
                throw new Error("The export moved an audio track. No output was published.");
          }
       }
@@ -154,14 +152,25 @@ async function runsOut(
    return (await Promise.all(tracks.map((stream) => quiet(stream)))).every(Boolean);
 }
 
-/** Where a track that starts at `time` in the source starts in clips played back to back, of which the first `silent` hold none of it. */
-function firstSound(time: number, cuts: CutAnalysis[], silent = 0): number {
+/** Where a track that starts at `time` in the source starts in clips played back to back. */
+function firstSound(time: number, cuts: CutAnalysis[]): number {
    let offset = 0;
-   for (const [index, { clip }] of cuts.entries()) {
-      if (index >= silent && clip.end > time) return offset + Math.max(0, time - clip.start);
+   for (const { clip } of cuts) {
+      if (clip.end > time) return offset + Math.max(0, time - clip.start);
       offset += clip.end - clip.start;
    }
    return offset;
+}
+
+/** The clips that play before `time` in the export, the last one cut off there. */
+function cutsUntil(cuts: CutAnalysis[], time: number): CutAnalysis[] {
+   let left = time;
+   return cuts.flatMap((cut) => {
+      const { start, end } = cut.clip;
+      const length = Math.min(left, end - start);
+      left -= end - start;
+      return length > 0 ? [{ ...cut, clip: { ...cut.clip, end: start + length } }] : [];
+   });
 }
 
 /** Tells whether a track has nothing to play in the clips, such as a microphone that was switched on later. `before` is how far ahead of a clip to look. */

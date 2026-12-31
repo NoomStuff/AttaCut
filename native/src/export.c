@@ -109,6 +109,10 @@ typedef struct {
    int64_t written;
    /** Source sample after the last decoded frame, or AV_NOPTS_VALUE after a seek. */
    int64_t next;
+   /** Where copied packets played back to back have got to on the output clock, or AV_NOPTS_VALUE before the first. */
+   int64_t played;
+   /** The current clip has copied sound. Which packet it starts with is settled once, so rounded times never leave a hole later on. */
+   bool begun;
    AVRational base;
 } AudioTrack;
 
@@ -231,6 +235,14 @@ static bool write_packet(Export *e, AVPacket *packet, int output, AVRational bas
    return true;
 }
 
+/** When the frame after `pts` is shown, or INT64_MAX for the last one. */
+static int64_t next_shown(const Retimer *r, int64_t pts) {
+   int64_t next = INT64_MAX;
+   for (int i = 0; i < r->heap_count; i++)
+      if (r->heap[i] > pts) next = FFMIN(next, r->heap[i]);
+   return next;
+}
+
 static void retimer_emit(Export *e) {
    AVPacket *packet = queue_pop(&e->retimer.pending);
    if (!packet) return;
@@ -249,6 +261,8 @@ static void retimer_emit(Export *e) {
    packet->dts = dts;
    /* MP4 adds up lengths in decode order, so there the last packet makes the total right. It can also be the last one shown. */
    if (r->end && e->mp4 && !r->pending.count) packet->duration = r->end - FFMIN(dts - r->first_dts, packet->pts);
+   /* MP4 sources give the time to the next frame decoded, which with a pause runs far past the next one shown. Others play it as it is. */
+   if (!e->mp4 && packet->duration > 0) packet->duration = FFMIN(packet->duration, next_shown(r, packet->pts) - packet->pts);
    write_packet(e, packet, e->video_out, e->video_base);
    av_packet_free(&packet);
 }
@@ -687,6 +701,7 @@ static bool setup_streams(Export *e) {
       memset(track, 0, sizeof *track);
       track->source = (int)json_int(item, "index", -1);
       track->encode = json_bool(item, "encode", false);
+      track->played = AV_NOPTS_VALUE;
       if (track->source < 0 || track->source >= (int)e->input->nb_streams) return fail(e, "Audio track not found."), false;
       AVStream *stream = copy_stream(e, track->source);
       if (!stream) return false;
@@ -927,6 +942,7 @@ typedef struct {
    int count;
    /** The clip after this one starts with copied frames. */
    bool before_copy;
+   bool last;
 } Clip;
 
 static bool parse_clip(Export *e, const Json *item, Clip *clip) {
@@ -941,6 +957,7 @@ static bool parse_clip(Export *e, const Json *item, Clip *clip) {
       segment->end = json_int(span, "end", 0);
       segment->decode_from = json_int(span, "decodeFrom", segment->start);
    }
+   clip->last = !item->next;
    const Json *next = item->next ? json_get(item->next, "spans") : NULL;
    clip->before_copy = next && next->child && !json_bool(next->child, "encode", false);
    if (clip->end <= clip->start || !clip->count) {
@@ -1013,6 +1030,46 @@ static void progress(Export *e, int64_t position) {
    }
 }
 
+/** Samples in a sound packet, or 0 when only decoding tells. */
+static int packet_samples(AVCodecParameters *p, int size) {
+   int samples = av_get_audio_frame_duration2(p, size);
+   /* FLAC names its smallest and largest block, which are the same in practice. */
+   if (samples <= 0 && p->codec_id == AV_CODEC_ID_FLAC && p->extradata_size >= 4 && !memcmp(p->extradata, p->extradata + 2, 2))
+      samples = p->extradata[0] << 8 | p->extradata[1];
+   return FFMAX(samples, 0);
+}
+
+/**
+ * Copies a sound packet of a clip. Packets do not end where clips do, and many players join them back to back without a
+ * look at their times. So a join takes the packets that bring the sound closest to the picture, half a packet off at
+ * most, and what one join is off by does not add up with the next.
+ */
+static void copy_audio(Export *e, const Clip *clip, AudioTrack *track, const AVPacket *packet, bool first_clip, int64_t start, int64_t finish, int64_t moved) {
+   AVRational base = e->input->streams[track->source]->time_base;
+   AVCodecParameters *p = e->output->streams[track->output]->codecpar;
+   AVRational sample = {1, FFMAX(p->sample_rate, 1)};
+   int samples = packet_samples(p, packet->size);
+   int64_t length = samples > 0 ? samples : av_rescale_q(packet->duration, base, sample);
+   /* A fragmented MP4 stretches the packet before a gap over all of it. */
+   int64_t duration = samples > 0 ? FFMIN(packet->duration, av_rescale_q_rnd(samples, sample, base, AV_ROUND_UP)) : packet->duration;
+   int64_t time = av_rescale_q(packet->pts - start + moved, base, sample);
+   int64_t opening = av_rescale_q(moved, base, sample), closing = av_rescale_q(finish - start + moved, base, sample);
+   bool follows = track->played != AV_NOPTS_VALUE && llabs(time - track->played) <= length;
+   if (first_clip) {
+      /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
+      if (e->mp4 ? packet->pts + 2 * duration <= start : packet->pts < start) return;
+   } else if (!track->begun && time + length / 2 < (follows ? track->played : opening)) return;
+   if (!clip->last && follows && track->played + length / 2 >= closing) return;
+   track->begun = true;
+   track->played = (follows ? track->played : time) + length;
+   AVPacket *copy = av_packet_clone(packet);
+   copy->pts += moved - start;
+   copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - start;
+   copy->duration = duration;
+   write_packet(e, copy, track->output, base);
+   av_packet_free(&copy);
+}
+
 /** Audio, subtitle and data packets of one clip. */
 static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_clip, AVPacket *packet, bool *audio_done) {
    int index = packet->stream_index;
@@ -1032,19 +1089,7 @@ static void write_other(Export *e, const Clip *clip, int64_t offset, bool first_
          if (packet->pts + packet->duration >= s - av_rescale_q(1, (AVRational){1, 1}, base)) decode_audio(e, track, packet, clip->start, clip->end, offset);
          return;
       }
-      /* MP4 keeps the packet that crosses the cut and the one before it for an edit list to trim; later clips start clean. */
-      bool keep = e->mp4 && first_clip ? packet->pts + 2 * packet->duration > s : packet->pts >= s;
-      if (keep) {
-         AVPacket *copy = av_packet_clone(packet);
-         copy->pts += moved - s;
-         copy->dts = copy->dts == AV_NOPTS_VALUE ? copy->pts : copy->dts + moved - s;
-         /* A fragmented MP4 stretches the packet before a gap over all of it. */
-         int samples = av_get_audio_frame_duration2(e->output->streams[track->output]->codecpar, copy->size);
-         int rate = e->output->streams[track->output]->codecpar->sample_rate;
-         if (samples > 0 && rate > 0) copy->duration = FFMIN(copy->duration, av_rescale_q_rnd(samples, (AVRational){1, rate}, base, AV_ROUND_UP));
-         write_packet(e, copy, track->output, base);
-         av_packet_free(&copy);
-      }
+      copy_audio(e, clip, track, packet, first_clip, s, finish, moved);
       return;
    }
    for (int i = 0; i < e->subtitle_count; i++)
@@ -1123,11 +1168,13 @@ static ClipResult run_clip(Export *e, Clip *clip, int64_t offset, bool first_cli
    video = e->input->streams[e->video];
    e->reading = true;
    if (!from_start) av_seek_frame(e->input, e->video, target, AVSEEK_FLAG_BACKWARD);
-   for (int i = 0; i < e->audio_count; i++)
+   for (int i = 0; i < e->audio_count; i++) {
+      e->audio[i].begun = false;
       if (e->audio[i].decoder) {
          avcodec_flush_buffers(e->audio[i].decoder);
          e->audio[i].next = AV_NOPTS_VALUE;
       }
+   }
    e->ends_on_frame = false;
    bool started = false;
    bool audio_done[32] = {0};
@@ -1302,10 +1349,36 @@ static void measure_reorder(Export *e, const Json *clips) {
    e->retimer.step = step == INT64_MAX || step < 1 ? 1 : step;
 }
 
-void op_export(Request *request) {
+/**
+ * Room to leave for an MP4 header at the start of the file, or 0 to have the muxer move everything over once the header is
+ * known, which reads and writes the whole export again. Counts a full table entry for every packet, so it is more than the
+ * header takes. Only for exports where that stays under 1% of the file.
+ */
+static int64_t header_space(const Export *e, const Json *clips) {
+   int64_t size = e->input->pb ? avio_size(e->input->pb) : -1;
+   int64_t frames = json_int(e->args, "frames", 0);
+   if (size <= 0 || e->input->duration <= 0 || frames <= 0) return 0;
+   double seconds = (double)e->total * av_q2d(e->video_base);
+   double expected = (double)size * seconds * AV_TIME_BASE / (double)e->input->duration;
+   enum { SIZE = 4, TIME = 8, ORDER = 8, KEY = 4, CHUNK = 20 };
+   double space = 1 << 16;
+   space += (double)frames * (SIZE + TIME + ORDER + KEY + CHUNK);
+   for (int i = 0; i < e->audio_count; i++) {
+      const AudioTrack *track = &e->audio[i];
+      const AVCodecParameters *p = e->input->streams[track->source]->codecpar;
+      int samples = track->encoder && track->encoder->frame_size > 0 ? track->encoder->frame_size : p->frame_size > 0 ? p->frame_size : 1024;
+      space += (seconds * p->sample_rate / samples + 4.0 * (double)json_length(clips)) * (SIZE + TIME + CHUNK);
+   }
+   for (unsigned i = 0; i < e->input->nb_streams; i++)
+      if (e->map[i] >= 0) space += e->input->streams[i]->attached_pic.size;
+   return expected >= 32 << 20 && space < expected / 100 ? (int64_t)space : 0;
+}
+
+/** False when the room left for the header turned out too small and nothing was sent. */
+static bool run_export(Request *request, bool reserve) {
    const char *path = json_string(request->args, "path");
    const char *output = json_string(request->args, "output");
-   if (!path || !output) return send_error(request, "Missing path or output");
+   if (!path || !output) return send_error(request, "Missing path or output"), true;
    Export *e = calloc(1, sizeof *e);
    e->request = request;
    e->args = request->args;
@@ -1316,8 +1389,9 @@ void op_export(Request *request) {
    e->input = open_source(request, path);
    if (!e->input) {
       free(e);
-      return;
+      return true;
    }
+   bool retry = false;
    e->video = (int)json_int(request->args, "video", primary_video_index(e->input));
    const Json *video_config = json_get(request->args, "videoOptions");
    e->encoder_config = json_get(video_config, "encoder");
@@ -1352,6 +1426,16 @@ void op_export(Request *request) {
       for (const Json *item = muxer ? muxer->child : NULL; item; item = item->next)
          if (item->type == JSON_STRING) av_dict_set(&options, item->key, item->string, 0);
       if (e->mp4 && e->drop_timecode) av_dict_set(&options, "write_tmcd", "0", 0);
+      static const char faststart[] = "+faststart";
+      const char *flags = json_string(muxer, "movflags");
+      reserve = reserve && e->mp4 && flags && !strncmp(flags, faststart, sizeof faststart - 1);
+      int64_t space = reserve ? header_space(e, clips) : 0;
+      reserve = space > 0;
+      if (reserve) {
+         const char *others = flags + sizeof faststart - 1;
+         av_dict_set(&options, "movflags", *others ? others : NULL, 0);
+         av_dict_set_int(&options, "moov_size", space, 0);
+      }
       if (!e->error[0]) {
          code = avformat_write_header(e->output, &options);
          if (code < 0) fail_av(e, code, "Could not start the export");
@@ -1395,6 +1479,7 @@ void op_export(Request *request) {
       for (int i = 0; i < e->audio_count; i++)
          if (e->audio[i].encode) encode_audio(e, &e->audio[i], true);
       code = av_write_trailer(e->output);
+      retry = code < 0 && reserve && !e->error[0] && !request_cancelled(request);
       if (code < 0) fail_av(e, code, "Could not finish the export");
    }
    queue_clear(&e->held);
@@ -1416,6 +1501,10 @@ void op_export(Request *request) {
    av_packet_free(&e->packet);
    av_frame_free(&e->frame);
    free(e->parameter_sets);
+   if (retry) {
+      free(e);
+      return false;
+   }
    if (request_cancelled(request)) send_error(request, "Cancelled");
    else if (e->error[0]) send_error(request, "%s", e->error);
    else {
@@ -1431,4 +1520,9 @@ void op_export(Request *request) {
       str_free(&json);
    }
    free(e);
+   return true;
+}
+
+void op_export(Request *request) {
+   if (!run_export(request, true)) run_export(request, false);
 }

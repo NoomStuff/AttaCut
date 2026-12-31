@@ -9,7 +9,7 @@ import { randomClips, randomOptions, smallerCases } from "./cases.ts";
 import type { Case } from "./cases.ts";
 import { attempt, openSource } from "./attempt.ts";
 import type { Opened, Setting } from "./attempt.ts";
-import { details, pictureSize } from "./decode.ts";
+import { details, rawSize } from "./decode.ts";
 import { Random } from "./random.ts";
 import { randomSource } from "./source.ts";
 
@@ -25,7 +25,8 @@ const help = `Exports random cuts through the app's export code and compares eve
   --jobs      Cases that run side by side.
   --only      Only sources whose description contains this text, such as hevc or .ts
   --folder    Cut copies of a varied sample of real recordings instead of generated files. The folder is only read.
-  --hardware  Also decode H.264 and HEVC with the GPU (VAAPI).
+  --largest   Skip recordings over this many MB (60). Large ones take a few minutes per cut.
+  --hardware  Also decode H.264 and HEVC with the GPU (VAAPI, or D3D11 on Windows).
   --keep      Leave the files of a --case run in work/random-cuts.
   --no-shrink Report failures as they are.`;
 const { values: flags } = parseArgs({
@@ -35,6 +36,7 @@ const { values: flags } = parseArgs({
       minutes: { type: "string", default: "5" },
       jobs: { type: "string", default: "2" },
       files: { type: "string", default: "20" },
+      largest: { type: "string", default: "60" },
       only: { type: "string" },
       case: { type: "string" },
       folder: { type: "string" },
@@ -115,7 +117,7 @@ const started = performance.now();
 
 /** Recordings that differ in codec, container, pixel format and tracks. */
 async function* sampleFolder(folder: string, random: Random): AsyncGenerator<string> {
-   const names = (await readdir(folder)).filter((name) => /\.(mp4|mkv|mov|webm|ts|m2ts|flv|avi|m4v)$/i.test(name));
+   const names = (await readdir(folder, { recursive: true })).filter((name) => /\.(mp4|mkv|mov|webm|ts|m2ts|flv|avi|m4v)$/i.test(name));
    for (let index = names.length - 1; index > 0; index--) {
       const other = random.between(0, index);
       [names[index], names[other]] = [names[other]!, names[index]!];
@@ -123,14 +125,12 @@ async function* sampleFolder(folder: string, random: Random): AsyncGenerator<str
    const seen = new Map<string, number>();
    const later: string[] = [];
    const small = async (path: string): Promise<string | null> => {
-      if ((await stat(path)).size > 60e6) return null;
+      if ((await stat(path)).size > Number(flags.largest) * 1e6) return null;
       const info = await details(path).catch(() => null);
       const video = info?.streams.find((stream) => stream.codec_type === "video" && !stream.disposition["attached_pic"]);
       if (!info || !video) return null;
-      const [num, den] = String(video["avg_frame_rate"]).split("/").map(Number);
       try {
-         const bytes = pictureSize(video) * Number(info.format.duration) * (num! / den!);
-         if (!(bytes > 0 && bytes < 1.5e9)) return null;
+         if (!(rawSize(info, video) > 0)) return null;
       } catch {
          return null;
       }
